@@ -1,10 +1,10 @@
-# 为 Tessera 做贡献
+# 为 Compost 做贡献
 
 [English](../CONTRIBUTING.md)
 
 ## 准备环境并验证改动
 
-1. 安装 [Rust](https://rustup.rs/)，运行 `git submodule update --init --recursive`，再运行 `git -C crates/tessera-cosmic-text lfs pull`（需要 [Git LFS](https://git-lfs.com/)）。常规清理不改动上游 fork。
+1. 安装 [Rust](https://rustup.rs/)。检出代码已包含固定版本的依赖源码和测试资源。来源见 [UPSTREAM.md](../UPSTREAM.md)。
 2. Linux 或 macOS 可使用 `nix develop`，也可手动安装平台依赖。Linux 需要 X11（`libx11`、`libxrandr`、`libxcursor`）或 Wayland（`wayland`、`libxkbcommon`）开发包；macOS 需要 Xcode Command Line Tools。
 3. 安装 [rust-script](https://rust-script.org/#installation)，然后在仓库根目录运行检查：
 
@@ -13,7 +13,7 @@
    cargo test --workspace
    ```
 
-Android 环境见 [CLI 指南](../crates/cargo-tessera/docs/README_zh-CN.md#android-构建)。打包与平台检查见[维护脚本](../scripts/README.md)。
+Android 环境见 [CLI 指南](../crates/cargo-compost/docs/README_zh-CN.md#android-构建)。打包与平台检查见[维护脚本](../scripts/README.md)。
 
 ## 提交改动
 

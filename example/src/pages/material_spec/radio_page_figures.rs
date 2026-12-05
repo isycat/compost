@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -18,10 +18,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
-    Callback, Dp, FocusRequester, LayoutCoordinates, Modifier, RenderSlot, State,
-    modifier::FocusModifierExt as _, remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
+    Callback, Dp, FocusRequester, LayoutCoordinates, Modifier, RenderSlot, State, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -30,7 +30,7 @@ use super::super::{
     ACCENT, gap, selection_articles::option_label, spec_table, subheading, type_style,
 };
 
-#[tessera]
+#[compost]
 pub(super) fn overview_article() {
     super::prose(
         "ui-use-radio-buttons-not-switches-when-only-one-item-can-be-selected-from-a-list-labels-shoul",
@@ -56,7 +56,7 @@ pub(super) fn overview_article() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn usage() {
     context(
         RenderSlot::new(|| {
@@ -96,7 +96,7 @@ pub(super) fn usage() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn anatomy(labels: bool) {
     stage(
         1024.0,
@@ -154,7 +154,7 @@ pub(super) fn anatomy(labels: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn placement() {
     context(
         RenderSlot::new(|| {
@@ -189,7 +189,7 @@ pub(super) fn placement() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn behavior() {
     super::prose(
         "ui-selecting-a-radio-button-deselects-the-previous-option-activating-the-selected-option-does",
@@ -205,7 +205,7 @@ pub(super) fn behavior() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn accessibility(section: String) {
     match section.as_str() {
         "ui-use-cases" => {
@@ -269,7 +269,7 @@ pub(super) fn accessibility(section: String) {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn checkout(initial: Option<usize>, clear: bool) {
     let selected = remember(move || initial);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -342,7 +342,7 @@ pub(super) fn checkout(initial: Option<usize>, clear: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn options(
     name: String,
     values: Vec<String>,
@@ -398,7 +398,7 @@ pub(super) fn options(
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn language() {
     let draft = remember(|| Some(2_usize));
     let saved = remember(|| Some(2_usize));
@@ -485,7 +485,7 @@ pub(super) fn language() {
         });
 }
 
-#[tessera]
+#[compost]
 fn language_settings() {
     let selected = remember(|| Some(0_usize));
     card(
@@ -508,7 +508,7 @@ fn language_settings() {
     );
 }
 
-#[tessera]
+#[compost]
 fn notification_settings() {
     let selected = remember(|| Some(0_usize));
     card(
@@ -532,7 +532,7 @@ fn notification_settings() {
     );
 }
 
-#[tessera]
+#[compost]
 fn check_option(value: String) {
     let checked = remember(|| true);
     let focus = remember(FocusRequester::new).get();
@@ -554,7 +554,7 @@ fn check_option(value: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn choice_card(kind: usize) {
     card(
         ["ui-filters", "ui-meal-options", "ui-settings"][kind].into(),
@@ -596,7 +596,7 @@ fn choice_card(kind: usize) {
     );
 }
 
-#[tessera]
+#[compost]
 fn layout_comparison(horizontal: bool) {
     let selected = remember(|| Some(0_usize));
     card(
@@ -625,7 +625,7 @@ fn layout_comparison(horizontal: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn card(title: String, content: RenderSlot) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -645,7 +645,7 @@ fn card(title: String, content: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn colors() {
     for dark in [false, true] {
         material_theme()
@@ -720,7 +720,7 @@ pub(super) fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn states() {
     super::prose(
         "ui-states-communicate-the-status-of-a-component-these-examples-retain-real-radio-controls-the",
@@ -759,7 +759,7 @@ pub(super) fn states() {
     super::prose("ui-1-enabled-2-hover-3-focused-4-pressed-5-disabled");
 }
 
-#[tessera]
+#[compost]
 fn state_item(initial: bool, state: usize, dark: bool, x: f64, y: f64) {
     let selected = remember(move || initial);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -832,7 +832,7 @@ fn state_item(initial: bool, state: usize, dark: bool, x: f64, y: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn measurements() {
     stage(
         1024.0,
@@ -900,7 +900,7 @@ pub(super) fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn stage(width: f64, height: f64, content: RenderSlot) {
     let measured = remember(move || Dp(width));
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -930,7 +930,7 @@ fn stage(width: f64, height: f64, content: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn native_label(value: String, x: f64, y: f64, width: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -947,7 +947,7 @@ fn native_label(value: String, x: f64, y: f64, width: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn context(prose: RenderSlot, figure: RenderSlot) {
     let width = remember(|| Dp(1024.0));
     boxed()

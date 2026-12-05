@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -23,10 +23,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -52,7 +52,7 @@ enum Variant {
     WithFab,
 }
 
-#[tessera]
+#[compost]
 pub(super) fn toolbars_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-toolbars",
@@ -146,12 +146,12 @@ pub(super) fn toolbars_spec(route: Option<crate::pages::material_spec::article::
     ]);
 }
 
-#[tessera]
+#[compost]
 fn paragraph(content: String) {
     text(I18N.text(content)).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn toolbar_control(
     index: usize,
     vibrant: bool,
@@ -240,7 +240,7 @@ fn toolbar_control(
     }
 }
 
-#[tessera]
+#[compost]
 fn toolbar_content(
     variant: Variant,
     color: ToolbarColorStyle,
@@ -290,7 +290,7 @@ fn toolbar_content(
     }
 }
 
-#[tessera]
+#[compost]
 fn baseline_figure() {
     let geometry = remember(Geometry::new);
     let notice = remember(String::new);
@@ -400,7 +400,7 @@ fn baseline_figure() {
     }
 }
 
-#[tessera]
+#[compost]
 fn baseline_annotations(geometry: State<Geometry>) {
     let values = geometry.get();
     let (Some(root), Some(container), Some(first), Some(fab)) = (
@@ -450,7 +450,7 @@ fn baseline_annotations(geometry: State<Geometry>) {
     );
 }
 
-#[tessera]
+#[compost]
 fn figure(variant: Variant, color: ToolbarColorStyle, measurements: bool) {
     let geometry = remember(Geometry::new);
     let notice = remember(String::new);
@@ -573,7 +573,7 @@ fn figure(variant: Variant, color: ToolbarColorStyle, measurements: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn toolbar_annotations(geometry: State<Geometry>, measurements: bool, variant: Variant) {
     let values = geometry.get();
     let (Some(root), Some(container)) = (values.get("figure"), relative(&values, "container"))
@@ -692,7 +692,7 @@ fn toolbar_annotations(geometry: State<Geometry>, measurements: bool, variant: V
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn bullets(items: Vec<String>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -716,7 +716,7 @@ fn bullets(items: Vec<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn number_badge(number: usize) {
     boxed()
         .alignment(Alignment::Center)
@@ -732,7 +732,7 @@ fn number_badge(number: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn legend(items: Vec<String>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -756,7 +756,7 @@ fn legend(items: Vec<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn guidance(#[prop(into)] mark: String, #[prop(into)] note: String, color: Color) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -784,17 +784,17 @@ fn guidance(#[prop(into)] mark: String, #[prop(into)] note: String, color: Color
         });
 }
 
-#[tessera]
+#[compost]
 fn do_note(#[prop(into)] note: String) {
     guidance("Do", note, DO_COLOR);
 }
 
-#[tessera]
+#[compost]
 fn dont_note(#[prop(into)] note: String) {
     guidance("Don't", note, DONT_COLOR);
 }
 
-#[tessera]
+#[compost]
 fn caution_note(#[prop(into)] note: String) {
     guidance("ui-caution", note, CAUTION_COLOR);
 }
@@ -885,7 +885,7 @@ fn sample_actions(sample: Sample) -> Vec<SampleAction> {
     }
 }
 
-fn action_icon(label: &str) -> tessera_components::md3::material_icons::Asset {
+fn action_icon(label: &str) -> compost_components::md3::material_icons::Asset {
     match label {
         "ui-archive" => filled::ARCHIVE_SVG,
         "ui-delete" => filled::DELETE_SVG,
@@ -959,7 +959,7 @@ fn tagged(tag: Option<String>) -> Modifier {
     }
 }
 
-#[tessera]
+#[compost]
 fn sample_action(
     #[prop(into)] label: String,
     emphasis: Emphasis,
@@ -1019,7 +1019,7 @@ fn sample_action(
     }
 }
 
-#[tessera]
+#[compost]
 fn sample_toolbar(
     sample: Sample,
     docked: Option<bool>,
@@ -1093,7 +1093,7 @@ enum FabKind {
     EndCall,
 }
 
-#[tessera]
+#[compost]
 fn fab_pair(
     sample: Sample,
     fab: FabKind,
@@ -1184,7 +1184,7 @@ fn compact(width: Dp) -> bool {
     width < Dp(400.0)
 }
 
-#[tessera]
+#[compost]
 fn stage(width: State<Dp>, content: RenderSlot) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let padding = if compact(width.get()) { 16.0 } else { 40.0 };
@@ -1212,12 +1212,12 @@ fn stage(width: State<Dp>, content: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn gallery_item(
     index: usize,
     legend: Option<usize>,
     fill: Option<bool>,
-    content: Option<tessera_ui::RenderSlotWith<usize>>,
+    content: Option<compost_ui::RenderSlotWith<usize>>,
 ) {
     let fill = fill.unwrap_or(false);
     let modifier = Modifier::new().semantics(SemanticsArgs {
@@ -1242,7 +1242,7 @@ fn gallery_item(
         });
 }
 
-#[tessera]
+#[compost]
 fn floating_group(content: RenderSlot) {
     flow_row()
         .modifier(Modifier::new().fill_max_width())
@@ -1271,7 +1271,7 @@ enum GalleryKind {
     RoundedDocked,
 }
 
-#[tessera]
+#[compost]
 fn gallery(kind: GalleryKind) {
     let width = remember(|| Dp::ZERO);
     let notice = remember(String::new);
@@ -1611,7 +1611,7 @@ fn gallery(kind: GalleryKind) {
     }
 }
 
-#[tessera]
+#[compost]
 fn text_nav_toolbar(rtl: bool, notice: Option<State<String>>, gallery_tag: Option<usize>) {
     let local = remember(String::new);
     let notice = notice.unwrap_or(local);
@@ -1637,7 +1637,7 @@ fn text_nav_toolbar(rtl: bool, notice: Option<State<String>>, gallery_tag: Optio
         });
 }
 
-#[tessera]
+#[compost]
 fn nav_button(next: bool, notice: State<String>, tag: Option<String>) {
     let label = if next { "ui-next" } else { "ui-back" };
     if next {
@@ -1665,7 +1665,7 @@ fn nav_button(next: bool, notice: State<String>, tag: Option<String>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn color_roles(vibrant: bool) {
     let width = remember(|| Dp::ZERO);
     stage(
@@ -1707,7 +1707,7 @@ fn placement_tag(geometry: State<Geometry>, name: &'static str, tag: &str) -> Mo
     })
 }
 
-#[tessera]
+#[compost]
 fn placement_figure(placement: Placement) {
     let geometry = remember(Geometry::new);
     let width = remember(|| Dp::ZERO);
@@ -1835,7 +1835,7 @@ fn placement_figure(placement: Placement) {
         });
 }
 
-#[tessera]
+#[compost]
 fn placement_annotations(geometry: State<Geometry>, placement: Placement) {
     let values = geometry.get();
     let (Some(root), Some(window), Some(toolbar)) = (
@@ -1877,7 +1877,7 @@ enum DockedLayout {
     Centered,
 }
 
-#[tessera]
+#[compost]
 fn layout_action(index: usize, #[prop(into)] label: String, filled: bool, notice: State<String>) {
     let vector = action_icon(&label);
     let modifier = Modifier::new().semantics(SemanticsArgs {
@@ -1902,7 +1902,7 @@ fn layout_action(index: usize, #[prop(into)] label: String, filled: bool, notice
     }
 }
 
-#[tessera]
+#[compost]
 fn docked_layout_figure(layout: DockedLayout) {
     let width = remember(|| Dp::ZERO);
     let notice = remember(String::new);
@@ -1986,7 +1986,7 @@ fn docked_layout_figure(layout: DockedLayout) {
     }
 }
 
-#[tessera]
+#[compost]
 fn overflow_example() {
     let open = remember(|| false);
     let notice = remember(String::new);
@@ -2062,7 +2062,7 @@ fn overflow_example() {
     });
 }
 
-#[tessera]
+#[compost]
 fn overflow_collapse_example() {
     let compact_window = remember(|| true);
     let width = remember(|| Dp::ZERO);
@@ -2093,7 +2093,7 @@ fn overflow_collapse_example() {
         });
 }
 
-#[tessera]
+#[compost]
 fn rtl_example() {
     let width = remember(|| Dp::ZERO);
     let notice = remember(String::new);
@@ -2115,7 +2115,7 @@ fn rtl_example() {
     );
 }
 
-#[tessera]
+#[compost]
 fn bottom_bar(icons: usize, fab: bool, notice: State<String>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     surface()
@@ -2174,7 +2174,7 @@ fn bottom_bar(icons: usize, fab: bool, notice: State<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn baseline_layouts() {
     let width = remember(|| Dp::ZERO);
     let notice = remember(String::new);
@@ -2202,7 +2202,7 @@ fn baseline_layouts() {
     }
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     bullets(vec![
         "ui-two-expressive-variants-docked-toolbar-and-floating-toolbar".into(),
@@ -2218,7 +2218,7 @@ fn overview() {
     caption("ui-configurations-of-floating-toolbars");
 }
 
-#[tessera]
+#[compost]
 fn spec_variants() {
     gallery(GalleryKind::Variants);
     gap(Dp(16.0));
@@ -2238,11 +2238,11 @@ fn spec_variants() {
     caption("ui-bottom-app-bar-not-recommended");
     gap(Dp(32.0));
     prose(
-        "ui-note-implementation-differs-per-platform-in-tessera-docked-toolbar-and-floating-toolb",
+        "ui-note-implementation-differs-per-platform-in-compost-docked-toolbar-and-floating-toolb",
     );
 }
 
-#[tessera]
+#[compost]
 fn spec_configurations() {
     gallery(GalleryKind::Configurations);
     gap(Dp(16.0));
@@ -2253,7 +2253,7 @@ fn spec_configurations() {
     ]);
     gap(Dp(32.0));
     prose(
-        "ui-note-implementation-differs-per-platform-in-tessera-the-fab-is-placed-next-to-the-floating",
+        "ui-note-implementation-differs-per-platform-in-compost-the-fab-is-placed-next-to-the-floating",
     );
 }
 
@@ -2388,7 +2388,7 @@ fn token_set_label(set: TokenSet) -> &'static str {
     }
 }
 
-#[tessera]
+#[compost]
 fn token_chip(set: TokenSet, selected: State<TokenSet>) {
     let label = token_set_label(set);
     if selected.get() == set {
@@ -2412,7 +2412,7 @@ fn token_chip(set: TokenSet, selected: State<TokenSet>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     let selected = remember(TokenSet::default);
     prose(
@@ -2441,7 +2441,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn spec_anatomy() {
     figure(Variant::Floating, ToolbarColorStyle::Standard, false);
     gap(Dp(32.0));
@@ -2458,7 +2458,7 @@ fn spec_anatomy() {
     search_example();
 }
 
-#[tessera]
+#[compost]
 fn spec_color() {
     prose(
         "ui-color-values-are-implemented-through-design-tokens-for-design-this-means-working-with-colo",
@@ -2477,7 +2477,7 @@ fn spec_color() {
     color_roles(true);
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     prose(
         "ui-by-default-all-toolbars-are-64dp-high-center-aligned-have-equal-padding-between-items-and",
@@ -2540,7 +2540,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn baseline_specs() {
     prose(
         "ui-the-baseline-bottom-app-bar-is-no-longer-recommended-use-the-docked-toolbar-for-new-page-a",
@@ -2592,7 +2592,7 @@ fn baseline_specs() {
     baseline_layouts();
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-use-a-toolbar-to-provide-actions-related-to-the-current-page-toolbars-can-contain-many-act",
@@ -2657,7 +2657,7 @@ fn usage() {
     );
 }
 
-#[tessera]
+#[compost]
 fn guide_anatomy() {
     figure(Variant::Floating, ToolbarColorStyle::Standard, false);
     gap(Dp(32.0));
@@ -2750,7 +2750,7 @@ fn guide_anatomy() {
     caption("ui-floating-toolbars-can-be-paired-with-fabs");
 }
 
-#[tessera]
+#[compost]
 fn position() {
     prose(
         "ui-only-place-docked-toolbars-at-the-bottom-of-the-window-if-using-other-bottom-aligned-eleme",
@@ -2795,7 +2795,7 @@ fn position() {
     );
 }
 
-#[tessera]
+#[compost]
 fn adaptive() {
     prose(
         "ui-adaptive-design-allows-an-interface-to-respond-or-change-based-on-context-such-as-the-user",
@@ -2882,7 +2882,7 @@ fn adaptive() {
     rtl_example();
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     subheading("ui-scrolling".into());
     gap(Dp(16.0));
@@ -2899,7 +2899,7 @@ fn behavior() {
     dont_note("ui-toolbars-shouldn-t-both-collapse-and-transition-off-page");
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-with-assistive-technology");
     gap(Dp(8.0));
@@ -2911,7 +2911,7 @@ fn use_cases() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose(
         "ui-the-toolbar-has-no-interactions-by-default-all-interactions-are-with-the-elements-placed-i",
@@ -2938,7 +2938,7 @@ fn interaction_style() {
     focus_example();
 }
 
-#[tessera]
+#[compost]
 fn focus_example() {
     let width = remember(|| Dp::ZERO);
     let notice = remember(String::new);
@@ -2957,7 +2957,7 @@ fn focus_example() {
     });
 }
 
-#[tessera]
+#[compost]
 fn keyboard() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -2980,13 +2980,13 @@ fn keyboard() {
     );
     gap(Dp(16.0));
     prose(
-        "ui-tessera-exposes-the-toolbar-role-on-the-container-labels-it-and-labels-each-action-toggle",
+        "ui-compost-exposes-the-toolbar-role-on-the-container-labels-it-and-labels-each-action-toggle",
     );
     gap(Dp(24.0));
     collapsing_example();
 }
 
-#[tessera]
+#[compost]
 fn slots() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     panel(RenderSlot::new(move || {
@@ -3013,10 +3013,10 @@ fn slots() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn search_toolbar(notice: State<String>, gallery_tag: Option<usize>) {
     let controller = remember(|| {
-        tessera_components::md3::text_input::TextInputController::new(Dp(16.0), Some(Dp(24.0)))
+        compost_components::md3::text_input::TextInputController::new(Dp(16.0), Some(Dp(24.0)))
     });
     let selected = remember(|| false);
     let tag = gallery_tag;
@@ -3062,7 +3062,7 @@ fn search_toolbar(notice: State<String>, gallery_tag: Option<usize>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn search_example() {
     let width = remember(|| Dp::ZERO);
     let notice = remember(String::new);
@@ -3088,7 +3088,7 @@ enum MockBar {
     Tabs,
 }
 
-#[tessera]
+#[compost]
 fn mock_toolbar(kind: MockBar) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     if kind == MockBar::None {
@@ -3144,7 +3144,7 @@ fn mock_toolbar(kind: MockBar) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_nav_bar() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -3192,7 +3192,7 @@ fn mock_nav_bar() {
         });
 }
 
-#[tessera]
+#[compost]
 fn phone_mock(#[prop(into)] title: String, toolbar: MockBar, nav_bar: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let description = I18N.format(
@@ -3276,7 +3276,7 @@ fn phone_mock(#[prop(into)] title: String, toolbar: MockBar, nav_bar: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_screen(
     #[prop(into)] title: String,
     toolbar: MockBar,
@@ -3300,7 +3300,7 @@ enum NavDiagram {
     LocalNavigation,
 }
 
-#[tessera]
+#[compost]
 fn navigation_diagram(kind: NavDiagram) {
     let width = remember(|| Dp::ZERO);
     stage(
@@ -3340,7 +3340,7 @@ fn navigation_diagram(kind: NavDiagram) {
     );
 }
 
-#[tessera]
+#[compost]
 fn collapsing_example() {
     let expanded = remember(|| true);
     let visible = remember(|| true);
@@ -3403,15 +3403,15 @@ fn collapsing_example() {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
 
-    use tessera_components::md3::theme::material_theme;
-    use tessera_ui::{
+    use compost_components::md3::theme::material_theme;
+    use compost_ui::{
         accesskit::{Action, Node, NodeId, Toggled},
         testing::UiTest,
     };
 
     use super::*;
 
-    #[tessera]
+    #[compost]
     fn fixture(variant: Variant, expanded: bool) {
         material_theme().child(move || {
             let notice = remember(String::new);
@@ -3423,7 +3423,7 @@ mod tests {
         });
     }
 
-    #[tessera]
+    #[compost]
     fn compact_figure_fixture(variant: Variant) {
         material_theme().child(move || {
             column()
@@ -3479,7 +3479,7 @@ mod tests {
         }
     }
 
-    #[tessera]
+    #[compost]
     fn baseline_fixture() {
         material_theme().child(|| {
             baseline_figure();
@@ -3511,7 +3511,7 @@ mod tests {
         }
     }
 
-    #[tessera]
+    #[compost]
     fn collapse_fixture() {
         material_theme().child(|| {
             column()
@@ -3628,7 +3628,7 @@ mod tests {
         Docked(DockedLayout),
     }
 
-    fn settled(scene: Scene, width: u32, height: u32) -> tessera_ui::testing::LayoutSnapshot {
+    fn settled(scene: Scene, width: u32, height: u32) -> compost_ui::testing::LayoutSnapshot {
         let mut session = UiTest::new()
             .content(move || {
                 material_theme().child(move || {

@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -17,9 +17,9 @@ use tessera_components::{
     shape_def::{RoundedCorner, Shape},
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, compost, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -36,7 +36,7 @@ use super::{
 #[path = "search_layout_tests.rs"]
 mod layout_tests;
 
-#[tessera]
+#[compost]
 pub(super) fn search_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article("ui-search", "ui-search-helps-people-find-information-quickly", vec![
         SpecSection { title: "ui-variants", content: RenderSlot::new(variants) },
@@ -65,21 +65,21 @@ pub(super) fn search_spec(route: Option<crate::pages::material_spec::article::Ar
     ]);
 }
 
-#[tessera]
+#[compost]
 fn prose(#[prop(into)] value: String) {
     text(I18N.text(value))
         .style(type_style(16.0, 24.0))
         .color(INK);
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     live_search(true, false, false);
     gap(Dp(16.0));
     caption("ui-when-a-person-executes-a-search-results-appear-in-a-list-below-the-search-bar");
 }
 
-#[tessera]
+#[compost]
 fn overview_intro() {
     bullets(vec![
         "ui-use-search-for-navigating-a-product-with-queries".into(),
@@ -94,7 +94,7 @@ fn overview_intro() {
     caption("ui-when-inputting-text-search-suggestions-or-results-appear-below-the-search-bar");
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     subheading("ui-style".into());
     prose("ui-search-comes-in-two-styles");
@@ -132,7 +132,7 @@ fn configurations() {
         });
 }
 
-#[tessera]
+#[compost]
 fn configuration_layout(full_screen: bool, divided: bool) {
     let controller = remember(|| {
         let mut controller = SearchBarController::new(true);
@@ -150,7 +150,7 @@ fn configuration_layout(full_screen: bool, divided: bool) {
             boxed()
                 .modifier(
                     Modifier::new()
-                        .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                        .on_layout_size_changed(move |size: compost_ui::PxSize| {
                             let next = Dp::from_pixels_f32(size.width.to_f32());
                             width.set_if_changed(next);
                         })
@@ -272,7 +272,7 @@ fn configuration_layout(full_screen: bool, divided: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn email_results(
     controller: State<SearchBarController>,
     submitted: State<bool>,
@@ -284,7 +284,7 @@ fn email_results(
         .modifier(Modifier::new().fill_max_width().semantics(SemanticsArgs {
             role: Some(Role::List),
             merge_descendants: true,
-            live: Some(tessera_ui::accesskit::Live::Polite),
+            live: Some(compost_ui::accesskit::Live::Polite),
             label: Some(I18N.text(if submitted.get() {
                 "ui-email-search-results"
             } else {
@@ -378,7 +378,7 @@ fn email_results(
         });
 }
 
-#[tessera]
+#[compost]
 fn live_search(initial_active: bool, full_screen: bool, divided: bool) {
     let controller = remember(move || SearchBarController::new(initial_active));
     let submitted = remember(|| false);
@@ -414,7 +414,7 @@ fn live_search(initial_active: bool, full_screen: bool, divided: bool) {
     }));
 }
 
-#[tessera]
+#[compost]
 fn search_control(
     controller: State<SearchBarController>,
     submitted: State<bool>,
@@ -530,7 +530,7 @@ fn search_control(
     }
 }
 
-#[tessera]
+#[compost]
 fn results(controller: State<SearchBarController>, submitted: State<bool>) {
     let query = controller.with(|value| value.query().to_lowercase());
     let choices = [
@@ -551,7 +551,7 @@ fn results(controller: State<SearchBarController>, submitted: State<bool>) {
                 .semantics(SemanticsArgs {
                     role: Some(Role::List),
                     merge_descendants: true,
-                    live: Some(tessera_ui::accesskit::Live::Polite),
+                    live: Some(compost_ui::accesskit::Live::Polite),
                     label: Some(if submitted.get() {
                         I18N.format("ui-value-search-results", [("v0", (count).into())])
                     } else {
@@ -584,7 +584,7 @@ fn results(controller: State<SearchBarController>, submitted: State<bool>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn result_item(
     controller: State<SearchBarController>,
     submitted: State<bool>,
@@ -605,7 +605,7 @@ fn result_item(
     }
 }
 
-#[tessera]
+#[compost]
 fn layout_examples() {
     subheading("ui-full-screen-7087".into());
     live_search(true, true, false);
@@ -614,7 +614,7 @@ fn layout_examples() {
     live_search(true, false, false);
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     search_figure(false);
     gap(Dp(16.0));
@@ -647,7 +647,7 @@ fn anatomy() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn bar_example(kind: usize) {
     let controller = remember(|| SearchBarController::new(false));
     docked_search_bar()
@@ -689,7 +689,7 @@ fn bar_example(kind: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn avatar() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -707,7 +707,7 @@ fn avatar() {
         });
 }
 
-#[tessera]
+#[compost]
 fn search_figure(measurements: bool) {
     let geometry = remember(Geometry::new);
     let compact = geometry.with(|value| {
@@ -763,7 +763,7 @@ fn search_figure(measurements: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn phone(geometry: State<Geometry>, active: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -813,7 +813,7 @@ fn phone(geometry: State<Geometry>, active: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn anatomy_bar(geometry: State<Geometry>, active: bool) {
     let controller = remember(move || {
         let mut value = SearchBarController::new(active);
@@ -891,7 +891,7 @@ fn anatomy_bar(geometry: State<Geometry>, active: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn search_annotations(geometry: State<Geometry>, measurements: bool) {
     let values = geometry.get();
     let (Some(root), Some(bar), Some(leading), Some(trailing)) = (
@@ -972,7 +972,7 @@ fn search_annotations(geometry: State<Geometry>, measurements: bool) {
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-keep-the-current-theme-s-surface-and-content-roles-the-search-field-uses-surface-container",
@@ -995,7 +995,7 @@ fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn states() {
     subheading("ui-search-bar".into());
     prose(
@@ -1012,7 +1012,7 @@ fn states() {
     live_search(true, false, false);
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     subheading("ui-search-bar".into());
     search_figure(true);
@@ -1057,7 +1057,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose(
         "ui-use-the-token-table-to-compare-the-search-bar-set-with-the-search-view-set-the-search-bar",
@@ -1136,7 +1136,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn keyboard() {
     spec_table(
         vec!["ui-keys".into(), "ui-action".into()],
@@ -1160,12 +1160,12 @@ fn keyboard() {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
 
-    use tessera_components::md3::theme::material_theme;
-    use tessera_ui::{MOUSE_POINTER_ID, PressKeyEventType, PxPosition, testing::UiTest};
+    use compost_components::md3::theme::material_theme;
+    use compost_ui::{MOUSE_POINTER_ID, PressKeyEventType, PxPosition, testing::UiTest};
 
     use super::*;
 
-    #[tessera]
+    #[compost]
     fn fixture() {
         material_theme().child(|| {
             let controller = remember(|| SearchBarController::new(false));
@@ -1198,7 +1198,7 @@ mod tests {
         renderer.frames(2);
     }
 
-    #[tessera]
+    #[compost]
     fn trailing_targets_fixture() {
         material_theme().child(|| {
             {
@@ -1320,7 +1320,7 @@ mod tests {
                     && crate::has_label(&node, "4 search suggestions"))
         );
     }
-    #[tessera]
+    #[compost]
     fn anatomy_fixture() {
         material_theme().child(|| {
             search_figure(false);

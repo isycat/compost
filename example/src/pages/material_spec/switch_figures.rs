@@ -4,7 +4,7 @@
 //!
 //! Inspect switch parts and independently toggle icon configurations.
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -18,29 +18,29 @@ use tessera_components::{
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, RenderSlot, accesskit::Role, modifier::FocusModifierExt as _,
-    remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, RenderSlot, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
 
 use super::super::{ACCENT, annotations, gap, type_style};
 
-#[tessera]
+#[compost]
 pub(super) fn anatomy() {
     responsive(false);
     legend(false);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn configurations() {
     responsive(true);
     legend(true);
 }
 
-#[tessera]
+#[compost]
 fn responsive(configuration: bool) {
     let canonical = if configuration { 676.0 } else { 1024.0 };
     let width = remember(move || Dp(canonical));
@@ -64,7 +64,7 @@ fn responsive(configuration: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn artboard(configuration: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -103,7 +103,7 @@ fn artboard(configuration: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn control(configuration: bool, row: usize, selected: bool) {
     let checked = remember(move || selected);
     let (left, top, icon_mode, label) = if configuration {
@@ -175,7 +175,7 @@ fn control(configuration: bool, row: usize, selected: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn anatomy_leaders() {
     let mut svg = String::from(
         "<path d='M408 104V138.5M396 161.5V196' fill='none' stroke='#322f35' stroke-width='1'/><circle cx='408' cy='142' r='3.5' fill='none' stroke='#322f35' stroke-width='1'/><circle cx='396' cy='158' r='3.5' fill='none' stroke='#322f35' stroke-width='1'/>",
@@ -199,7 +199,7 @@ fn anatomy_leaders() {
         });
 }
 
-#[tessera]
+#[compost]
 fn marker(number: usize, x: Dp, y: Dp, circular: bool) {
     let theme = use_context::<MaterialTheme>().unwrap().get();
     let scheme = theme.color_scheme;
@@ -250,7 +250,7 @@ fn marker(number: usize, x: Dp, y: Dp, circular: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn legend(configuration: bool) {
     gap(Dp(16.0));
     column().children(move || {

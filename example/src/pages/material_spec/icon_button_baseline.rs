@@ -4,7 +4,7 @@
 //!
 //! Compare deprecated baseline geometry with current Expressive controls.
 
-use tessera_components::{
+use compost_components::{
     flow_row::flow_row,
     md3::{
         button::button,
@@ -13,13 +13,13 @@ use tessera_components::{
         text::text,
     },
 };
-use tessera_ui::{Dp, remember, tessera};
+use compost_ui::{Dp, compost, remember};
 
 use crate::res::I18N;
 
 use super::super::{gap, spec_table, type_style};
 
-#[tessera]
+#[compost]
 pub(super) fn figure() {
     text(I18N.text("ui-filled-tonal-and-outlined-baseline-icon-button-tokens-are-deprecated-in-favor-of-the-expre"))
         .style(type_style(16.0, 24.0));

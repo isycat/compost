@@ -1,14 +1,14 @@
-use tessera_ui::{
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Action, Node, Role, Toggled},
-    tessera,
+    compost,
     testing::UiTest,
 };
 
-#[tessera]
+#[compost]
 fn fixture() {
-    tessera_components::md3::theme::material_theme().child(|| {
-        tessera_components::column::column().children(|| {
+    compost_components::md3::theme::material_theme().child(|| {
+        compost_components::column::column().children(|| {
             super::states();
         });
     });

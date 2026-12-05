@@ -5,7 +5,7 @@
 //! Explore selection patterns, interaction requirements and keyboard
 //! navigation.
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -14,8 +14,8 @@ use tessera_components::{
         theme::{MaterialTheme, TextStyle},
     },
 };
-use tessera_foundation::modifier::{ClickableArgs, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{Callback, Color, Dp, Modifier, RenderSlot, tessera, use_context};
+use compost_foundation::modifier::{ClickableArgs, ModifierExt as _, SemanticsArgs};
+use compost_ui::{Callback, Color, Dp, Modifier, RenderSlot, compost, use_context};
 
 use crate::res::I18N;
 
@@ -61,7 +61,7 @@ fn label_modifier(on_click: Callback) -> Modifier {
         })
 }
 
-#[tessera]
+#[compost]
 pub(super) fn option_label(
     label: String,
     on_click: Callback,
@@ -179,7 +179,7 @@ fn accessibility(kind: Kind) -> Vec<Chapter> {
     chapters
 }
 
-#[tessera]
+#[compost]
 pub(super) fn selection_article(
     kind: Kind,
     sections: Vec<SpecSection>,
@@ -233,14 +233,14 @@ pub(super) fn selection_article(
     ]);
 }
 
-#[tessera]
+#[compost]
 fn paragraph(#[prop(into)] value: String) {
     text(I18N.text(value))
         .style(type_style(16.0, 24.0))
         .color(INK);
 }
 
-#[tessera]
+#[compost]
 fn chapter_content(kind: Kind, chapter: Chapter, example: RenderSlot, anatomy: RenderSlot) {
     column().modifier(Modifier::new().fill_max_width()).children(move || {
         paragraph(chapter.text);

@@ -84,7 +84,7 @@ impl App {
             .context("Missing repository root")?
             .join("example");
         let app: toml::Value = toml::from_str::<toml::Value>(&fs::read_to_string(
-            example.join("tessera.toml"),
+            example.join("compost.toml"),
         )?)?["app"]
             .clone();
         let cargo: toml::Value = toml::from_str(&fs::read_to_string(example.join("Cargo.toml"))?)?;
@@ -402,13 +402,13 @@ fn aab(app: &App, directory: &Path) -> Result<()> {
     ensure!(
         names
             .iter()
-            .any(|name| name.starts_with("base/assets/tessera/")),
+            .any(|name| name.starts_with("base/assets/compost/")),
         "AAB does not contain platform assets"
     );
     ensure!(
         names
             .iter()
-            .any(|name| name.starts_with("base/res/") && name.contains("tessera_icon")),
+            .any(|name| name.starts_with("base/res/") && name.contains("compost_icon")),
         "AAB does not contain the launcher icon"
     );
     let mut manifest = Vec::new();

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -31,10 +31,10 @@ use tessera_components::{
     row::row,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role, focus,
-    modifier::FocusModifierExt as _, remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role, compost, focus,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -88,7 +88,7 @@ fn formatted(value: Option<CalendarDate>) -> String {
         .unwrap_or_else(|| "ui-none".into())
 }
 
-#[tessera]
+#[compost]
 pub(super) fn date_pickers_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     let calendar = Sample {
         single: remember(|| single(DatePickerDisplayMode::Picker)),
@@ -265,7 +265,7 @@ fn open_date_dialog(
     modal.with_mut(DialogController::open);
 }
 
-#[tessera]
+#[compost]
 fn example(
     sample: Sample,
     #[prop(into)] label: String,
@@ -369,7 +369,7 @@ fn example(
         .style(type_style(14.0, 20.0));
 }
 
-#[tessera]
+#[compost]
 fn themed_picker(
     sample: Sample,
     #[prop(into)] label: String,
@@ -385,7 +385,7 @@ fn themed_picker(
         });
 }
 
-#[tessera]
+#[compost]
 fn picker_surface(
     sample: Sample,
     #[prop(into)] label: String,
@@ -449,7 +449,7 @@ fn picker_surface(
         });
 }
 
-#[tessera]
+#[compost]
 fn actions(
     sample: Sample,
     #[prop(into)] confirm_label: String,
@@ -463,7 +463,7 @@ fn actions(
         .commit_target_optional(commit_target);
 }
 
-#[tessera]
+#[compost]
 fn confirm(
     sample: Sample,
     #[prop(into)] label: String,
@@ -512,7 +512,7 @@ fn confirm(
         });
 }
 
-#[tessera]
+#[compost]
 fn cancel(sample: Sample, #[prop(into)] label: String, modal: Option<State<DialogController>>) {
     button()
         .text()
@@ -528,7 +528,7 @@ fn cancel(sample: Sample, #[prop(into)] label: String, modal: Option<State<Dialo
         });
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     spec_table(
         vec!["ui-element".into(), "ui-token-value".into()],
@@ -550,7 +550,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn measurements(input: bool) {
     let mut rows = vec![
         vec![
@@ -575,7 +575,7 @@ mod instructional_figures;
 #[path = "date_states.rs"]
 mod state_figures;
 
-#[tessera]
+#[compost]
 fn states() {
     state_figures::states();
 }
@@ -798,7 +798,7 @@ fn date_chapters() -> Vec<(&'static str, Vec<DateChapter>)> {
     ]
 }
 
-#[tessera]
+#[compost]
 fn date_chapter(chapter: DateChapter) {
     text(I18N.text(chapter.text)).style(type_style(16.0, 24.0));
     if chapter.figure != Figure::None {
@@ -859,7 +859,7 @@ fn date_chapter(chapter: DateChapter) {
     }
 }
 
-#[tessera]
+#[compost]
 fn chapter_figure(figure: Figure, title: String, anatomy: bool) {
     let instructional = match title.as_str() {
         "ui-date-entry-methods" => Some(instructional_figures::Illustration::EntryMethods),
@@ -880,7 +880,7 @@ fn chapter_figure(figure: Figure, title: String, anatomy: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn date_canvas(width: f64, height: f64, content: RenderSlot) {
     let available = remember(|| Dp(width));
     let scale = available.get().0 / width;
@@ -902,7 +902,7 @@ fn date_canvas(width: f64, height: f64, content: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn date_overview() {
     for item in [
         "ui-date-pickers-can-display-past-present-and-future-dates",
@@ -947,7 +947,7 @@ fn date_overview() {
     );
 }
 
-#[tessera]
+#[compost]
 fn date_overview_variant(index: usize, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let x = [0.0, 348.0, 696.0][index] * scale;
@@ -1029,7 +1029,7 @@ fn date_overview_variant(index: usize, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_docked_picker() {
     let state = remember(|| illustration_state(false));
     let controller = remember(|| {
@@ -1069,7 +1069,7 @@ fn overview_docked_picker() {
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_modal_picker() {
     let state = remember(|| illustration_state(false));
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -1087,7 +1087,7 @@ fn overview_modal_picker() {
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_modal_input() {
     let range = remember(|| {
         DateRangePickerController::new(
@@ -1130,7 +1130,7 @@ fn overview_modal_input() {
     }
 }
 
-#[tessera]
+#[compost]
 fn docked_section() {
     date_figure(Figure::Docked, true, false);
     gap(Dp(24.0));
@@ -1168,7 +1168,7 @@ fn docked_section() {
     docked_configurations();
 }
 
-#[tessera]
+#[compost]
 fn date_colors(figure: Figure) {
     date_color_pair(figure, false, false);
     if figure == Figure::Docked {
@@ -1270,7 +1270,7 @@ fn date_color_labels(figure: Figure, menu: bool, year: bool) -> Vec<&'static str
     }
 }
 
-#[tessera]
+#[compost]
 fn date_color_pair(figure: Figure, menu: bool, year: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let height = if figure == Figure::FullScreen {
@@ -1353,7 +1353,7 @@ fn date_color_pair(figure: Figure, menu: bool, year: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn date_color_half(figure: Figure, menu: bool, year: bool) {
     let view = remember(|| {
         if menu {
@@ -1402,7 +1402,7 @@ fn illustration_state(input: bool) -> DatePickerController {
     )
 }
 
-#[tessera]
+#[compost]
 fn date_figure(
     figure: Figure,
     anatomy: bool,
@@ -1555,7 +1555,7 @@ fn date_figure(
     }
 }
 
-#[tessera]
+#[compost]
 fn date_color_annotations(
     figure: Figure,
     geometry: State<SpaceGeometry>,
@@ -1568,7 +1568,7 @@ fn date_color_annotations(
     date_color_annotation_content(figure, values, single, range, view, modal_view);
 }
 
-#[tessera]
+#[compost]
 fn date_color_annotation_content(
     figure: Figure,
     values: BTreeMap<&'static str, Rect>,
@@ -1866,7 +1866,7 @@ fn date_color_annotation_content(
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn date_color_marker(number: usize, label: String, x: Dp, y: Dp) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -1893,7 +1893,7 @@ fn date_color_marker(number: usize, label: String, x: Dp, y: Dp) {
         });
 }
 
-#[tessera]
+#[compost]
 fn figure_actions(
     status: State<String>,
     open: State<DialogController>,
@@ -2016,7 +2016,7 @@ fn restore_docked_date(
     error.set(String::new());
 }
 
-#[tessera]
+#[compost]
 fn date_annotations(
     figure: Figure,
     measurements: bool,
@@ -2029,7 +2029,7 @@ fn date_annotations(
     date_annotation_content(figure, measurements, values, single, range, view);
 }
 
-#[tessera]
+#[compost]
 fn date_annotation_content(
     figure: Figure,
     measurements: bool,
@@ -2773,7 +2773,7 @@ fn range_annotation_regions(
     regions
 }
 
-#[tessera]
+#[compost]
 fn modal_configurations() {
     configuration_canvas(
         1024.0,
@@ -2794,7 +2794,7 @@ fn modal_configurations() {
         .style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn input_configurations() {
     configuration_canvas(
         1018.0,
@@ -2808,7 +2808,7 @@ fn input_configurations() {
     text(I18N.text("ui-1-single-date-input-2-date-range-input")).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn configuration_canvas(width: f64, height: f64, content: RenderSlot) {
     date_canvas(
         width,
@@ -2838,7 +2838,7 @@ fn configuration_canvas(width: f64, height: f64, content: RenderSlot) {
     );
 }
 
-#[tessera]
+#[compost]
 fn configuration_number(number: usize) {
     boxed()
         .modifier(Modifier::new().width(Dp(360.0)).height(Dp(48.0)))
@@ -2848,7 +2848,7 @@ fn configuration_number(number: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn modal_configuration(number: usize, initial_view: DatePickerView, input: bool) {
     let view = remember(|| initial_view);
     let state = remember(|| {
@@ -2949,7 +2949,7 @@ fn modal_configuration(number: usize, initial_view: DatePickerView, input: bool)
         });
 }
 
-#[tessera]
+#[compost]
 fn range_configuration(number: usize, input: bool) {
     let state = remember(|| {
         DateRangePickerController::new(
@@ -3085,7 +3085,7 @@ fn range_configuration(number: usize, input: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn docked_configurations() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     date_canvas(
@@ -3122,7 +3122,7 @@ fn docked_configurations() {
         .style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn docked_configuration(number: usize, initial_view: DockedDatePickerView) {
     let view = remember(|| initial_view);
     let open = remember(|| DialogController::new(true));
@@ -3304,7 +3304,7 @@ fn modal_day_visual(cell: Rect) -> Rect {
     }
 }
 
-#[tessera]
+#[compost]
 fn anatomy_legend(figure: Figure, view: DockedDatePickerView) {
     let labels: Vec<&str> = match figure {
         Figure::Docked if view != DockedDatePickerView::Calendar => vec![

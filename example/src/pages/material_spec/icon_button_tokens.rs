@@ -4,7 +4,7 @@
 //!
 //! Inspect common, color and size tokens beside a live themed control.
 
-use tessera_components::{
+use compost_components::{
     flow_row::flow_row,
     md3::{
         button::button,
@@ -13,7 +13,7 @@ use tessera_components::{
         text::text,
     },
 };
-use tessera_ui::{Dp, remember, tessera};
+use compost_ui::{Dp, compost, remember};
 
 use crate::res::I18N;
 
@@ -38,7 +38,7 @@ const SETS: [&str; 9] = [
     "ui-extra-large-size",
 ];
 
-#[tessera]
+#[compost]
 pub(super) fn figure() {
     let selected = remember(|| 0_usize);
     let shared = remember(|| false);
@@ -148,7 +148,7 @@ fn common_rows() -> Vec<Vec<String>> {
 }
 
 fn size_rows(size: IconButtonSize) -> Vec<Vec<String>> {
-    use tessera_components::md3::icon_button::IconButtonWidth;
+    use compost_components::md3::icon_button::IconButtonWidth;
     rows(vec![
         ("ui-container-height", format!("{}dp", size.height().0)),
         ("ui-icon-size", format!("{}dp", size.icon_size().0)),
@@ -309,7 +309,7 @@ fn color_rows(style: IconButtonVariant) -> Vec<Vec<String>> {
     rows(values)
 }
 
-#[tessera]
+#[compost]
 fn preview(set: usize) {
     let selected = remember(|| false);
     let shape = remember(|| IconButtonShape::Round);

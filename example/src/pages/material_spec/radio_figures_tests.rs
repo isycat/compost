@@ -1,5 +1,5 @@
-use tessera_components::md3::theme::material_theme;
-use tessera_ui::{
+use compost_components::md3::theme::material_theme;
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Node, NodeId, Role, Toggled},
     testing::UiTest,
@@ -7,14 +7,14 @@ use tessera_ui::{
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn ringtone_fixture() {
     material_theme().child(|| {
         ringtone();
     });
 }
 
-#[tessera]
+#[compost]
 fn overview_fixture() {
     material_theme().child(|| {
         overview();
@@ -127,19 +127,19 @@ fn overview_two_native_radios_keep_exclusive_selection_on_pointer_activation() {
     );
 }
 
-#[tessera]
+#[compost]
 fn checkout_fixture() {
     material_theme().child(|| {
         page_figures::checkout(true).initial(0);
     });
 }
 
-#[tessera]
+#[compost]
 fn language_fixture() {
     material_theme().child(page_figures::language);
 }
 
-#[tessera]
+#[compost]
 fn matrix_fixture() {
     material_theme().child(states);
 }

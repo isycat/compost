@@ -148,7 +148,7 @@ ui-vertical-floating-toolbar = Vertical floating toolbar
 
 ui-floating-toolbar-with-fab = Floating toolbar with FAB
 
-ui-note-implementation-differs-per-platform-in-tessera-the-fab-is-placed-next-to-the-floating = Note: In Tessera, the FAB is placed next to the floating toolbar as a separate component, 8dp from its container.
+ui-note-implementation-differs-per-platform-in-compost-the-fab-is-placed-next-to-the-floating = Note: In Compost, the FAB is placed next to the floating toolbar as a separate component, 8dp from its container.
 
 ui-toolbar-standard-container-color = Toolbar standard container color
 
@@ -482,7 +482,7 @@ ui-navigate-between-interactive-elements = Navigate between interactive elements
 
 ui-on-web-the-toolbar-container-should-have-the-toolbar-role-on-mobile-it-can-be-a-generic-co = On web, the toolbar container should have the toolbar role. On mobile, it can be a generic container. All actions inside the toolbar should follow their respective accessibility guidelines.
 
-ui-tessera-exposes-the-toolbar-role-on-the-container-labels-it-and-labels-each-action-toggle = Tessera exposes the toolbar role on the container, labels it, and labels each action. Toggle actions also publish their toggled state.
+ui-compost-exposes-the-toolbar-role-on-the-container-labels-it-and-labels-each-action-toggle = Compost exposes the toolbar role on the container, labels it, and labels each action. Toggle actions also publish their toggled state.
 
 ui-search-actions = Search actions
 
@@ -534,4 +534,4 @@ ui-with-a-floating-toolbar-of-local-navigation = { " " }with a floating toolbar 
 
 ui-above-a-navigation-bar = { " " }above a navigation bar
 
-ui-note-implementation-differs-per-platform-in-tessera-docked-toolbar-and-floating-toolb = Note: In Tessera, docked_toolbar and floating_toolbar are separate components; the baseline bottom app bar is composed of a surface, icon buttons, and a FAB.
+ui-note-implementation-differs-per-platform-in-compost-docked-toolbar-and-floating-toolb = Note: In Compost, docked_toolbar and floating_toolbar are separate components; the baseline bottom app bar is composed of a surface, icon buttons, and a FAB.

@@ -148,7 +148,7 @@ ui-vertical-floating-toolbar = 垂直浮动工具栏
 
 ui-floating-toolbar-with-fab = 带悬浮操作按钮的浮动工具栏
 
-ui-note-implementation-differs-per-platform-in-tessera-the-fab-is-placed-next-to-the-floating = 注意：在 Tessera 中，悬浮操作按钮作为独立组件放在浮动工具栏旁边，与其容器相距 8dp。
+ui-note-implementation-differs-per-platform-in-compost-the-fab-is-placed-next-to-the-floating = 注意：在 Compost 中，悬浮操作按钮作为独立组件放在浮动工具栏旁边，与其容器相距 8dp。
 
 ui-toolbar-standard-container-color = 工具栏标准容器颜色
 
@@ -482,7 +482,7 @@ ui-navigate-between-interactive-elements = 在可交互元素之间导航
 
 ui-on-web-the-toolbar-container-should-have-the-toolbar-role-on-mobile-it-can-be-a-generic-co = 在 Web 上，工具栏容器应具有 toolbar 角色。在移动设备上，它可以是通用容器。工具栏中的所有操作都应遵循各自的无障碍指南。
 
-ui-tessera-exposes-the-toolbar-role-on-the-container-labels-it-and-labels-each-action-toggle = Tessera 会在容器上公开工具栏角色并为其添加标签，同时为每个操作添加标签。切换操作还会发布其切换状态。
+ui-compost-exposes-the-toolbar-role-on-the-container-labels-it-and-labels-each-action-toggle = Compost 会在容器上公开工具栏角色并为其添加标签，同时为每个操作添加标签。切换操作还会发布其切换状态。
 
 ui-search-actions = 搜索操作
 
@@ -534,4 +534,4 @@ ui-with-a-floating-toolbar-of-local-navigation = ，带有局部导航浮动工�
 
 ui-above-a-navigation-bar = ，下方带有导航栏
 
-ui-note-implementation-differs-per-platform-in-tessera-docked-toolbar-and-floating-toolb = 注意：在 Tessera 中，docked_toolbar 和 floating_toolbar 是两个独立组件；基线底部应用栏由 surface、图标按钮和悬浮操作按钮组合而成。
+ui-note-implementation-differs-per-platform-in-compost-docked-toolbar-and-floating-toolb = 注意：在 Compost 中，docked_toolbar 和 floating_toolbar 是两个独立组件；基线底部应用栏由 surface、图标按钮和悬浮操作按钮组合而成。

@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     md3::{
         navigation_rail::{navigation_rail, navigation_rail_item},
@@ -21,7 +21,7 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_ui::{Color, Dp, Modifier, PxRect, modifier::FocusModifierExt as _, tessera};
+use compost_ui::{Color, Dp, Modifier, PxRect, compost, modifier::FocusModifierExt as _};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Default)]
@@ -47,7 +47,7 @@ extern "C" {
 /// A diagnostic application's observations and UI session.
 #[wasm_bindgen]
 pub struct Md3Diagnostics {
-    session: tessera_ui::WeakRuntimeSession,
+    session: compost_ui::WeakRuntimeSession,
     bounds: Arc<DiagnosticBounds>,
     drawers: Arc<crate::pages::DrawerObservations>,
 }
@@ -76,11 +76,11 @@ struct DiagnosticRegistration(
     >,
 );
 
-#[tessera_ui::entry]
-pub(crate) fn entry() -> tessera_ui::EntryPoint {
+#[compost_ui::entry]
+pub(crate) fn entry() -> compost_ui::EntryPoint {
     let bounds = Arc::new(DiagnosticBounds::default());
     let drawers = Arc::new(crate::pages::DrawerObservations::default());
-    let entry = tessera_ui::EntryPoint::new({
+    let entry = compost_ui::EntryPoint::new({
         let bounds = Arc::clone(&bounds);
         let drawers = Arc::clone(&drawers);
         move || {
@@ -97,7 +97,7 @@ pub(crate) fn entry() -> tessera_ui::EntryPoint {
 }
 
 impl Md3Diagnostics {
-    pub(crate) fn bind(entry: &tessera_ui::EntryPoint) -> Self {
+    pub(crate) fn bind(entry: &compost_ui::EntryPoint) -> Self {
         let registration = entry.runtime_session().resource::<DiagnosticRegistration>();
         let probes = registration.0.lock().unwrap();
         let (bounds, drawers) = probes.as_ref().expect("registered diagnostic root");
@@ -123,12 +123,12 @@ fn observe_bounds(name: &'static str, observations: Arc<DiagnosticBounds>) -> Mo
     })
 }
 
-#[tessera]
+#[compost]
 pub(crate) fn diagnostic_app(
     #[prop(skip_eq)] bounds: Arc<DiagnosticBounds>,
     #[prop(skip_eq)] drawers: Arc<crate::pages::DrawerObservations>,
 ) {
-    let _observations = tessera_ui::remember(|| DiagnosticBoundsOwner(Arc::clone(&bounds)));
+    let _observations = compost_ui::remember(|| DiagnosticBoundsOwner(Arc::clone(&bounds)));
     let count = md3_drawer_fixture_count();
     if count > 0 {
         material_theme().child(move || {
@@ -280,7 +280,7 @@ pub fn md3_theme_roles_linear(seed_r: f32, seed_g: f32, seed_b: f32, is_dark: bo
     json
 }
 
-#[tessera]
+#[compost]
 fn diagnostic_rail(#[prop(skip_eq)] bounds: Arc<DiagnosticBounds>) {
     boxed()
         .modifier(

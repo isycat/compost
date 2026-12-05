@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     column::column,
     image::image,
@@ -15,9 +15,9 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, Modifier, PxPosition, PxSize, RenderSlot, accesskit::Role, remember, tessera,
+use compost_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, Modifier, PxPosition, PxSize, RenderSlot, accesskit::Role, compost, remember,
     use_context,
 };
 
@@ -25,7 +25,7 @@ use crate::res::{I18N, material_spec as assets};
 
 use super::{gap, srgb, type_style};
 
-#[tessera]
+#[compost]
 pub(super) fn labeling() {
     paragraph("ui-the-accessible-name-matches-the-visible-text-field-label");
     gap(Dp(24.0));
@@ -65,12 +65,12 @@ pub(super) fn labeling() {
     }
 }
 
-#[tessera]
+#[compost]
 fn paragraph(#[prop(into)] value: String) {
     text(I18N.text(value)).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn labeling_figure(kind: usize) {
     super::text_fields::field_canvas(
         676.0,
@@ -131,7 +131,7 @@ pub(super) fn labeling_figure(kind: usize) {
     );
 }
 
-#[tessera]
+#[compost]
 fn rectangle(x: f64, y: f64, width: f64, height: f64, color: Color, scale: f64) {
     spacer().modifier(
         Modifier::new()
@@ -141,7 +141,7 @@ fn rectangle(x: f64, y: f64, width: f64, height: f64, color: Color, scale: f64) 
     );
 }
 
-#[tessera]
+#[compost]
 fn highlight(x: f64, y: f64, width: f64, height: f64, radius: f64, scale: f64) {
     spacer().modifier(
         Modifier::new()
@@ -155,7 +155,7 @@ fn highlight(x: f64, y: f64, width: f64, height: f64, radius: f64, scale: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn callout(x: f64, y: f64, width: f64, height: f64, label: String, role: String, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let mut emphasis = type_style(16.0 * scale, 20.0 * scale);
@@ -195,7 +195,7 @@ fn callout(x: f64, y: f64, width: f64, height: f64, label: String, role: String,
         });
 }
 
-#[tessera]
+#[compost]
 fn email_diagram(scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     rectangle(0.0, 0.0, 307.0, 300.0, scheme.secondary_container, scale);
@@ -246,7 +246,7 @@ fn email_diagram(scale: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn editable_field(x: f64, y: f64, width: f64, label: String, initial: String, scale: f64) {
     text_field()
         .outlined()
@@ -267,7 +267,7 @@ fn editable_field(x: f64, y: f64, width: f64, label: String, initial: String, sc
         );
 }
 
-#[tessera]
+#[compost]
 fn password_diagram(scale: f64) {
     let show = remember(|| false);
     let controller =
@@ -342,7 +342,7 @@ fn password_diagram(scale: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn dropdown_field(scale: f64) {
     let menu = remember(MenuController::new);
     let controller = remember(|| {
@@ -407,7 +407,7 @@ fn dropdown_field(scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn reference_photo(source: usize, x: f64, y: f64, width: f64, height: f64, scale: f64) {
     let asset = match source {
         2 => assets::TEXT_FIELD_ACCESSIBILITY_AFFIXES_PNG,
@@ -440,7 +440,7 @@ fn reference_photo(source: usize, x: f64, y: f64, width: f64, height: f64, scale
         });
 }
 
-#[tessera]
+#[compost]
 fn affixes_diagram(scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     rectangle(0.0, 0.0, 676.0, 300.0, scheme.secondary_container, scale);
@@ -481,7 +481,7 @@ fn affixes_diagram(scale: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn error_diagram(scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -526,7 +526,7 @@ fn error_diagram(scale: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn counter_diagram(scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     rectangle(0.0, 0.0, 676.0, 300.0, scheme.secondary_container, scale);
@@ -562,7 +562,7 @@ fn counter_diagram(scale: f64) {
     highlight(139.0, 133.0, 47.0, 48.0, 6.0, scale);
 }
 
-#[tessera]
+#[compost]
 fn supporting_diagram(scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     rectangle(0.0, 0.0, 369.0, 300.0, scheme.surface, scale);
@@ -597,7 +597,7 @@ fn supporting_diagram(scale: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn required_diagram(scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     rectangle(0.0, 0.0, 330.0, 300.0, scheme.secondary_container, scale);
@@ -634,7 +634,7 @@ fn required_diagram(scale: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeled_field(kind: usize, x: f64, y: f64, width: f64, scale: f64) {
     let initial = if kind == 2 {
         "01"

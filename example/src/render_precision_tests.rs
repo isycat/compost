@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     md3::{
         navigation_rail::{navigation_rail, navigation_rail_item},
@@ -12,12 +12,13 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
     Color, Dp, Insets, Modifier, WindowInsetsController,
     accesskit::{Node, NodeId, Rect, Role},
+    compost,
     headless::HeadlessConfig,
-    remember, tessera,
+    remember,
     testing::UiTest,
     use_context,
     wgpu::TextureFormat,
@@ -36,7 +37,7 @@ fn observed_region(label: &str) -> Modifier {
     })
 }
 
-#[tessera]
+#[compost]
 fn dark_surface_fixture() {
     material_theme()
         .theme(|| MaterialTheme::from_seed(ACCENT, true))
@@ -101,7 +102,7 @@ fn dark_surface_fixture() {
         });
 }
 
-#[tessera]
+#[compost]
 fn white_scrim_fixture() {
     material_theme().child(|| {
         boxed()
@@ -349,11 +350,11 @@ fn app_paints_safe_areas_and_applies_live_insets_once() {
         .expect("example GPU session");
     // The directory starts open, and its modal sheet covers the app bar.
     renderer.render_frames(1);
-    let scrim = tessera_ui::PxPosition::new(tessera_ui::Px(790), tessera_ui::Px(300));
-    let button = tessera_ui::PressKeyEventType::Left;
-    renderer.pointer_press(tessera_ui::MOUSE_POINTER_ID, scrim, button);
+    let scrim = compost_ui::PxPosition::new(compost_ui::Px(790), compost_ui::Px(300));
+    let button = compost_ui::PressKeyEventType::Left;
+    renderer.pointer_press(compost_ui::MOUSE_POINTER_ID, scrim, button);
     renderer.render_frames(1);
-    renderer.pointer_release(tessera_ui::MOUSE_POINTER_ID, scrim, button);
+    renderer.pointer_release(compost_ui::MOUSE_POINTER_ID, scrim, button);
     renderer.render_frames(1);
     for (width, height, insets) in [
         (800, 600, Insets::top(Dp(28.0))),

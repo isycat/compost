@@ -27,21 +27,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-compost
         with:
-          submodules: recursive
-      - uses: tessera-ui/setup-tessera@v1.1.0
-        with:
-          tessera-version: workspace
+          platforms: host,web
           tools: ""
-          # The Web example build matches the CI Web check, which saves the cache.
-          cache-scope: check_web
-          cache-save: false
       - name: Build Documentation
         run: |
-          cargo doc --workspace --exclude tessera-cosmic-text --no-deps
+          cargo doc --workspace --exclude compost-cosmic-text --no-deps
       - name: Build Web Example
         run: |
-          cargo +stable tessera web build --release -p example
+          cargo +stable compost web build --release -p example
           node scripts/check-web-wasm.mjs example/gen/web/pkg-web/example_lib_bg.wasm
       - name: Assemble Pages Site
         run: |
@@ -56,7 +51,7 @@ jobs:
             <head>
               <meta charset="utf-8" />
               <meta name="viewport" content="width=device-width, initial-scale=1" />
-              <title>Tessera</title>
+              <title>Compost</title>
               <style>
                 :root {
                   color-scheme: dark;
@@ -113,10 +108,10 @@ jobs:
             </head>
             <body>
               <main>
-                <h1>Tessera</h1>
+                <h1>Compost</h1>
                 <p>Browse the generated Rust API documentation or open the web example.</p>
                 <nav>
-                  <a href="./tessera_ui/">API Documentation</a>
+                  <a href="./compost_ui/">API Documentation</a>
                   <a href="./example/">Web Example</a>
                 </nav>
               </main>

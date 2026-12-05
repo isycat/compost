@@ -4,7 +4,7 @@
 //!
 //! Compare independent switches across interaction states and themes.
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -18,10 +18,10 @@ use tessera_components::{
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, RenderSlot, accesskit::Role, modifier::FocusModifierExt as _,
-    remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, RenderSlot, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -36,7 +36,7 @@ const LABELS: [&str; 5] = [
     "ui-disabled",
 ];
 
-#[tessera]
+#[compost]
 pub(super) fn states() {
     let available = remember(|| Dp(1024.0));
     boxed()
@@ -72,7 +72,7 @@ pub(super) fn states() {
     );
 }
 
-#[tessera]
+#[compost]
 fn panel(dark: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let theme_name = if dark { "ui-dark" } else { "ui-light" };
@@ -119,7 +119,7 @@ fn panel(dark: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn hover_pointers(dark: bool) {
     let positions = if dark {
         [(327.0, 151.0), (329.0, 227.0)]
@@ -137,7 +137,7 @@ fn hover_pointers(dark: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn cell(dark: bool, selected: bool, column: usize) {
     let checked = remember(move || selected);
     let left = if dark && selected {

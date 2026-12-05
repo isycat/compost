@@ -1,12 +1,12 @@
-use tessera_components::md3::theme::material_theme;
-use tessera_ui::{
+use compost_components::md3::theme::material_theme;
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Node, Role},
-    tessera,
+    compost,
     testing::UiTest,
 };
 
-#[tessera]
+#[compost]
 fn fixture(scene: usize) {
     material_theme().child(move || match scene {
         0 => {

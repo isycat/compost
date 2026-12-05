@@ -1,7 +1,7 @@
-use tessera_components::md3::{
+use compost_components::md3::{
     modifier::ModifierExt as _, scrollable::ScrollableController, theme::material_theme,
 };
-use tessera_ui::{
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Node, Role, Toggled},
     testing::UiTest,
@@ -9,10 +9,10 @@ use tessera_ui::{
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn fixture(
     scene: usize,
-    observed_scroll: tessera_ui::testing::TestProbe<Option<State<ScrollableController>>>,
+    observed_scroll: compost_ui::testing::TestProbe<Option<State<ScrollableController>>>,
 ) {
     let scroll = remember(ScrollableController::new);
     observed_scroll.set(Some(scroll));
@@ -68,7 +68,7 @@ fn click(renderer: &mut UiTest, label: &str) {
 #[ignore = "requires a native GPU adapter"]
 fn contextual_actions_and_annotations_survive_scaled_resize_and_scroll() {
     for scene in 0..4 {
-        let scroll = tessera_ui::testing::TestProbe::default();
+        let scroll = compost_ui::testing::TestProbe::default();
         let observed = scroll.clone();
         let mut renderer = UiTest::new()
             .viewport(676, 520)

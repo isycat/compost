@@ -1,12 +1,12 @@
-use tessera_components::md3::theme::material_theme;
-use tessera_ui::{accesskit::Role, testing::UiTest};
+use compost_components::md3::theme::material_theme;
+use compost_ui::{accesskit::Role, testing::UiTest};
 
 use super::{
     figures::{self, measurement_tag},
     *,
 };
 
-#[tessera]
+#[compost]
 fn measurement_fixture(modal: bool) {
     material_theme().child(move || {
         column()
@@ -17,7 +17,7 @@ fn measurement_fixture(modal: bool) {
     });
 }
 
-#[tessera]
+#[compost]
 fn anatomy_fixture(modal: bool) {
     material_theme().child(move || {
         column()
@@ -28,7 +28,7 @@ fn anatomy_fixture(modal: bool) {
     });
 }
 
-fn glyph_center(rect: tessera_ui::PxRect) -> (i32, i32) {
+fn glyph_center(rect: compost_ui::PxRect) -> (i32, i32) {
     (rect.x.0 + rect.width.0 / 2, rect.y.0 + rect.height.0 / 2)
 }
 
@@ -96,7 +96,7 @@ fn anatomy_figures_number_every_legend_entry() {
 #[test]
 fn live_modal_side_sheet_covers_the_app_bar_and_closes_when_its_route_exits() {
     let (width, height) = (907, 871);
-    let navigation = tessera_ui::testing::TestProbe::default();
+    let navigation = compost_ui::testing::TestProbe::default();
     let observed = navigation.clone();
     let mut session = UiTest::new()
         .content(move || crate::app::app_fixture(observed.clone()))
@@ -135,7 +135,7 @@ fn live_modal_side_sheet_covers_the_app_bar_and_closes_when_its_route_exits() {
     assert_eq!(sheet.width.0, 400);
     navigation
         .router
-        .with_mut(tessera_shard::RouterController::pop);
+        .with_mut(compost_shard::RouterController::pop);
     session.frames(2);
     assert!(
         !live.open.with(SideSheetController::is_open),

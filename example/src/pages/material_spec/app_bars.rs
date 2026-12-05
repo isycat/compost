@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -25,10 +25,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -44,7 +44,7 @@ use super::{
 const DO_COLOR: Color = Color::from_rgb(0.121, 0.478, 0.196);
 const DONT_COLOR: Color = Color::from_rgb(0.741, 0.161, 0.161);
 
-#[tessera]
+#[compost]
 pub(super) fn app_bars_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-app-bars",
@@ -94,7 +94,7 @@ pub(super) fn app_bars_spec(route: Option<crate::pages::material_spec::article::
     ]);
 }
 
-#[tessera]
+#[compost]
 fn numbered(items: Vec<String>) {
     column().children(move || {
         for (index, item) in items.clone().into_iter().enumerate() {
@@ -108,7 +108,7 @@ fn numbered(items: Vec<String>) {
     });
 }
 
-#[tessera]
+#[compost]
 fn verdict_band(good: bool) {
     let color = if good { DO_COLOR } else { DONT_COLOR };
     column()
@@ -140,7 +140,7 @@ fn verdict_band(good: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn guidance_item(#[prop(into)] note: String, verdict: Option<bool>, content: Option<RenderSlot>) {
     let content = content.unwrap_or_else(RenderSlot::empty);
     column()
@@ -156,7 +156,7 @@ fn guidance_item(#[prop(into)] note: String, verdict: Option<bool>, content: Opt
         });
 }
 
-#[tessera]
+#[compost]
 fn guidance_pair(
     #[prop(into)] first_note: String,
     #[prop(into)] second_note: String,
@@ -483,7 +483,7 @@ fn preset_for(kind: usize) -> Preset {
     }
 }
 
-#[tessera]
+#[compost]
 fn specimen(kind: usize) {
     let status = remember(String::new);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -552,7 +552,7 @@ fn specimen(kind: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn specimen_content(floating: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -578,7 +578,7 @@ fn specimen_content(floating: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn specimen_lines(floating: bool) {
     column()
         .modifier(Modifier::new().fill_max_width().padding_symmetric(
@@ -601,7 +601,7 @@ fn specimen_lines(floating: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn specimen_bar(kind: usize, status: State<String>) {
     let preset = preset_for(kind);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -697,7 +697,7 @@ fn specimen_bar(kind: usize, status: State<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_intro() {
     bullets(vec![
         "ui-focus-on-describing-the-current-page-and-provide-1-2-essential-actions".into(),
@@ -717,12 +717,12 @@ fn overview_intro() {
     ]);
     gap(Dp(24.0));
     paragraph(
-        "ui-tessera-examples-use-the-native-top-app-bar-component-for-the-small-medium-flexible-a"
+        "ui-compost-examples-use-the-native-top-app-bar-component-for-the-small-medium-flexible-a"
             .into(),
     );
 }
 
-#[tessera]
+#[compost]
 fn guidelines_intro() {
     panel(RenderSlot::new(|| {
         specimen(HIKING);
@@ -731,7 +731,7 @@ fn guidelines_intro() {
     paragraph("ui-app-bars-show-information-about-the-page-key-actions-and-navigation-actions-like-back-or-m".into());
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     paragraph("ui-use-an-app-bar-to-provide-content-and-actions-related-to-the-current-page-such-as-page-nav".into());
     gap(Dp(16.0));
@@ -792,7 +792,7 @@ fn usage() {
     baseline_figure("ui-guideline-baseline");
 }
 
-#[tessera]
+#[compost]
 fn search_guidelines() {
     paragraph(
         "ui-use-a-search-app-bar-to-provide-an-emphasized-entry-point-to-open-the-search-view"
@@ -840,7 +840,7 @@ fn search_guidelines() {
         search_sample()
             .specimen(2)
             .logo(true)
-            .placeholder(I18N.text("ui-search-tessera"));
+            .placeholder(I18N.text("ui-search-compost"));
     });
     gap(Dp(48.0));
     paragraph("ui-don-t-use-more-than-two-trailing-icon-buttons-with-an-avatar-if-more-actions-are-needed-co".into());
@@ -885,7 +885,7 @@ search_sample().bright(true).placeholder(I18N.text("ui-search-mail"));
 });
 }
 
-#[tessera]
+#[compost]
 fn anatomy_guidelines() {
     app_figure(TopAppBarVariant::Small, false);
     gap(Dp(48.0));
@@ -988,7 +988,7 @@ specimen(WRAP);
     );
 }
 
-#[tessera]
+#[compost]
 fn adaptive_design() {
     paragraph("ui-adaptive-design-allows-an-interface-to-respond-or-change-based-on-context-such-as-the-user".into());
     gap(Dp(32.0));
@@ -1027,7 +1027,7 @@ search_sample();
     paragraph("ui-the-app-bar-automatically-supports-right-to-left-rtl-languages-by-aligning-the-layout-of-e".into());
     gap(Dp(16.0));
     caption(
-        "ui-tessera-does-not-provide-a-layout-direction-yet-the-right-to-left-bar-below-is-arranged-by",
+        "ui-compost-does-not-provide-a-layout-direction-yet-the-right-to-left-bar-below-is-arranged-by",
     );
     gap(Dp(24.0));
     guidance_pair(
@@ -1042,7 +1042,7 @@ search_sample();
     });
 }
 
-#[tessera]
+#[compost]
 fn mirrored_bar(rtl: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let direction = if rtl {
@@ -1093,7 +1093,7 @@ fn mirrored_bar(rtl: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mirrored_title(rtl: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -1114,7 +1114,7 @@ fn mirrored_title(rtl: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mirrored_actions(#[prop(into)] direction: String) {
     for (glyph, name) in [
         (filled::SEARCH_SVG, "search"),
@@ -1133,7 +1133,7 @@ fn mirrored_actions(#[prop(into)] direction: String) {
     }
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     subheading("ui-scrolling".into());
     gap(Dp(16.0));
@@ -1175,7 +1175,7 @@ specimen(SCROLLED);
     });
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     paragraph("ui-people-should-be-able-to-do-the-following-using-assistive-technology".into());
     gap(Dp(8.0));
@@ -1186,7 +1186,7 @@ fn use_cases() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     subheading("ui-touch".into());
     gap(Dp(16.0));
@@ -1213,7 +1213,7 @@ sample("ui-accessible-app-bar", TopAppBarVariant::Small).controls(true);
 });
 }
 
-#[tessera]
+#[compost]
 fn accessible_color() {
     paragraph("ui-on-search-app-bars-use-the-default-color-roles-when-possible".into());
     gap(Dp(8.0));
@@ -1236,7 +1236,7 @@ search_sample().placeholder(I18N.text("ui-search-messages"));
     .second_verdict(false);
 }
 
-#[tessera]
+#[compost]
 fn low_contrast_search() {
     let base = use_context::<MaterialTheme>().unwrap().get();
     material_theme()
@@ -1250,7 +1250,7 @@ fn low_contrast_search() {
         });
 }
 
-#[tessera]
+#[compost]
 fn keyboard_navigation() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -1269,7 +1269,7 @@ fn keyboard_navigation() {
     sample("ui-keyboard-app-bar", TopAppBarVariant::Small).controls(true);
 }
 
-#[tessera]
+#[compost]
 fn labeling_elements() {
     paragraph("ui-the-accessibility-label-for-a-title-should-be-the-same-as-the-content-within-the-title-if".into());
     gap(Dp(16.0));
@@ -1287,12 +1287,12 @@ fn section(title: &'static str, content: RenderSlot) -> SpecSection {
     SpecSection { title, content }
 }
 
-#[tessera]
+#[compost]
 fn paragraph(content: String) {
     text(I18N.text(content)).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn sample(
     #[prop(into)] name: String,
     variant: TopAppBarVariant,
@@ -1397,7 +1397,7 @@ fn sample(
                             .on_click(move || {
                                 scroll.with_mut(AppBarScrollController::reset);
                                 content.with_mut(|content| {
-                                    content.set_scroll_position(tessera_ui::PxPosition::ZERO)
+                                    content.set_scroll_position(compost_ui::PxPosition::ZERO)
                                 });
                             })
                             .child(move || {
@@ -1540,7 +1540,7 @@ fn sample(
         });
 }
 
-#[tessera]
+#[compost]
 fn brand() {
     let dark = use_context::<MaterialTheme>()
         .unwrap()
@@ -1553,7 +1553,7 @@ fn brand() {
     boxed()
         .modifier(Modifier::new().semantics(SemanticsArgs {
             role: Some(Role::Image),
-            label: Some(I18N.text("ui-tessera-brand")),
+            label: Some(I18N.text("ui-compost-brand")),
             ..Default::default()
         }))
         .children(move || {
@@ -1561,7 +1561,7 @@ fn brand() {
         });
 }
 
-#[tessera]
+#[compost]
 fn search_avatar(status: State<String>, geometry: Option<State<Geometry>>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     button()
@@ -1592,7 +1592,7 @@ fn search_avatar(status: State<String>, geometry: Option<State<Geometry>>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn search_sample(
     geometry: Option<State<Geometry>>,
     centered: Option<bool>,
@@ -1864,7 +1864,7 @@ fn search_sample(
     }
 }
 
-#[tessera]
+#[compost]
 fn variants_figure(#[prop(into)] prefix: String) {
     panel(RenderSlot::new(move || {
         search_sample();
@@ -1889,7 +1889,7 @@ fn variants_figure(#[prop(into)] prefix: String) {
     }));
 }
 
-#[tessera]
+#[compost]
 fn baseline_figure(#[prop(into)] prefix: String) {
     panel(RenderSlot::new(move || {
         baseline_bar(false)
@@ -1904,7 +1904,7 @@ fn baseline_figure(#[prop(into)] prefix: String) {
     );
 }
 
-#[tessera]
+#[compost]
 fn baseline_bar(large: bool, #[prop(into)] label: Option<String>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let label = label.unwrap_or_else(|| "ui-baseline-app-bar".to_owned());
@@ -1980,7 +1980,7 @@ fn baseline_bar(large: bool, #[prop(into)] label: Option<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -2004,7 +2004,7 @@ fn variants() {
         });
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -2157,7 +2157,7 @@ fn token_rows(rows: &[(&str, &str)]) -> Vec<Vec<String>> {
         .collect()
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     paragraph("ui-select-a-token-set-to-view-in-the-table-s-menu-app-bar-token-sets-are-organized-into-a-com".into());
     for (title, rows) in [
@@ -2184,7 +2184,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -2275,7 +2275,7 @@ fn anatomy() {
         });
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -2339,7 +2339,7 @@ fn colors() {
 
 const COLOR_FIGURE_GAP: f64 = 72.0;
 
-#[tessera]
+#[compost]
 fn color_figure(search: bool, dark: bool) {
     let geometry = remember(Geometry::new);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -2423,7 +2423,7 @@ fn leader(svg: &mut String, marker: (f64, f64), target: (f64, f64), ink: &str) {
     }
 }
 
-#[tessera]
+#[compost]
 fn color_annotations(geometry: State<Geometry>, search: bool, dark: bool) {
     let values = geometry.get();
     let (Some(root), Some(container), Some(leading), Some(trailing)) = (
@@ -2516,7 +2516,7 @@ fn color_annotations(geometry: State<Geometry>, search: bool, dark: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn theme_sample_bar(scrolled: bool, geometry: Option<State<Geometry>>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let tracked = move |name: &'static str| {
@@ -2560,7 +2560,7 @@ fn theme_sample_bar(scrolled: bool, geometry: Option<State<Geometry>>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn scroll_state_column(scrolled: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let container = if scrolled {
@@ -2623,7 +2623,7 @@ fn scroll_state_column(scrolled: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     subheading("ui-search-app-bar".to_owned());
     gap(Dp(24.0));
@@ -2661,7 +2661,7 @@ fn measurements() {
     paragraph("ui-flexible-app-bars-hug-their-text-contents-so-a-subtitle-or-a-wrapping-headline-can-make-th".into());
 }
 
-#[tessera]
+#[compost]
 fn baseline_app_bars() {
     paragraph("ui-the-medium-and-large-app-bars-are-no-longer-recommended-in-m3-expressive-use-the-medium-fl".into());
     gap(Dp(24.0));
@@ -2780,7 +2780,7 @@ fn baseline_app_bars() {
     );
 }
 
-#[tessera]
+#[compost]
 fn combined_app_anatomy() {
     let geometry = remember(Geometry::new);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -2815,7 +2815,7 @@ fn combined_app_anatomy() {
     paragraph("ui-1-container-2-leading-button-3-trailing-elements-4-headline-5-subtitle".into());
 }
 
-#[tessera]
+#[compost]
 fn anatomy_bar(variant: TopAppBarVariant, center_y: Dp) {
     let geometry = remember(Geometry::new);
     let actions = remember(|| 0_usize);
@@ -2841,7 +2841,7 @@ fn anatomy_bar(variant: TopAppBarVariant, center_y: Dp) {
         });
 }
 
-#[tessera]
+#[compost]
 fn search_figure(measurements: bool) {
     let geometry = remember(Geometry::new);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -2905,7 +2905,7 @@ fn search_figure(measurements: bool) {
     });
 }
 
-#[tessera]
+#[compost]
 fn search_pair_item(variant: usize, measurements: bool) {
     let geometry = remember(Geometry::new);
     let width = geometry
@@ -2982,7 +2982,7 @@ fn search_pair_item(variant: usize, measurements: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn search_annotations(geometry: State<Geometry>, measurements: bool) {
     let values = geometry.get();
     let (Some(root), Some(container), Some(search), Some(leading), Some(trailing)) = (
@@ -3096,7 +3096,7 @@ fn search_annotations(geometry: State<Geometry>, measurements: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn app_figure(
     variant: TopAppBarVariant,
     measurements: bool,
@@ -3183,7 +3183,7 @@ fn app_figure(
     }
 }
 
-#[tessera]
+#[compost]
 fn figure_bar(
     geometry: State<Geometry>,
     variant: TopAppBarVariant,
@@ -3241,7 +3241,7 @@ fn figure_bar(
         .subtitle_optional((!measurements).then(|| "ui-subtitle".to_owned()));
 }
 
-#[tessera]
+#[compost]
 fn app_annotations(geometry: State<Geometry>, measurements: bool, variant: TopAppBarVariant) {
     let values = geometry.get();
     let (
@@ -3431,7 +3431,7 @@ fn app_annotations(geometry: State<Geometry>, measurements: bool, variant: TopAp
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
 
-    use tessera_ui::{
+    use compost_ui::{
         MOUSE_POINTER_ID, PressKeyEventType, PxPosition, PxRect, scaled_box, testing::UiTest,
     };
 
@@ -3448,10 +3448,10 @@ mod tests {
         Hiding,
     }
 
-    #[tessera]
+    #[compost]
     fn fixture(
         case: Case,
-        observed_geometry: tessera_ui::testing::TestProbe<Option<State<Geometry>>>,
+        observed_geometry: compost_ui::testing::TestProbe<Option<State<Geometry>>>,
     ) {
         let geometry = remember(Geometry::new);
         observed_geometry.set(Some(geometry));
@@ -3519,7 +3519,7 @@ mod tests {
     }
 
     fn renderer(case: Case) -> (UiTest<'static>, State<Geometry>) {
-        let geometry = tessera_ui::testing::TestProbe::default();
+        let geometry = compost_ui::testing::TestProbe::default();
         let observed = geometry.clone();
         let mut renderer = UiTest::new()
             .viewport(1200, 800)
@@ -3637,10 +3637,10 @@ mod tests {
             click(
                 &mut renderer,
                 PxRect::new(
-                    tessera_ui::Px(close.x0 as i32),
-                    tessera_ui::Px(close.y0 as i32),
-                    tessera_ui::Px(close.width() as i32),
-                    tessera_ui::Px(close.height() as i32),
+                    compost_ui::Px(close.x0 as i32),
+                    compost_ui::Px(close.y0 as i32),
+                    compost_ui::Px(close.width() as i32),
+                    compost_ui::Px(close.height() as i32),
                 ),
             );
             assert!(

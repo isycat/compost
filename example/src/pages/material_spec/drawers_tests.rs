@@ -1,5 +1,5 @@
-use tessera_components::md3::{side_sheet::SideSheetController, theme::material_theme};
-use tessera_ui::{
+use compost_components::md3::{side_sheet::SideSheetController, theme::material_theme};
+use compost_ui::{
     PressKeyEventType, PxPosition,
     accesskit::{Node, Rect as AccessibleRect},
     testing::UiTest,
@@ -7,10 +7,10 @@ use tessera_ui::{
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn fixture(
     host: (i32, i32),
-    output: tessera_ui::testing::TestProbe<
+    output: compost_ui::testing::TestProbe<
         Option<(
             State<usize>,
             State<SideSheetController>,
@@ -54,7 +54,7 @@ fn fixture(
 #[test]
 fn live_drawer_fills_the_viewport_and_scrolls_to_an_activatable_last_destination() {
     for (width, height) in [(600, 240), (600, 720), (320, 240), (320, 720)] {
-        let output = tessera_ui::testing::TestProbe::default();
+        let output = compost_ui::testing::TestProbe::default();
         let mut session = UiTest::new()
             .content(|| fixture((width.min(280), 180), output.clone()))
             .viewport(width as u32, height as u32);
@@ -84,11 +84,11 @@ fn live_drawer_fills_the_viewport_and_scrolls_to_an_activatable_last_destination
     }
 }
 
-#[tessera]
+#[compost]
 fn native_figure_fixture(
     width: f64,
     mode: u8,
-    output: tessera_ui::testing::TestProbe<Option<State<Geometry>>>,
+    output: compost_ui::testing::TestProbe<Option<State<Geometry>>>,
 ) {
     let geometry = remember(Geometry::new);
     output.set(Some(geometry));
@@ -103,7 +103,7 @@ fn native_figure_fixture(
     });
 }
 
-#[tessera]
+#[compost]
 fn page_figure_fixture(page: u8) {
     material_theme().child(move || {
         column()
@@ -133,12 +133,12 @@ enum Scene {
     Native(
         f64,
         u8,
-        tessera_ui::testing::TestProbe<Option<State<Geometry>>>,
+        compost_ui::testing::TestProbe<Option<State<Geometry>>>,
     ),
     Page(u8),
     Live(
         (i32, i32),
-        tessera_ui::testing::TestProbe<
+        compost_ui::testing::TestProbe<
             Option<(
                 State<usize>,
                 State<SideSheetController>,
@@ -148,8 +148,8 @@ enum Scene {
     ),
 }
 
-fn gpu_renderer(scene: Scene, width: u32, height: u32) -> tessera_ui::testing::UiTest<'static> {
-    let mut renderer = tessera_ui::testing::UiTest::new()
+fn gpu_renderer(scene: Scene, width: u32, height: u32) -> compost_ui::testing::UiTest<'static> {
+    let mut renderer = compost_ui::testing::UiTest::new()
         .viewport(width, height)
         .rendered(crate::TestPipelines)
         .content(move || match scene.clone() {
@@ -167,7 +167,7 @@ fn gpu_renderer(scene: Scene, width: u32, height: u32) -> tessera_ui::testing::U
     renderer
 }
 
-fn settle_native_figure(renderer: &mut tessera_ui::testing::UiTest, geometry: State<Geometry>) {
+fn settle_native_figure(renderer: &mut compost_ui::testing::UiTest, geometry: State<Geometry>) {
     let mut previous = None;
     let mut stable = 0;
     let mut history = Vec::new();
@@ -193,7 +193,7 @@ fn settle_native_figure(renderer: &mut tessera_ui::testing::UiTest, geometry: St
 fn drawer_reference_rulers_measure_native_items_in_one_canonical_space() {
     for width in [512.0, 400.0, 320.0] {
         for mode in [1, 2] {
-            let output = tessera_ui::testing::TestProbe::default();
+            let output = compost_ui::testing::TestProbe::default();
             let probe = output.clone();
             let mut renderer = gpu_renderer(Scene::Native(width, mode, probe), 600, 900);
             let geometry = output.get().unwrap();
@@ -370,7 +370,7 @@ fn figure_contains(outer: AccessibleRect, node: &Node) -> bool {
     })
 }
 
-fn visibility_group(renderer: &tessera_ui::testing::UiTest, label: &str) -> AccessibleRect {
+fn visibility_group(renderer: &compost_ui::testing::UiTest, label: &str) -> AccessibleRect {
     renderer
         .accessibility_snapshot()
         .unwrap()
@@ -384,7 +384,7 @@ fn visibility_group(renderer: &tessera_ui::testing::UiTest, label: &str) -> Acce
 }
 
 fn assert_visibility_panel(
-    renderer: &tessera_ui::testing::UiTest,
+    renderer: &compost_ui::testing::UiTest,
     width: u32,
     number: usize,
     shown: bool,
@@ -455,7 +455,7 @@ fn assert_visibility_panel(
 }
 
 fn tap_visibility_node(
-    renderer: &mut tessera_ui::testing::UiTest,
+    renderer: &mut compost_ui::testing::UiTest,
     label: &str,
     role: Role,
     within: Option<AccessibleRect>,
@@ -478,9 +478,9 @@ fn tap_visibility_node(
         ((bounds.x0 + bounds.x1) * 0.5) as f32,
         ((bounds.y0 + bounds.y1) * 0.5) as f32,
     );
-    renderer.pointer_move(tessera_ui::MOUSE_POINTER_ID, point);
-    renderer.pointer_press(tessera_ui::MOUSE_POINTER_ID, point, PressKeyEventType::Left);
-    renderer.pointer_release(tessera_ui::MOUSE_POINTER_ID, point, PressKeyEventType::Left);
+    renderer.pointer_move(compost_ui::MOUSE_POINTER_ID, point);
+    renderer.pointer_press(compost_ui::MOUSE_POINTER_ID, point, PressKeyEventType::Left);
+    renderer.pointer_release(compost_ui::MOUSE_POINTER_ID, point, PressKeyEventType::Left);
     renderer.frames(6);
 }
 
@@ -584,7 +584,7 @@ fn static_state_presentations_render_hover_focus_and_press_without_changing_sele
 #[test]
 #[ignore = "requires a native GPU adapter"]
 fn modal_drawer_initial_focus_targets_the_first_actual_destination() {
-    let output = tessera_ui::testing::TestProbe::default();
+    let output = compost_ui::testing::TestProbe::default();
     let probe = output.clone();
     let renderer = gpu_renderer(Scene::Live((600, 720), probe), 800, 800);
     let tree = renderer.accessibility_snapshot().unwrap();
@@ -602,8 +602,8 @@ fn modal_drawer_initial_focus_targets_the_first_actual_destination() {
     assert!(output.get().unwrap().1.with(SideSheetController::is_open));
 }
 
-#[tessera]
-fn cold_specs_fixture(count: usize, output: tessera_ui::testing::TestProbe<Vec<State<Geometry>>>) {
+#[compost]
+fn cold_specs_fixture(count: usize, output: compost_ui::testing::TestProbe<Vec<State<Geometry>>>) {
     let mut geometries = Vec::new();
     for _ in 0..count {
         geometries.push(remember(Geometry::new));
@@ -623,7 +623,7 @@ fn cold_specs_fixture(count: usize, output: tessera_ui::testing::TestProbe<Vec<S
 }
 
 fn enter_cold_child(test: &str) -> bool {
-    const FLAG: &str = "TESSERA_DRAWER_COLD_CHILD";
+    const FLAG: &str = "COMPOST_DRAWER_COLD_CHILD";
     if std::env::var(FLAG).ok().as_deref() == Some(test) {
         return true;
     }
@@ -651,8 +651,8 @@ fn enter_cold_child(test: &str) -> bool {
 }
 
 fn check_cold_specs_svg(count: usize) {
-    let output = tessera_ui::testing::TestProbe::default();
-    let mut renderer = tessera_ui::testing::UiTest::new()
+    let output = compost_ui::testing::TestProbe::default();
+    let mut renderer = compost_ui::testing::UiTest::new()
         .viewport(1024, 1100)
         .rendered(crate::TestPipelines)
         .content(|| cold_specs_fixture(count, output.clone()));

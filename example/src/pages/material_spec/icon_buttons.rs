@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -16,8 +16,8 @@ use tessera_components::{
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{InteractionVisualState, ModifierExt as _};
-use tessera_ui::{Dp, Modifier, RenderSlot, State, remember, tessera, use_context};
+use compost_foundation::modifier::{InteractionVisualState, ModifierExt as _};
+use compost_ui::{Dp, Modifier, RenderSlot, State, compost, remember, use_context};
 
 use crate::res::I18N;
 
@@ -70,7 +70,7 @@ fn name(style: IconButtonVariant) -> &'static str {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn icon_buttons_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     action_article(
         Kind::Icons,
@@ -126,7 +126,7 @@ pub(super) fn icon_buttons_spec(route: Option<crate::pages::material_spec::artic
     });
 }
 
-#[tessera]
+#[compost]
 fn sample(
     style: IconButtonVariant,
     size: IconButtonSize,
@@ -167,7 +167,7 @@ fn sample(
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_art() {
     let width = remember(|| 1024.0_f64);
     let scale = width.get() / 1024.0;
@@ -181,7 +181,7 @@ fn overview_art() {
                     scheme.surface_container_low,
                     Shape::rounded_rectangle(Dp(24.0)),
                 )
-                .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                .on_layout_size_changed(move |size: compost_ui::PxSize| {
                     let next = Dp::from_pixels_f32(size.width.to_f32()).0;
                     if width.is_alive() {
                         width.set_if_changed(next);
@@ -209,7 +209,7 @@ fn overview_art() {
     .style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn overview_icon(index: usize) {
     let selected = remember(|| index == 2);
     let actions = remember(|| 0_u32);
@@ -275,7 +275,7 @@ fn overview_icon(index: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn hover_preview() {
     let count = remember(|| 0_usize);
     panel(RenderSlot::new(move || {
@@ -303,7 +303,7 @@ fn hover_preview() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     panel(RenderSlot::new(move || {
         flow_row()
@@ -342,17 +342,17 @@ fn variants() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     figures::configs();
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     token_sets::figure();
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     let geometry = remember(Geometry::new);
     panel(RenderSlot::new(move || {
@@ -386,7 +386,7 @@ fn anatomy() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn icon_anatomy_callouts(geometry: State<Geometry>) {
     let values = geometry.get();
     let (Some(root), Some(container)) = (values.get("figure"), relative(&values, "container"))
@@ -422,7 +422,7 @@ fn icon_anatomy_callouts(geometry: State<Geometry>) {
     );
 }
 
-#[tessera]
+#[compost]
 fn style_examples(enabled: bool) {
     column().children(move || {
         for style in STYLES {
@@ -464,7 +464,7 @@ fn style_examples(enabled: bool) {
     });
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     scheme_panel(
         false,
@@ -481,7 +481,7 @@ fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn states() {
     for style in STYLES {
         subheading(I18N.format(
@@ -498,7 +498,7 @@ fn states() {
     }
 }
 
-#[tessera]
+#[compost]
 fn icon_state_matrix(style: IconButtonVariant, toggle: bool) {
     let width = remember(|| 1024.0_f64);
     let scale = width.get() / 1024.0;
@@ -508,7 +508,7 @@ fn icon_state_matrix(style: IconButtonVariant, toggle: bool) {
                 .fill_max_width()
                 .height(Dp(600.0 * scale))
                 .clip_to_bounds()
-                .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                .on_layout_size_changed(move |size: compost_ui::PxSize| {
                     let next = Dp::from_pixels_f32(size.width.to_f32()).0;
                     if width.is_alive() {
                         width.set_if_changed(next);
@@ -665,7 +665,7 @@ fn icon_state_matrix(style: IconButtonVariant, toggle: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn icon_state_marker(label: String, x: f64, y: f64, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -683,7 +683,7 @@ fn icon_state_marker(label: String, x: f64, y: f64, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn icon_state_item(
     style: IconButtonVariant,
     toggle: bool,
@@ -730,7 +730,7 @@ fn icon_state_item(
     }
 }
 
-#[tessera]
+#[compost]
 fn shape_morph() {
     figures::shape_morph();
 }

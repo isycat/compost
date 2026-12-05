@@ -4,7 +4,7 @@
 //!
 //! Compare independent checkbox states in light and dark themes.
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -16,10 +16,10 @@ use tessera_components::{
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, accesskit::Role, modifier::FocusModifierExt as _, remember,
-    scaled_box, tessera, use_context,
+use compost_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, accesskit::Role, compost, modifier::FocusModifierExt as _,
+    remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -45,7 +45,7 @@ const ROWS: [&str; 6] = [
     "ui-error-unselected",
 ];
 
-#[tessera]
+#[compost]
 pub(super) fn states() {
     let available = remember(|| Dp(1024.0));
     boxed()
@@ -81,7 +81,7 @@ pub(super) fn states() {
     );
 }
 
-#[tessera]
+#[compost]
 fn panel(dark: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -130,7 +130,7 @@ fn panel(dark: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn cell(dark: bool, column: usize, row: usize) {
     let checked = remember(move || row.is_multiple_of(3));
     let mixed = remember(move || row % 3 == 1);
@@ -176,7 +176,7 @@ fn cell(dark: bool, column: usize, row: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn hover_pointers() {
     let svg = pointer::hand_paths(
         &[

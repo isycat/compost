@@ -4,7 +4,7 @@
 //!
 //! Compare destination counts, label behavior, badges and selection feedback.
 
-use tessera_components::{
+use compost_components::{
     column::column,
     flow_row::flow_row,
     md3::{
@@ -15,8 +15,8 @@ use tessera_components::{
         theme::{MaterialTheme, material_theme},
     },
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{Dp, Modifier, RenderSlot, accesskit::Role, remember, tessera, use_context};
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{Dp, Modifier, RenderSlot, accesskit::Role, compost, remember, use_context};
 
 use crate::res::I18N;
 
@@ -29,7 +29,7 @@ use super::{
     panel, spec_table, type_style,
 };
 
-#[tessera]
+#[compost]
 pub(super) fn navigation_bar_spec(
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
 ) {
@@ -129,7 +129,7 @@ pub(super) fn navigation_bar_spec(
     ]);
 }
 
-#[tessera]
+#[compost]
 fn bar_demo(
     #[prop(into)] label: String,
     count: usize,
@@ -198,7 +198,7 @@ fn bar_demo(
         });
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     prose(
         "ui-navigation-bars-let-people-switch-between-primary-destinations-in-an-app-they-appear-at-th",
@@ -219,7 +219,7 @@ fn overview() {
     );
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     panel(RenderSlot::new(|| {
         bar_demo("ui-variant", 4, NavigationBarLabelBehavior::AlwaysShow, 0);
@@ -228,7 +228,7 @@ fn variants() {
     caption("ui-there-is-one-navigation-bar-variant-holding-three-to-five-destinations");
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     let count = remember(|| 4_usize);
     let badges = remember(|| true);
@@ -288,7 +288,7 @@ fn configurations() {
     });
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     spec_table(
         vec!["ui-element".into(), "ui-token".into(), "ui-value".into()],
@@ -347,7 +347,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     panel(RenderSlot::new(|| {
         bar_demo("ui-anatomy", 4, NavigationBarLabelBehavior::AlwaysShow, 0);
@@ -367,7 +367,7 @@ fn anatomy() {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-navigation-bar-colors-come-from-the-surface-container-role-the-secondary-container-indicat",
@@ -400,7 +400,7 @@ fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn states() {
     prose(
         "ui-destinations-show-an-active-or-inactive-state-the-selected-destination-gains-the-indicator",
@@ -417,7 +417,7 @@ fn states() {
     );
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     spec_table(
         vec![
@@ -479,7 +479,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-use-a-navigation-bar-for-three-to-five-primary-destinations-that-are-equal-in-importance-p",
@@ -500,7 +500,7 @@ fn usage() {
     );
 }
 
-#[tessera]
+#[compost]
 fn guide_anatomy() {
     prose("ui-a-navigation-bar-contains-an-active-indicator-icons-and-labels-for-each-destination");
     gap(Dp(24.0));
@@ -522,7 +522,7 @@ fn guide_anatomy() {
     );
 }
 
-#[tessera]
+#[compost]
 fn guide_color() {
     prose(
         "ui-use-the-surface-container-color-for-the-bar-so-it-separates-from-the-page-and-rely-on-the",
@@ -537,7 +537,7 @@ fn guide_color() {
     );
 }
 
-#[tessera]
+#[compost]
 fn adaptive_design() {
     prose(
         "ui-on-wider-windows-the-icon-can-move-beside-the-label-the-native-component-switches-automati",
@@ -554,7 +554,7 @@ fn adaptive_design() {
     );
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     prose(
         "ui-selecting-a-destination-animates-the-active-indicator-to-that-destination-swaps-its-icon-f",
@@ -571,7 +571,7 @@ fn behavior() {
     caption("ui-tap-a-destination-to-move-the-indicator-and-swap-the-icon-to-its-filled-variant");
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-using-assistive-technology");
     gap(Dp(16.0));
@@ -582,7 +582,7 @@ fn use_cases() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose(
         "ui-each-destination-keeps-a-minimum-48-48dp-target-across-the-full-height-of-the-bar-the-acti",
@@ -595,7 +595,7 @@ fn interaction_style() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn initial_focus() {
     prose(
         "ui-when-the-bar-receives-focus-focus-lands-on-the-selected-destination-or-on-the-first-destin",
@@ -606,7 +606,7 @@ fn initial_focus() {
     );
 }
 
-#[tessera]
+#[compost]
 fn keyboard() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -628,7 +628,7 @@ fn keyboard() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-give-every-destination-a-short-visible-label-the-accessible-name-matches-the-label-and-the",

@@ -5,7 +5,7 @@
 //! Contrast recommended and discouraged text field layouts, labels, errors and
 //! outlines.
 
-use tessera_components::{
+use compost_components::{
     alignment::CrossAxisAlignment,
     boxed::boxed,
     column::column,
@@ -19,8 +19,8 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{InteractionVisualState, ModifierExt as _, Padding};
-use tessera_ui::{Color, Dp, Modifier, RenderSlot, tessera, use_context};
+use compost_foundation::modifier::{InteractionVisualState, ModifierExt as _, Padding};
+use compost_ui::{Color, Dp, Modifier, RenderSlot, compost, use_context};
 
 use crate::res::I18N;
 
@@ -30,7 +30,7 @@ const DO_COLOR: Color = Color::from_rgb(0.121, 0.478, 0.196);
 const DONT_COLOR: Color = Color::from_rgb(0.741, 0.161, 0.161);
 const CAUTION_COLOR: Color = Color::from_rgb(0.722, 0.420, 0.0);
 
-#[tessera]
+#[compost]
 fn verdict(tone: u8, #[prop(into)] note: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let (mark, color) = match tone {
@@ -62,7 +62,7 @@ fn verdict(tone: u8, #[prop(into)] note: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn example(tone: u8, #[prop(into)] note: String, content: RenderSlot) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -73,7 +73,7 @@ fn example(tone: u8, #[prop(into)] note: String, content: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn pair(left: RenderSlot, right: RenderSlot) {
     row()
         .modifier(Modifier::new().fill_max_width())
@@ -92,7 +92,7 @@ fn pair(left: RenderSlot, right: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn field(
     #[prop(into)] label: String,
     outlined: bool,
@@ -122,7 +122,7 @@ fn field(
     }
 }
 
-#[tessera]
+#[compost]
 fn support(#[prop(into)] value: String, error: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text(value))
@@ -135,7 +135,7 @@ fn support(#[prop(into)] value: String, error: bool) {
         .modifier(Modifier::new().padding(Padding::symmetric(Dp(16.0), Dp(4.0))));
 }
 
-#[tessera]
+#[compost]
 fn form(outlined: bool, mixed: bool) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -151,7 +151,7 @@ fn form(outlined: bool, mixed: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn variant_regions() {
     pair(
         RenderSlot::new(|| {
@@ -177,7 +177,7 @@ pub(super) fn variant_regions() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn label_misuse() {
     pair(
         RenderSlot::new(|| {
@@ -214,7 +214,7 @@ pub(super) fn label_misuse() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn error_swap() {
     pair(
         RenderSlot::new(|| {
@@ -269,7 +269,7 @@ pub(super) fn error_swap() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn outline_contrast() {
     pair(
         RenderSlot::new(|| {
@@ -293,7 +293,7 @@ pub(super) fn outline_contrast() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn input_modes() {
     input_mode(0);
     gap(Dp(24.0));
@@ -302,7 +302,7 @@ pub(super) fn input_modes() {
     input_mode(2);
 }
 
-#[tessera]
+#[compost]
 fn input_mode(mode: u8) {
     let (label, note, value) = match mode {
         0 => (

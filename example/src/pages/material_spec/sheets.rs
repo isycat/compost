@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -20,10 +20,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Callback, Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Callback, Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::{I18N, material_spec as assets};
@@ -36,14 +36,14 @@ use super::{
     gap, spec_table, subheading, type_style,
 };
 
-#[tessera]
+#[compost]
 fn prose(#[prop(into)] value: String) {
     text(I18N.text(value))
         .style(type_style(16.0, 24.0))
         .color(INK);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn sheets_spec(
     side: bool,
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
@@ -68,7 +68,7 @@ fn close_sheet(controller: State<BottomSheetController>) {
     controller.with_mut(BottomSheetController::close);
 }
 
-#[tessera]
+#[compost]
 fn sheet_article(
     action: State<String>,
     controller: State<BottomSheetController>,
@@ -179,7 +179,7 @@ fn sheet_article(
     ]);
 }
 
-#[tessera]
+#[compost]
 fn bullets(items: Vec<String>) {
     column().children(move || {
         for item in items.clone() {
@@ -191,7 +191,7 @@ fn bullets(items: Vec<String>) {
     });
 }
 
-#[tessera]
+#[compost]
 fn overview_intro() {
     bullets(vec![
         "ui-use-bottom-sheets-in-compact-and-medium-breakpoints".into(),
@@ -207,7 +207,7 @@ fn overview_intro() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     figures::split()
         .start(|| {
@@ -237,7 +237,7 @@ fn usage() {
         });
 }
 
-#[tessera]
+#[compost]
 fn guide_anatomy() {
     prose(
         "ui-a-container-is-the-only-required-element-of-a-bottom-sheet-bottom-sheet-layouts-can-vary-w",
@@ -277,7 +277,7 @@ fn guide_anatomy() {
     prose("ui-bottom-sheets-can-contain-thumbnails-images-and-video");
 }
 
-#[tessera]
+#[compost]
 fn standard_sheets() {
     prose(
         "ui-standard-bottom-sheets-co-exist-with-the-screen-s-main-ui-region-and-allow-for-simultaneou",
@@ -294,7 +294,7 @@ fn standard_sheets() {
     );
 }
 
-#[tessera]
+#[compost]
 fn modal_sheets(controller: State<BottomSheetController>) {
     figures::split()
         .start(|| {
@@ -373,7 +373,7 @@ fn modal_sheets(controller: State<BottomSheetController>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn responsive_layout() {
     figures::split()
         .start(|| {
@@ -416,7 +416,7 @@ fn responsive_layout() {
         });
 }
 
-#[tessera]
+#[compost]
 fn behavior_section(action: State<String>, controller: State<BottomSheetController>) {
     subheading("ui-expansion".into());
     prose(
@@ -472,7 +472,7 @@ fn behavior_section(action: State<String>, controller: State<BottomSheetControll
     ));
 }
 
-#[tessera]
+#[compost]
 fn expansion_controls(controller: State<BottomSheetController>) {
     let open = controller.with(BottomSheetController::is_open);
     let expansion = controller.with(BottomSheetController::expansion);
@@ -523,7 +523,7 @@ fn expansion_controls(controller: State<BottomSheetController>) {
     );
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-users-should-be-able-to");
     gap(Dp(16.0));
@@ -532,7 +532,7 @@ fn use_cases() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     figures::split()
         .start(|| {
@@ -594,7 +594,7 @@ fn interaction_style() {
     touch_target();
 }
 
-#[tessera]
+#[compost]
 fn keyboard_navigation() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -612,7 +612,7 @@ fn keyboard_navigation() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     figures::split()
         .start(|| {
@@ -630,7 +630,7 @@ fn labeling() {
         });
 }
 
-#[tessera]
+#[compost]
 fn sheet_colors_section() {
     prose(
         "ui-color-values-are-implemented-through-design-tokens-for-design-this-means-working-with-colo",
@@ -649,7 +649,7 @@ fn sheet_colors_section() {
     );
 }
 
-#[tessera]
+#[compost]
 fn sheet_measurements_section() {
     figures::captioned(
         RenderSlot::new(|| {
@@ -684,7 +684,7 @@ fn sheet_measurements_section() {
     );
 }
 
-#[tessera]
+#[compost]
 fn launch(controller: State<BottomSheetController>) {
     button()
         .outlined()
@@ -697,7 +697,7 @@ fn launch(controller: State<BottomSheetController>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn sheet_content(close: Callback, action: State<String>) {
     let theme = use_context::<MaterialTheme>().unwrap().get();
     column()
@@ -757,7 +757,7 @@ const TOKEN_GROUPS: [&str; 3] = ["ui-container", "ui-drag-handle", "ui-focus-ind
 
 fn token_values(
     group: usize,
-    scheme: &tessera_components::md3::theme::MaterialColorScheme,
+    scheme: &compost_components::md3::theme::MaterialColorScheme,
 ) -> Vec<(&'static str, String, Option<Color>)> {
     match group {
         0 => vec![
@@ -814,7 +814,7 @@ fn token_values(
     }
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose("ui-browse-the-component-elements-attributes-tokens-and-their-values");
     gap(Dp(24.0));
@@ -822,7 +822,7 @@ fn tokens() {
 }
 
 /// Expandable token folders for the enabled bottom sheet state.
-#[tessera]
+#[compost]
 fn token_browser() {
     let open = remember(|| [false; 4]);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -890,7 +890,7 @@ fn token_browser() {
         });
 }
 
-#[tessera]
+#[compost]
 fn token_folder(#[prop(into)] name: String, index: usize, depth: usize, open: State<[bool; 4]>) {
     let expanded = open.get()[index];
     list_item()
@@ -901,7 +901,7 @@ fn token_folder(#[prop(into)] name: String, index: usize, depth: usize, open: St
         } else {
             "ui-collapsed"
         }))
-        .content_padding(tessera_foundation::modifier::Padding::new(
+        .content_padding(compost_foundation::modifier::Padding::new(
             Dp(16.0 + depth as f64 * 24.0),
             Dp(8.0),
             Dp(16.0),
@@ -924,7 +924,7 @@ fn token_folder(#[prop(into)] name: String, index: usize, depth: usize, open: St
         });
 }
 
-#[tessera]
+#[compost]
 fn token_row(#[prop(into)] name: String, value: String, swatch: Option<Color>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -967,7 +967,7 @@ fn token_row(#[prop(into)] name: String, value: String, swatch: Option<Color>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn touch_target() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let controller = remember(|| BottomSheetController::new(false));
@@ -1051,7 +1051,7 @@ fn touch_target() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn sheet_context_text(
     content: String,
     x: f64,
@@ -1067,14 +1067,14 @@ fn sheet_context_text(
         .modifier(Modifier::new().offset(Dp(x * scale), Dp(y * scale)));
 }
 
-const ALBUMS: [tessera_ui::Asset; 4] = [
+const ALBUMS: [compost_ui::Asset; 4] = [
     assets::SHEETS_PLAYER_ALBUM_1_PNG,
     assets::SHEETS_PLAYER_ALBUM_2_PNG,
     assets::SHEETS_PLAYER_ALBUM_3_PNG,
     assets::SHEETS_PLAYER_COVER_PNG,
 ];
 
-#[tessera]
+#[compost]
 fn music_context() {
     let playing = remember(|| true);
     let cover = remember(|| 3usize);
@@ -1209,7 +1209,7 @@ fn music_context() {
     );
 }
 
-#[tessera]
+#[compost]
 fn filter_context() {
     let open = remember(|| true);
     let labels = remember(|| [false, false, true, true, false]);
@@ -1424,7 +1424,7 @@ fn filter_context() {
 #[path = "sheets_figures_tests.rs"]
 mod tests;
 
-#[tessera]
+#[compost]
 fn sheet_canvas(canonical_width: f64, canonical_height: f64, child: RenderSlot) {
     let available_width = remember(move || Dp(canonical_width));
     let scale = (available_width.get().0 / canonical_width) as f32;

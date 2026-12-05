@@ -96,7 +96,7 @@ ui-collapsed-rail-measurements = Collapsed rail measurements
 
 ui-expanded-rail-measurements = Expanded rail measurements
 
-ui-tessera-native = Tessera native
+ui-compost-native = Compost native
 
 ui-m3-reference = M3 reference
 

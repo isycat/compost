@@ -1,12 +1,12 @@
-use tessera_components::{column::column, md3::theme::material_theme};
-use tessera_ui::{
+use compost_components::{column::column, md3::theme::material_theme};
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Node, Role, Toggled},
-    tessera,
+    compost,
     testing::UiTest,
 };
 
-#[tessera]
+#[compost]
 fn fixture() {
     material_theme().child(|| {
         column().children(super::figure);

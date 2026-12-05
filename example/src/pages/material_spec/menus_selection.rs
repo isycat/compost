@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -14,10 +14,10 @@ use tessera_components::{
     },
     modifier::ModifierExt as _,
 };
-use tessera_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, LayoutCoordinates, Modifier, accesskit::Role, modifier::FocusModifierExt as _,
-    remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, LayoutCoordinates, Modifier, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -42,7 +42,7 @@ fn selected_text(selected: &[bool; 5]) -> String {
         .join(", ")
 }
 
-#[tessera]
+#[compost]
 pub(super) fn selection_figure() {
     let width = remember(|| Dp(676.0));
     let scale = (width.get().0 / 676.0) as f32;
@@ -80,7 +80,7 @@ pub(super) fn selection_figure() {
         });
 }
 
-#[tessera]
+#[compost]
 fn background() {
     let path = remember(|| {
         let mut path = String::new();
@@ -101,7 +101,7 @@ fn background() {
     );
 }
 
-#[tessera]
+#[compost]
 fn selection_column(multiple: bool) {
     let theme = use_context::<MaterialTheme>().unwrap();
     let selected = remember(move || [false, false, true, multiple, false]);
@@ -210,7 +210,7 @@ fn selection_column(multiple: bool) {
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
-    use tessera_ui::{
+    use compost_ui::{
         MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
         accesskit::{Action, Node, NodeId, Toggled},
         testing::UiTest,
@@ -218,10 +218,10 @@ mod tests {
 
     use super::*;
 
-    #[tessera]
+    #[compost]
     fn fixture() {
         super::super::super::media::load_fonts();
-        tessera_components::md3::theme::material_theme().child(selection_figure);
+        compost_components::md3::theme::material_theme().child(selection_figure);
     }
 
     fn node(renderer: &UiTest, label: &str, role: Role) -> (NodeId, Node) {
@@ -270,11 +270,11 @@ mod tests {
     }
 
     fn save(renderer: &UiTest, name: &str) {
-        if let Some(directory) = std::env::var_os("TESSERA_MENU_QA_DIR") {
+        if let Some(directory) = std::env::var_os("COMPOST_MENU_QA_DIR") {
             let directory = std::path::PathBuf::from(directory);
             std::fs::create_dir_all(&directory).unwrap();
             let size = renderer.physical_size();
-            tessera_ui::headless::write_png_file(
+            compost_ui::headless::write_png_file(
                 directory.join(format!("{name}.png")),
                 size.width,
                 size.height,

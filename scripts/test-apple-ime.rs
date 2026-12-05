@@ -30,7 +30,7 @@ fn build(root: &Path, target: Option<&str>) -> Result<PathBuf> {
     let mut command = Command::new("cargo");
     command
         .args(["build", "--manifest-path"])
-        .arg(root.join("crates/tessera-winit/tests/apple-ime/Cargo.toml"))
+        .arg(root.join("crates/compost-winit/tests/apple-ime/Cargo.toml"))
         .arg("--message-format=json")
         .env("CARGO_TARGET_DIR", root.join("target"));
     if let Some(target) = target {
@@ -78,7 +78,7 @@ fn check_ios(
                 .args(["simctl", "launch", "--terminate-running-process"])
                 .arg(format!("--stdout={}", stdout.display()))
                 .arg(format!("--stderr={}", stderr.display()))
-                .args([udid, "dev.tessera.ime-test"]),
+                .args([udid, "dev.compost.ime-test"]),
             Duration::from_secs(120),
         )?;
         let deadline = Instant::now() + timeout;
@@ -105,7 +105,7 @@ fn check_ios(
             }
         }
         if let Err(error) = execute(
-            Command::new("xcrun").args(["simctl", "terminate", udid, "dev.tessera.ime-test"]),
+            Command::new("xcrun").args(["simctl", "terminate", udid, "dev.compost.ime-test"]),
             Duration::from_secs(30),
         ) {
             eprintln!("IME application cleanup failed: {error:#}");
@@ -174,9 +174,9 @@ fn main() -> Result<()> {
         fs::copy(&executable, app.join("ime-test"))?;
         let mut info = plist::Dictionary::new();
         for (key, value) in [
-            ("CFBundleIdentifier", "dev.tessera.ime-test"),
+            ("CFBundleIdentifier", "dev.compost.ime-test"),
             ("CFBundleExecutable", "ime-test"),
-            ("CFBundleName", "Tessera IME Test"),
+            ("CFBundleName", "Compost IME Test"),
             ("CFBundlePackageType", "APPL"),
             ("CFBundleVersion", "1"),
             ("CFBundleShortVersionString", "1.0"),
@@ -256,7 +256,7 @@ mod tests {
                     assert_eq!(args[1], "launch");
                     assert_eq!(args[2], "--terminate-running-process");
                     assert_eq!(args[5], "simulator");
-                    assert_eq!(args[6], "dev.tessera.ime-test");
+                    assert_eq!(args[6], "dev.compost.ime-test");
                     let stdout = args[3]
                         .strip_prefix("--stdout=")
                         .expect("application stdout path");
@@ -265,7 +265,7 @@ mod tests {
                         .expect("application stderr path");
                     fs::write(stdout, if success { "NATIVE_IME_PASS\n" } else { "" })?;
                     fs::write(stderr, "native responder diagnostic")?;
-                    Ok("dev.tessera.ime-test: 123\nNATIVE_IME_PASS".into())
+                    Ok("dev.compost.ime-test: 123\nNATIVE_IME_PASS".into())
                 },
             );
             assert_eq!(terminated, !success);
@@ -302,7 +302,7 @@ mod tests {
                     if launch_fails {
                         anyhow::bail!("launch failure");
                     }
-                    Ok("dev.tessera.ime-test: 123".into())
+                    Ok("dev.compost.ime-test: 123".into())
                 },
             )
             .expect_err("a previous run cannot satisfy native acceptance");

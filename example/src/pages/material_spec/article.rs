@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -19,12 +19,12 @@ use tessera_components::{
     shape_def::{RoundedCorner, Shape},
     spacer::spacer,
 };
-use tessera_foundation::modifier::{
+use compost_foundation::modifier::{
     ClickableArgs, InteractionState, ModifierExt as _, Padding, SemanticsArgs,
 };
-use tessera_ui::{
+use compost_ui::{
     Callback, Dp, LayoutCoordinates, Modifier, Px, PxPosition, RenderSlot, State, accesskit::Role,
-    focus, launch, modifier::FocusModifierExt as _, remember, tessera, use_context,
+    compost, focus, launch, modifier::FocusModifierExt as _, remember, use_context,
     with_frame_time,
 };
 
@@ -81,7 +81,7 @@ struct ArticleData {
     section_heading_level: u8,
 }
 
-#[tessera]
+#[compost]
 pub(super) fn article(
     #[prop(into)] title: String,
     #[prop(into)] description: String,
@@ -147,7 +147,7 @@ pub(super) fn article(
         });
 }
 
-#[tessera]
+#[compost]
 fn article_section(index: usize, data: State<ArticleData>, inset: Dp) {
     let section = data.with(|data| data.sections[index].clone());
     column()
@@ -255,7 +255,7 @@ fn footer_links(
     }
 }
 
-#[tessera]
+#[compost]
 fn article_footer(
     title: String,
     selected: State<&'static str>,
@@ -300,7 +300,7 @@ fn article_footer(
         });
 }
 
-#[tessera]
+#[compost]
 fn article_footer_link(
     previous: bool,
     data: State<FooterData>,
@@ -401,7 +401,7 @@ fn article_footer_link(
         });
 }
 
-#[tessera]
+#[compost]
 fn article_tabs(
     selected: State<&'static str>,
     scroll: State<ScrollableController>,
@@ -448,7 +448,7 @@ fn article_tabs(
         });
 }
 
-#[tessera]
+#[compost]
 fn article_tab_row(
     selected: State<&'static str>,
     scroll: State<ScrollableController>,
@@ -458,7 +458,7 @@ fn article_tab_row(
 ) {
     let horizontal = remember(ScrollableController::new);
     let contents = remember(|| [Dp(160.0); 4]);
-    let density = tessera_ui::dp::scale_factor();
+    let density = compost_ui::dp::scale_factor();
     let content_density = remember(|| density);
     if content_density.get() != density {
         content_density.set(density);
@@ -652,7 +652,7 @@ fn adjacent_article_tab(selected: &str, available: [bool; 4], previous: bool) ->
     }
 }
 
-#[tessera]
+#[compost]
 fn article_navigation_arrow(
     selected: State<&'static str>,
     scroll: State<ScrollableController>,
@@ -702,7 +702,7 @@ fn article_navigation_arrow(
         });
 }
 
-#[tessera]
+#[compost]
 fn article_tab_strip(
     selected: State<&'static str>,
     scroll: State<ScrollableController>,
@@ -829,7 +829,7 @@ fn article_tab_strip(
                                     .tint(article_tab_visual::foreground(active, hovered, pressed));
                                 spacer().modifier(Modifier::new().width(Dp(8.0)));
                                 text(I18N.text(label))
-                                    .style(tessera_components::md3::theme::TextStyle {
+                                    .style(compost_components::md3::theme::TextStyle {
                                         font_family: Some(article_tab_visual::font_family(
                                             active, hovered, pressed,
                                         )),

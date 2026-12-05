@@ -1,6 +1,6 @@
 #!/usr/bin/env rust-script
 //!
-//! Analyze tessera profiler JSONL output and summarize hot components.
+//! Analyze compost profiler JSONL output and summarize hot components.
 //!
 //! ```cargo
 //! [package]
@@ -177,7 +177,7 @@ fn main() -> Result<()> {
                 let is_header = object
                     .and_then(|obj| obj.get("format"))
                     .and_then(|val| val.as_str())
-                    .is_some_and(|format| format == "tessera-profiler");
+                    .is_some_and(|format| format == "compost-profiler");
                 if is_header {
                     continue;
                 }

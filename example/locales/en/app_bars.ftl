@@ -212,7 +212,7 @@ ui-the-leading-element-of-a-search-app-bar-can-be-used-for-a-product-s-logo-to-b
 
 ui-the-leading-element-can-be-a-product-logo = The leading element can be a product logo
 
-ui-search-tessera = Search Tessera
+ui-search-compost = Search Compost
 
 ui-don-t-use-more-than-two-trailing-icon-buttons-with-an-avatar-if-more-actions-are-needed-co = Don't use more than two trailing icon buttons with an avatar. If more actions are needed, consider using a toolbar.
 
@@ -304,7 +304,7 @@ ui-the-search-field-grows-with-the-window-until-it-reaches-312dp-then-grows-at-h
 
 ui-the-app-bar-automatically-supports-right-to-left-rtl-languages-by-aligning-the-layout-of-e = The app bar automatically supports right-to-left (RTL) languages by aligning the layout of elements to the leading and trailing edges of the container. This means that in RTL languages, the layout of the app bar is mirrored.
 
-ui-tessera-does-not-provide-a-layout-direction-yet-the-right-to-left-bar-below-is-arranged-by = Tessera does not provide a layout direction yet. The right-to-left bar below is arranged by hand to show the mirrored result; the native app bar always lays out left to right.
+ui-compost-does-not-provide-a-layout-direction-yet-the-right-to-left-bar-below-is-arranged-by = Compost does not provide a layout direction yet. The right-to-left bar below is arranged by hand to show the mirrored result; the native app bar always lays out left to right.
 
 ui-left-to-right-navigation-at-the-leading-edge-actions-at-the-trailing-edge = Left-to-right: navigation at the leading edge, actions at the trailing edge
 
@@ -406,7 +406,7 @@ ui-recently-saved = Recently saved
 
 ui-search-selected = Search selected
 
-ui-tessera-brand = Tessera brand
+ui-compost-brand = Compost brand
 
 ui-search-app-bar-account = Search app bar account
 
@@ -440,7 +440,7 @@ ui-close-app-bar-search = Close app bar search
 
 ui-search-saved-items = Search saved items
 
-ui-baseline-reference-drawings-a-64dp-top-row-with-the-headline-in-a-fixed-height-area-below = Baseline reference drawings: a 64dp top row with the headline in a fixed-height area below it. The native Tessera app bar provides only the medium flexible and large flexible replacements.
+ui-baseline-reference-drawings-a-64dp-top-row-with-the-headline-in-a-fixed-height-area-below = Baseline reference drawings: a 64dp top row with the headline in a fixed-height area below it. The native Compost app bar provides only the medium flexible and large flexible replacements.
 
 ui-baseline-app-bar = Baseline app bar
 
@@ -874,4 +874,4 @@ ui-anatomy-7072 = anatomy
 
 ui-title-subtitle = { $title }, { $subtitle }
 
-ui-tessera-examples-use-the-native-top-app-bar-component-for-the-small-medium-flexible-a = Tessera examples use the native top_app_bar component for the small, medium flexible and large flexible variants, and the native search bar inside an app bar for the search variant.
+ui-compost-examples-use-the-native-top-app-bar-component-for-the-small-medium-flexible-a = Compost examples use the native top_app_bar component for the small, medium flexible and large flexible variants, and the native search bar inside an app bar for the search variant.

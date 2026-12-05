@@ -5,14 +5,14 @@
 //! Compare container, indicator, label and icon tokens across text field
 //! states.
 
-use tessera_components::{
+use compost_components::{
     alignment::CrossAxisAlignment,
     flow_row::flow_row,
     md3::{button::button, text::text},
     row::row,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Dp, Modifier, remember, tessera};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Dp, Modifier, compost, remember};
 
 use crate::res::I18N;
 
@@ -140,7 +140,7 @@ const ROWS: [[&[(&str, &str)]; 5]; 2] = [
     ],
 ];
 
-#[tessera]
+#[compost]
 pub(super) fn token_sets() {
     let variant = remember(|| 0_usize);
     let expanded = remember(|| [[false; 5]; 2]);

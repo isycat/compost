@@ -4,7 +4,7 @@
 //!
 //! Compare button selection, sizes, shapes, colors and input feedback.
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -21,11 +21,11 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{
+use compost_foundation::modifier::{
     InteractionVisualState, ModifierExt as _, Padding, SemanticsArgs,
 };
-use tessera_ui::{
-    Color, Dp, Modifier, RenderSlot, RenderSlotWith, accesskit::Role, remember, tessera,
+use compost_ui::{
+    Color, Dp, Modifier, RenderSlot, RenderSlotWith, accesskit::Role, compost, remember,
     use_context,
 };
 
@@ -69,7 +69,7 @@ fn style_name(style: ButtonVariant) -> &'static str {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn buttons_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-buttons",
@@ -173,7 +173,7 @@ pub(super) fn buttons_spec(route: Option<crate::pages::material_spec::article::A
     ]);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn button_preview(
     style: ButtonVariant,
     size: ButtonSize,
@@ -224,7 +224,7 @@ pub(super) fn button_preview(
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_art() {
     let width = remember(|| 1024.0_f64);
     let scale = width.get() / 1024.0;
@@ -238,7 +238,7 @@ fn overview_art() {
                     scheme.surface_container_low,
                     Shape::rounded_rectangle(Dp(24.0)),
                 )
-                .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                .on_layout_size_changed(move |size: compost_ui::PxSize| {
                     let next = Dp::from_pixels_f32(size.width.to_f32()).0;
                     if width.is_alive() {
                         width.set_if_changed(next);
@@ -294,7 +294,7 @@ fn overview_art() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn overview_button(style: ButtonVariant, index: usize, scale: f64) {
     let actions = remember(|| 0_u32);
     let mut label_style = type_style(14.0 * scale, 20.0 * scale);
@@ -326,7 +326,7 @@ fn overview_button(style: ButtonVariant, index: usize, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     panel(RenderSlot::new(|| {
         row()
@@ -354,7 +354,7 @@ fn variants() {
     legend(vec!["ui-default-button", "ui-toggle-button"]);
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     config_figure(vec![0, 2, 3, 4]);
     gap(Dp(16.0));
@@ -374,7 +374,7 @@ fn configurations() {
     playground();
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     let style = remember(|| ButtonVariant::Filled);
     prose(
@@ -448,7 +448,7 @@ fn tokens() {
     spec_table(vec!["ui-element".into(), "ui-token-value".into()], rows);
 }
 
-#[tessera]
+#[compost]
 fn anatomy(labels: Vec<&'static str>) {
     panel(RenderSlot::new(|| {
         button_preview(
@@ -465,7 +465,7 @@ fn anatomy(labels: Vec<&'static str>) {
     legend(labels);
 }
 
-#[tessera]
+#[compost]
 fn color_examples(dark: bool) {
     scheme_panel(
         dark,
@@ -482,7 +482,7 @@ fn color_examples(dark: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-color-values-are-implemented-through-design-tokens-for-designers-this-means-working-with-c",
@@ -553,7 +553,7 @@ fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn states() {
     prose(
         "ui-states-are-visual-representations-used-to-communicate-the-status-of-a-component-or-interac",
@@ -605,7 +605,7 @@ fn states() {
     }
 }
 
-#[tessera]
+#[compost]
 fn button_state_matrix(style: ButtonVariant, toggle: bool) {
     let width = remember(|| 1024.0_f64);
     let scale = width.get() / 1024.0;
@@ -615,7 +615,7 @@ fn button_state_matrix(style: ButtonVariant, toggle: bool) {
                 .fill_max_width()
                 .height(Dp(600.0 * scale))
                 .clip_to_bounds()
-                .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                .on_layout_size_changed(move |size: compost_ui::PxSize| {
                     let next = Dp::from_pixels_f32(size.width.to_f32()).0;
                     if width.is_alive() {
                         width.set_if_changed(next);
@@ -773,7 +773,7 @@ fn button_state_matrix(style: ButtonVariant, toggle: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn button_state_marker(label: String, x: f64, y: f64, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -791,7 +791,7 @@ fn button_state_marker(label: String, x: f64, y: f64, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn button_state_item(
     style: ButtonVariant,
     toggle: bool,
@@ -855,7 +855,7 @@ fn button_state_item(
         });
 }
 
-#[tessera]
+#[compost]
 fn shape_morph() {
     subheading("ui-pressed-state".into()).level(4);
     gap(Dp(16.0));
@@ -940,7 +940,7 @@ fn shape_morph() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     panel(RenderSlot::new(|| {
         column()
@@ -1113,7 +1113,7 @@ fn size_name(size: ButtonSize) -> &'static str {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn caption(#[prop(into)] value: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     gap(Dp(16.0));
@@ -1122,7 +1122,7 @@ pub(super) fn caption(#[prop(into)] value: String) {
         .style(type_style(14.0, 20.0));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn bullets(items: Vec<String>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -1150,7 +1150,7 @@ pub(super) fn bullets(items: Vec<String>) {
 }
 
 /// Numbered caption list under a figure, matching the figure markers.
-#[tessera]
+#[compost]
 fn legend(items: Vec<&'static str>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -1168,7 +1168,7 @@ fn legend(items: Vec<&'static str>) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn marked(number: usize, content: RenderSlot) {
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -1179,7 +1179,7 @@ pub(super) fn marked(number: usize, content: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn guidance(#[prop(into)] mark: String, #[prop(into)] note: String, color: Color) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     gap(Dp(16.0));
@@ -1209,7 +1209,7 @@ fn guidance(#[prop(into)] mark: String, #[prop(into)] note: String, color: Color
 }
 
 /// A lettered and numbered figure grid with one cell per row and column.
-#[tessera]
+#[compost]
 fn figure_grid(
     columns: Vec<&'static str>,
     rows: Vec<&'static str>,
@@ -1250,7 +1250,7 @@ fn figure_grid(
     });
 }
 
-#[tessera]
+#[compost]
 fn note(#[prop(into)] value: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -1275,7 +1275,7 @@ fn note(#[prop(into)] value: String) {
 
 /// One configuration row: sizes, toggle, shapes, colors, padding or square
 /// sizes.
-#[tessera]
+#[compost]
 fn config_row(kind: usize) {
     flow_row()
         .item_spacing(Dp(16.0))
@@ -1364,7 +1364,7 @@ fn config_row(kind: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn config_figure(rows: Vec<usize>) {
     panel(RenderSlot::new(move || {
         let rows = rows.clone();
@@ -1382,7 +1382,7 @@ fn config_figure(rows: Vec<usize>) {
 }
 
 /// Default and toggle buttons for every color style in a lettered grid.
-#[tessera]
+#[compost]
 fn style_grid(columns: Vec<&'static str>, rows: Vec<&'static str>) {
     figure_grid(
         columns,
@@ -1407,7 +1407,7 @@ fn style_grid(columns: Vec<&'static str>, rows: Vec<&'static str>) {
     );
 }
 
-#[tessera]
+#[compost]
 fn style_example(style: ButtonVariant, #[prop(into)] label: String) {
     panel(RenderSlot::new(move || {
         button_preview(
@@ -1421,7 +1421,7 @@ fn style_example(style: ButtonVariant, #[prop(into)] label: String) {
     }));
 }
 
-#[tessera]
+#[compost]
 fn flight_example(large: bool) {
     panel(RenderSlot::new(move || {
         if large {
@@ -1448,7 +1448,7 @@ fn flight_example(large: bool) {
     }));
 }
 
-#[tessera]
+#[compost]
 fn flight_info() {
     column().children(move || {
         text(I18N.text("ui-sfo-jfk")).style(type_style(24.0, 32.0));
@@ -1456,7 +1456,7 @@ fn flight_info() {
     });
 }
 
-#[tessera]
+#[compost]
 fn flight_actions() {
     row().children(|| {
         button_preview(
@@ -1480,7 +1480,7 @@ fn flight_actions() {
     });
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     bullets(vec![
         "ui-two-variants-default-and-toggle".into(),
@@ -1494,7 +1494,7 @@ fn overview() {
     overview_art();
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-buttons-communicate-actions-that-people-can-take-they-are-typically-placed-throughout-the",
@@ -1601,7 +1601,7 @@ fn usage() {
     );
 }
 
-#[tessera]
+#[compost]
 fn usage_example() {
     panel(RenderSlot::new(move || {
         column()
@@ -1636,7 +1636,7 @@ fn usage_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn toggle_buttons() {
     prose(
         "ui-toggle-buttons-should-be-used-for-binary-selections-such-as-save-or-favorite-when-toggle-b",
@@ -1666,7 +1666,7 @@ fn toggle_buttons() {
     );
 }
 
-#[tessera]
+#[compost]
 fn toggle_example() {
     let filled = remember(|| false);
     let tonal = remember(|| true);
@@ -1747,7 +1747,7 @@ fn toggle_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn guidelines_anatomy() {
     anatomy(vec!["ui-label-text", "ui-container", "ui-icon-optional"]);
     gap(Dp(48.0));
@@ -1874,7 +1874,7 @@ fn guidelines_anatomy() {
     );
 }
 
-#[tessera]
+#[compost]
 fn color_styles() {
     subheading("ui-elevated-style".into()).level(4);
     gap(Dp(16.0));
@@ -1987,7 +1987,7 @@ fn color_styles() {
     );
 }
 
-#[tessera]
+#[compost]
 fn adaptive() {
     subheading("ui-resizing".into()).level(4);
     gap(Dp(16.0));
@@ -2042,7 +2042,7 @@ fn adaptive() {
     caption("ui-buttons-can-move-in-the-layout-but-elements-should-remain-in-the-same-order");
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-with-assistive-technology");
     gap(Dp(16.0));
@@ -2057,7 +2057,7 @@ fn use_cases() {
     );
 }
 
-#[tessera]
+#[compost]
 fn activation_demo() {
     let activations = remember(|| 0_u32);
     panel(RenderSlot::new(move || {
@@ -2082,7 +2082,7 @@ fn activation_demo() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     subheading("ui-color-contrast".into()).level(4);
     gap(Dp(16.0));
@@ -2122,7 +2122,7 @@ fn interaction_style() {
     caption("ui-use-the-modified-motion-curve-if-rapid-click-or-pointer-interactions-are-expected");
 }
 
-#[tessera]
+#[compost]
 fn contrast_examples() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     panel(RenderSlot::new(move || {
@@ -2161,7 +2161,7 @@ fn contrast_examples() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn text_scale_example() {
     panel(RenderSlot::new(move || {
         column()
@@ -2192,7 +2192,7 @@ fn text_scale_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn rapid_click_example() {
     let clicks = remember(|| 0_u32);
     panel(RenderSlot::new(move || {
@@ -2220,7 +2220,7 @@ fn rapid_click_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn keyboard_navigation() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -2237,7 +2237,7 @@ fn keyboard_navigation() {
     keyboard_demo();
 }
 
-#[tessera]
+#[compost]
 fn keyboard_demo() {
     let status = remember(|| "ui-no-activation-yet".to_string());
     panel(RenderSlot::new(move || {
@@ -2271,7 +2271,7 @@ fn keyboard_demo() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-the-accessibility-label-for-a-button-should-match-the-visible-label-text-on-the-button-suc",
@@ -2285,7 +2285,7 @@ fn labeling() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling_example() {
     panel(RenderSlot::new(move || {
         column()
@@ -2329,7 +2329,7 @@ fn labeling_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn baseline_tokens() {
     prose(
         "ui-baseline-token-sets-describe-the-reference-color-typography-and-size-roles-for-a-small-fil",
@@ -2373,7 +2373,7 @@ fn baseline_tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn playground() {
     let style = remember(|| ButtonVariant::Filled);
     let size = remember(|| ButtonSize::Small);

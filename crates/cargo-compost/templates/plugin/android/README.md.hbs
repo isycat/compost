@@ -1,0 +1,43 @@
+# {{project_name}}
+
+Compost plugin crate with an Android JVM module.
+
+## Usage
+
+Add the plugin to your Compost app:
+
+```toml
+[dependencies]
+{{project_name}} = { path = "{{project_name}}" }
+```
+
+Register it in your entrypoint:
+
+```rust
+use compost_ui::EntryPoint;
+
+#[compost_ui::entry]
+pub fn run() -> EntryPoint {
+    EntryPoint::new(app).plugin({{project_name_snake}}::HelloPlugin::default())
+}
+```
+
+Use it from components or app code:
+
+```rust
+if let Some(message) = {{project_name_snake}}::message() {
+    println!("{message}");
+}
+```
+
+## Android module
+
+The Android JVM code lives under `android/` and exposes
+`{{android.package}}.HelloPlugin`. When you run `cargo compost android init`,
+`build`, or `dev`, the module is synced into `gen/android/plugins/{{project_name_snake}}`.
+
+## Build
+
+```bash
+cargo build
+```

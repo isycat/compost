@@ -1,9 +1,15 @@
-# Instructions
+# Compost engineering instructions
 
-This document defines how You should assist in the Tessera project to ensure code and documentation are consistent with project architecture, style, and best practices.
+Build Compost as a native, reactive and declarative Rust framework. Compose Multiplatform is the benchmark for developer experience and application functionality. Preserve ordinary Rust syntax, fluent builders, automatic state observation, Skia-independent GPU rendering and all six target platforms. Keep platform-specific code in framework integrations. Use the selective review process in [UPSTREAM.md](UPSTREAM.md).
 
-Before changing Tessera code, read and apply the
-[Tessera skill](crates/cargo-tessera/skills/tessera-good-taste/SKILL.md). It defines the application
+Material 3 is the default for official controls, generated templates and examples. Keep Material 3 Expressive first-class. Let each application choose typography, spacing, control density and layout appropriate to its workflows, window sizes and input modes. Preserve accessible target sizes, focus states, contrast and user font scaling. Keep foundation APIs independent of design systems.
+
+Validate changed behavior and document checked targets, outstanding risks and evidence. Keep implementation, architecture, parity assessment and roadmap aligned.
+
+This document defines how You should assist in the Compost project to ensure code and documentation are consistent with project architecture, style, and best practices.
+
+Before changing Compost code, read and apply the
+[Compost skill](crates/cargo-compost/skills/compost-good-taste/SKILL.md). It defines the application
 programming contract; the guidelines below also govern framework implementation.
 
 ---
@@ -19,48 +25,48 @@ programming contract; the guidelines below also govern framework implementation.
 
 - **Project Type**: Rust UI Framework
 - **Main Crates**:
-  - **tessera-ui**: Framework core (component tree, rendering, runtime, basic types Dp/Px, event handling, resources, async tasks, etc.)
-  - **tessera-foundation**: Shared foundational UI building blocks (alignment, shape definitions, gestures, scroll physics, and the common layout, input, semantics, and clipping modifiers)
-  - **tessera-components**: Official components and their shared rendering pipelines. The crate root holds design-system-independent primitives (row, column, boxed, image, pager, etc.); `md3` holds Material Design 3 components; `experiment::hig` holds experimental Apple HIG components
-  - **tessera-macros**: The `#[tessera]` procedural macro for simplified component definition
-  - **tessera-platform**: Platform services and plugins
-  - **tessera-shard**: Shard components and routing
-  - **tessera-i18n**: Fluent localization
-  - **tessera-build**: Build-time asset, localization, and application metadata generation
-  - **cargo-tessera**: The CLI for scaffolding, development, checks, packaging, and headless rendering; `tessera-mobile` is its mobile build library
+  - **compost-ui**: Framework core (component tree, rendering, runtime, basic types Dp/Px, event handling, resources, async tasks, etc.)
+  - **compost-foundation**: Shared foundational UI building blocks (alignment, shape definitions, gestures, scroll physics, and the common layout, input, semantics, and clipping modifiers)
+  - **compost-components**: Official components and their shared rendering pipelines. The crate root holds design-system-independent primitives (row, column, boxed, image, pager, etc.); `md3` holds Material Design 3 components; `experiment::hig` holds experimental Apple HIG components
+  - **compost-macros**: The `#[compost]` procedural macro for simplified component definition
+  - **compost-platform**: Platform services and plugins
+  - **compost-shard**: Shard components and routing
+  - **compost-i18n**: Fluent localization
+  - **compost-build**: Build-time asset, localization, and application metadata generation
+  - **cargo-compost**: The CLI for scaffolding, development, checks, packaging, and headless rendering; `compost-mobile` is its mobile build library
   - **example**: Example project demonstrating framework usage
 
 **Module Path Convention**: All modules must use the `src/module_name.rs` pattern. Do not use `src/module_name/mod.rs`.
 
 ### Design System Layering
 
-- `tessera-foundation` owns complete generic interaction modifiers (`clickable`, `combined_clickable`, `toggleable`, and `selectable`), including gesture, keyboard, focus, and accessibility behavior. Components use those public APIs directly; design systems add their visual feedback instead of forwarding generic interaction APIs.
-- `tessera-components` places a component at the crate root only when it reads no design-system theme and implies no design-system visual, interaction, motion, or scrolling defaults. When in doubt, place it in a design-system module; promoting an API to the root later is additive.
+- `compost-foundation` owns complete generic interaction modifiers (`clickable`, `combined_clickable`, `toggleable`, and `selectable`), including gesture, keyboard, focus, and accessibility behavior. Components use those public APIs directly; design systems add their visual feedback instead of forwarding generic interaction APIs.
+- `compost-components` places a component at the crate root only when it reads no design-system theme and implies no design-system visual, interaction, motion, or scrolling defaults. When in doubt, place it in a design-system module; promoting an API to the root later is additive.
 - Each design system owns its public text, icon, scrolling, lazy container, text editing, and interaction feedback components and their style types. Rendering pipelines and crate-private mechanisms, such as text shaping, editing, virtualization, and scroll control, may be shared.
 - Non-test code in root modules and other design systems must not depend on `md3`; `scripts/check-imports.rs` rejects such imports. Experimental design systems live under `experiment`.
-- Render overlays (menus, tooltips, dialogs, sheets, indicators) with `tessera_ui::popup::popup` from the component that owns them. Do not add components that wrap `main_content` only so an overlay can be declared after it; wrapping containers must change the content itself (layout space, gestures, or context).
+- Render overlays (menus, tooltips, dialogs, sheets, indicators) with `compost_ui::popup::popup` from the component that owns them. Do not add components that wrap `main_content` only so an overlay can be declared after it; wrapping containers must change the content itself (layout space, gestures, or context).
 
 ---
 
 ## 🏗️ Core Development Model
 
-### Component Model & #[tessera] Macro
+### Component Model & #[compost] Macro
 
-- Components are stateless Rust functions annotated with `#[tessera]`. Persistent UI state is created with `remember` (returned as `State<T>`) and can be passed around as `State<T>`.
+- Components are stateless Rust functions annotated with `#[compost]`. Persistent UI state is created with `remember` (returned as `State<T>`) and can be passed around as `State<T>`.
 - Release slot-table borrows before dropping remembered values; destructors must check `State::is_alive` before touching other state.
 - Inside the component function:
   - Compose child components to build the complete component tree
   - Use `Modifier` chains for node-local behavior such as layout modifiers, input, semantics, drawing, and focus
   - Use `layout(policy)` with a `LayoutPolicy` to arrange children and `LayoutModifier` for wrapping layout modifiers.
-  - A component call does not occupy a tree node: its identity, state, and replay snapshot live on a call record. Only the `layout(policy)`, `group()`, and `popup(position)` primitives emit nodes, so a component that wraps one `layout` call costs one node. `#[tessera]` takes no arguments; Tessera crates alias themselves with `extern crate self as ...;`
+  - A component call does not occupy a tree node: its identity, state, and replay snapshot live on a call record. Only the `layout(policy)`, `group()`, and `popup(position)` primitives emit nodes, so a component that wraps one `layout` call costs one node. `#[compost]` takes no arguments; Compost crates alias themselves with `extern crate self as ...;`
   - Modifiers attach only to the node emitted by the executing primitive. Use `group()` to attach semantics, focus, or input to content laid out by an enclosing layout.
-  - The `__private` module of `tessera_ui` serves official macro expansions only. `cargo tessera check` rejects other uses outside the defining crate (T0005); expose a public API instead.
+  - The `__private` module of `compost_ui` serves official macro expansions only. `cargo compost check` rejects other uses outside the defining crate (T0005); expose a public API instead.
   - Expand selected child content through `RenderSlot` / `RenderSlotWith` during build. A parent decides whether, when, and where its slots expand.
 
 ### Component API Pattern
 
-- Truly zero-config components may use `#[tessera] pub fn component()` with no parameters.
-- Configurable components must use a single public entrypoint declared with named owned parameters: `#[tessera] pub fn component(foo: Foo, bar: Bar, ...)`.
+- Truly zero-config components may use `#[compost] pub fn component()` with no parameters.
+- Configurable components must use a single public entrypoint declared with named owned parameters: `#[compost] pub fn component(foo: Foo, bar: Bar, ...)`.
 - A component entry registers one use and returns its configuration handle (the generated `*Builder`); configure it by chaining, saving it, or passing it to helpers. Modifying a committed or stale handle panics.
 - Keep child content in `RenderSlot` / `RenderSlotWith`.
 - Pass required values at entry as non-`Option` parameters, such as `text("Title")`; configure optional props with named setters.
@@ -84,28 +90,28 @@ programming contract; the guidelines below also govern framework implementation.
 - If callback behavior depends on changing values, capture `State<T>` (or other stable handles) and read latest values at call time.
 - Construct handles with `Callback::new`, `CallbackWith::new`, `RenderSlot::new`, and `RenderSlotWith::new`; do not add helper wrappers.
 
-### Tessera Color Checking Design
+### Compost Color Checking Design
 
-- Tessera color checking belongs in `cargo-tessera`, not in `tessera-macros` or per-crate `build.rs` scripts.
-- `tessera-macros` must remain a local lowering layer only: props/builders, component wrappers, control-flow group guard instrumentation, and runtime call structure generation. It must not read or write color metadata, build global call graphs, or decide whether a call is color-valid.
-- `tessera-build` remains a build-time utility crate for assets and related generated bindings. It must not be used as the global color-checking frontend.
-- `cargo-tessera` should run color checking before invoking the real `cargo build`, `cargo check`, `cargo run`, `cargo tessera dev`, or platform-specific build command. It should use the resolved Cargo package graph for the selected package, target, features, and profile, not just workspace crates.
-- Tessera color is an execution-context color, not a general UI-code marker. The only colored contexts are:
-  - free functions annotated with `#[tessera]`, or a project-approved alias that lowers to a Tessera component free function such as `#[shard]`;
-  - the bodies of recognized Tessera-only API free functions, such as `tessera_shard::use_router`;
+- Compost color checking belongs in `cargo-compost`, not in `compost-macros` or per-crate `build.rs` scripts.
+- `compost-macros` must remain a local lowering layer only: props/builders, component wrappers, control-flow group guard instrumentation, and runtime call structure generation. It must not read or write color metadata, build global call graphs, or decide whether a call is color-valid.
+- `compost-build` remains a build-time utility crate for assets and related generated bindings. It must not be used as the global color-checking frontend.
+- `cargo-compost` should run color checking before invoking the real `cargo build`, `cargo check`, `cargo run`, `cargo compost dev`, or platform-specific build command. It should use the resolved Cargo package graph for the selected package, target, features, and profile, not just workspace crates.
+- Compost color is an execution-context color, not a general UI-code marker. The only colored contexts are:
+  - free functions annotated with `#[compost]`, or a project-approved alias that lowers to a Compost component free function such as `#[shard]`;
+  - the bodies of recognized Compost-only API free functions, such as `compost_shard::use_router`;
   - closures carried directly by `RenderSlot`, `RenderSlotWith`, or generated setters and required constructor arguments for parameters declared as RenderSlot types (including `impl Into<RenderSlot>` / `impl Into<RenderSlotWith<...>>`);
   - root build closures passed to `EntryPoint::new`, `HeadlessRenderer::new`, `testing::UiTest::content`, or `Renderer::run` / `run_with_config` / `run_web_with_config`;
   - the build closures of `key` and `provide_context`, and deferred Pending-property materializers;
   - content closures in approved built-in render setters. Their key providers and action callbacks remain uncolored.
 - All other executable contexts are uncolored by default: ordinary free functions, impl methods, trait methods/default methods, local functions, callbacks, event handlers, async tasks, iterator closures, `Option`/`Result` combinator closures, and arbitrary higher-order function closures.
 - Pointer detectors and their action callbacks are uncolored. Create state in the owning component and capture its handles in the detector.
-- Color is one-way and does not propagate: colored contexts may call uncolored code, but uncolored code, including helpers called from components and closures written inside them, must not call Tessera-colored functions or Tessera-only APIs.
-- `State::new` creates model-owned state and is valid only in model initializers: `ModelInit::init` implementations and closures passed directly to `ModelStore::model`. `cargo tessera check` rejects other calls (T0006); like color, this does not propagate through helpers.
-- Tessera-only APIs such as `remember`, `remember_with_key`, `retain`, `retain_with_key`, `provide_context`, `use_context`, `launch`, `launch_once`, `key`, `RenderSlot::new`, `RenderSlotWith::new`, and internal current-instance/group/slot APIs require a Tessera-colored context.
-- `RenderSlot` and `RenderSlotWith` are Tessera functors: their carried closures are delayed Tessera fragments and may only be executed by the Tessera runtime at controlled build/replay boundaries.
-- Do not introduce custom closure carriers that can execute Tessera code unless the carrier is explicitly added to the color-checker specification.
-- The checker must use the `rust-analyzer` analysis crates as its semantic frontend and must run them as library crates from `cargo-tessera`; it must not depend on an LSP server process, `syn`, heuristic fallback parsing, `rustc_private`, or macro/build-script generated color metadata.
-- The checker must fail closed when rust-analyzer cannot resolve semantic information that is needed to classify a Tessera-sensitive call. Diagnostics name the invalid uncolored boundary and call target.
+- Color is one-way and does not propagate: colored contexts may call uncolored code, but uncolored code, including helpers called from components and closures written inside them, must not call Compost-colored functions or Compost-only APIs.
+- `State::new` creates model-owned state and is valid only in model initializers: `ModelInit::init` implementations and closures passed directly to `ModelStore::model`. `cargo compost check` rejects other calls (T0006); like color, this does not propagate through helpers.
+- Compost-only APIs such as `remember`, `remember_with_key`, `retain`, `retain_with_key`, `provide_context`, `use_context`, `launch`, `launch_once`, `key`, `RenderSlot::new`, `RenderSlotWith::new`, and internal current-instance/group/slot APIs require a Compost-colored context.
+- `RenderSlot` and `RenderSlotWith` are Compost functors: their carried closures are delayed Compost fragments and may only be executed by the Compost runtime at controlled build/replay boundaries.
+- Do not introduce custom closure carriers that can execute Compost code unless the carrier is explicitly added to the color-checker specification.
+- The checker must use the `rust-analyzer` analysis crates as its semantic frontend and must run them as library crates from `cargo-compost`; it must not depend on an LSP server process, `syn`, heuristic fallback parsing, `rustc_private`, or macro/build-script generated color metadata.
+- The checker must fail closed when rust-analyzer cannot resolve semantic information that is needed to classify a Compost-sensitive call. Diagnostics name the invalid uncolored boundary and call target.
 
 ### Component Tree & Node Metadata
 
@@ -128,7 +134,7 @@ programming contract; the guidelines below also govern framework implementation.
 - Keep Compose, Measure, Place, and Paint dependencies separate. State reads during measurement invalidate measurement; placement-only calculations may use `MeasureScope::placement` or `LayoutModifierInput::placement` and must not determine sizes or constraints. Implement `LayoutPolicy::place` when a policy supports cached placement.
 - Draw-only properties must be excluded from both measurement and placement equality. Placement transforms invalidate window geometry without measuring. Parent-data modifiers should implement `equivalent` when their values can be compared.
 - Keep measured control dimensions in local units and use `LayoutCoordinates` for local-size consumers; do not feed window rectangle dimensions back into local layout or drawing.
-- A `platform_view` is an ordered scene boundary owned by the renderer session's native host. Keep native layout sizes separate from transformed bounds, native hierarchy mutations on the platform UI thread, and Tessera scene slices in authoring order around the view.
+- A `platform_view` is an ordered scene boundary owned by the renderer session's native host. Keep native layout sizes separate from transformed bounds, native hierarchy mutations on the platform UI thread, and Compost scene slices in authoring order around the view.
 
 ---
 
@@ -140,11 +146,11 @@ programming contract; the guidelines below also govern framework implementation.
   - **PipelineRegistry**: Registers all pipelines at startup
 - Components set draw/compute commands through `RenderInput`, `RenderMetadataMut`, and draw modifiers (`DrawModifierNode`, `LayoutNode::draw`)
 - Draw commands use the measured bounds at their position in the modifier chain.
-- The components crate provides common pipelines; applications register them by adding `tessera_components::ComponentsPackage` to their `EntryPoint`
+- The components crate provides common pipelines; applications register them by adding `compost_components::ComponentsPackage` to their `EntryPoint`
 
 ### Shape clipping
 
-- UI draw pipelines must set `depth_stencil: tessera_ui::render::ui_stencil_state()`.
+- UI draw pipelines must set `depth_stencil: compost_ui::render::ui_stencil_state()`.
   The renderer supplies a `Stencil8` attachment and manages its reference value.
   Independent atlas or texture-generation passes may use their own attachments.
 - Resolve animated size-relative corners through shared shape definitions so
@@ -212,9 +218,9 @@ programming contract; the guidelines below also govern framework implementation.
 ## 🛠️ Contribution & Style Guidelines
 
 - **Code Style**:
-  - Keep general cleanup and style refactors within Tessera-owned code. Leave upstream forks, including submodule sources and pinned revisions, unchanged unless the task specifically requires a fork change.
+  - Keep general cleanup and style refactors within Compost-owned code. Leave upstream forks, including submodule sources and pinned revisions, unchanged unless the task specifically requires a fork change.
   - Publish forks with distinct package names, upstream library names, and versioned path dependencies.
-  - Declare dependencies of Tessera-owned libraries in the root `[workspace.dependencies]` and inherit them with `workspace = true`, adding features locally. `cargo-tessera` declares its dependencies directly with full `x.y.z` caret requirements so CLI fixes can raise dependency floors independently. Submodule crates keep standalone manifests.
+  - Declare dependencies of Compost-owned libraries in the root `[workspace.dependencies]` and inherit them with `workspace = true`, adding features locally. `cargo-compost` declares its dependencies directly with full `x.y.z` caret requirements so CLI fixes can raise dependency floors independently. Submodule crates keep standalone manifests.
   - Write library dependency requirements as short caret versions (`"1.16"`, `"0.8"`) so downstream users are not forced onto the newest patch release. Add a patch component only when a fix or API from that patch is required, and keep `0.0.x` crates fully specified. Do not use open or upper-bounded ranges; crates whose types are exchanged must resolve to one shared version, and exact `=` pins require a comment explaining the lockstep requirement. CI checks direct minimal versions.
   - Enforce `rustfmt edition 2024` default rules
   - `use` imports must be grouped in four sections (standard library, third-party crates, crate root, submodules), separated by one blank line, sorted alphabetically within each group, and merged by root path
@@ -242,7 +248,7 @@ programming contract; the guidelines below also govern framework implementation.
 
 ### What a test must protect
 
-- Every test must identify a concrete failure in Tessera-owned behavior. Its
+- Every test must identify a concrete failure in Compost-owned behavior. Its
   assertions must fail when that behavior breaks, even if the test fixture still
   works. Test names must describe what is actually exercised and observed.
 - Tests define intended behavior; do not add tests whose only purpose is to prove
@@ -267,7 +273,7 @@ programming contract; the guidelines below also govern framework implementation.
   production event dispatch, editing, formatting, state transitions, or clipboard
   logic and then assert results produced by that duplicate implementation.
 - Mock external boundaries when necessary, such as platform clipboard access;
-  keep the Tessera logic under test real. A fake dependency is acceptable; a
+  keep the Compost logic under test real. A fake dependency is acceptable; a
   second implementation of the behavior being tested is not.
 - Test-only accessors may expose production state for observation or arrange a
   fixture. Do not retain obsolete algorithms behind `#[cfg(test)]` solely to keep
@@ -277,7 +283,7 @@ programming contract; the guidelines below also govern framework implementation.
 ### Tests that must not be added or retained
 
 - Tests that only verify Rust or dependency behavior, trivial field assignment,
-  transparent getters/constructors, or derived traits without a Tessera contract.
+  transparent getters/constructors, or derived traits without a Compost contract.
 - Duplicate tests that exercise the same behavior and cases already covered by
   a stronger test. Keep distinct boundary cases and supported platforms;
   overlapping coverage alone is not sufficient for removal.
@@ -334,7 +340,7 @@ programming contract; the guidelines below also govern framework implementation.
 
 ## ⚙️ Special Notes
 
-- **example crate**: `example/Cargo.toml` uses `[lib]` pointing to `src/lib.rs` for shared entry logic (including Android) with the name `{package}_lib`, and `[[bin]]` pointing to `src/main.rs` for desktop. `src/lib.rs` must expose `#[tessera_ui::entry] pub fn run() -> EntryPoint`, and `src/main.rs` should only call `{package}_lib::run().run_desktop()` (`run_ios()` on iOS) to keep a single startup path and avoid PDB output name collisions.
+- **example crate**: `example/Cargo.toml` uses `[lib]` pointing to `src/lib.rs` for shared entry logic (including Android) with the name `{package}_lib`, and `[[bin]]` pointing to `src/main.rs` for desktop. `src/lib.rs` must expose `#[compost_ui::entry] pub fn run() -> EntryPoint`, and `src/main.rs` should only call `{package}_lib::run().run_desktop()` (`run_ios()` on iOS) to keep a single startup path and avoid PDB output name collisions.
 
 ---
 

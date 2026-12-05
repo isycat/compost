@@ -3,13 +3,13 @@
 //!
 //! Verify the painted extent of full-width, inset, and open-space list figures.
 
-use tessera_ui::testing::UiTest;
+use compost_ui::testing::UiTest;
 
 use super::*;
 
 const LIST_WIDTH: usize = 300;
 
-#[tessera]
+#[compost]
 fn list_fixture(rules: u8) {
     material_theme().child(move || {
         let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;

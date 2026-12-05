@@ -10,7 +10,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  TESSERA_COLOR_CHECK_TIMEOUT_SECS: 900
+  COMPOST_COLOR_CHECK_TIMEOUT_SECS: 900
 
 defaults:
   run:
@@ -26,14 +26,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - run: git -C crates/tessera-cosmic-text lfs pull
-      - uses: tessera-ui/setup-tessera@v1.1.0
-        with:
-          tessera-version: workspace
+      - uses: ./.github/actions/setup-compost
       - name: Check all targets
-        run: cargo tessera check --workspace --all-targets --verbose
+        run: cargo compost check --workspace --all-targets --verbose
       - name: Run tests
         env:
           XDG_RUNTIME_DIR: ${{ runner.temp }}
@@ -44,16 +39,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - run: git -C crates/tessera-cosmic-text lfs pull
       - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
-      - uses: tessera-ui/setup-tessera@v1.1.0
-        with:
-          tessera-version: workspace
-          # Same build as the Linux test job, which saves the cache.
-          cache-scope: test
-          cache-save: false
+      - uses: ./.github/actions/setup-compost
       - name: Run GPU tests with software Vulkan
         env:
           XDG_RUNTIME_DIR: ${{ runner.temp }}
@@ -79,13 +66,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
-      - uses: tessera-ui/setup-tessera@v1.1.0
-        with:
-          tessera-version: workspace
+      - uses: ./.github/actions/setup-compost
       - name: Verify packaged sources and scaffolds
         env:
           XDG_RUNTIME_DIR: ${{ runner.temp }}
@@ -94,7 +77,7 @@ jobs:
         env:
           # Run AppImage tools without FUSE.
           APPIMAGE_EXTRACT_AND_RUN: 1
-        run: cargo tessera package -p example --formats ${{ matrix.formats }}
+        run: cargo compost package -p example --formats ${{ matrix.formats }}
       - name: Inspect the packages
         shell: bash
         run: |
@@ -111,12 +94,8 @@ jobs:
       RUSTDOCFLAGS: -D warnings
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-compost
         with:
-          submodules: recursive
-      - run: git -C crates/tessera-cosmic-text lfs pull
-      - uses: tessera-ui/setup-tessera@v1.1.0
-        with:
-          tessera-version: workspace
           platforms: host
           tools: rust-script
       - name: Test scripts
@@ -125,25 +104,23 @@ jobs:
             rust-script --test "$script"
           done
       - name: Check imports and formatting
-        run: rust-script scripts/check-imports.rs --check
+        run: rustup run nightly-2026-12-05 rust-script scripts/check-imports.rs --check
       - name: Run doctests
         run: cargo test --workspace --doc
       - name: Build documentation
-        run: cargo doc --workspace --exclude tessera-cosmic-text --no-deps
+        run: cargo doc --workspace --exclude compost-cosmic-text --no-deps
 
   check_minimal_versions:
     name: Check minimal dependency versions
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: nightly
           cache: false
       - name: Isolate library dependency floors from the CLI
-        run: sed -i '/^    "crates\/cargo-tessera",$/d' Cargo.toml
+        run: sed -i '/^    "crates\/cargo-compost",$/d' Cargo.toml
       - name: Resolve direct dependencies to their minimum versions
         run: cargo +nightly update -Z direct-minimal-versions
       - name: Check all targets
@@ -154,14 +131,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-compost
         with:
-          submodules: recursive
-      - uses: tessera-ui/setup-tessera@v1.1.0
-        with:
-          tessera-version: workspace
+          platforms: host,web
+          tools: rust-script
       - name: Build and inspect the Web example
         run: |
-          cargo tessera web build --release -p example
+          cargo compost web build --release -p example
           rust-script scripts/check-package.rs web example/gen/web
           node scripts/check-web-wasm.mjs example/gen/web/pkg-web/example_lib_bg.wasm
 
@@ -170,17 +146,14 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-compost
         with:
-          submodules: recursive
-      - uses: tessera-ui/setup-tessera@v1.1.0
-        with:
-          tessera-version: workspace
           platforms: host,web,ios
           tools: rust-script
       - name: Build and inspect the iOS Simulator example
         run: |
-          cargo tessera apple init -p example --force
-          cargo tessera ios build -p example --profiling-output acceptance.jsonl
+          cargo compost apple init -p example --force
+          cargo compost ios build -p example --profiling-output acceptance.jsonl
           rust-script scripts/check-package.rs ios target/packages/example/ios/*/example.app
       - name: Build the macOS target of the Xcode project
         run: >-
@@ -202,20 +175,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-compost
         with:
-          submodules: recursive
-      - uses: tessera-ui/setup-tessera@v1.1.0
-        with:
-          tessera-version: workspace
           platforms: host,web,android
           tools: rust-script
       - name: Build and inspect Android APKs
         run: |
-          cargo tessera android build --format apk -p example --arch arm64
+          cargo compost android build --format apk -p example --arch arm64
           rust-script scripts/check-package.rs android example/gen/android/app/build/outputs/apk
-          cargo tessera android build --format apk -p example --arch x86_64 --profiling-output files/acceptance.jsonl
+          cargo compost android build --format apk -p example --arch x86_64 --profiling-output files/acceptance.jsonl
           rust-script scripts/check-package.rs android example/gen/android/app/build/outputs/apk
-          cargo tessera android build --format aab -p example --arch arm64
+          cargo compost android build --format aab -p example --arch arm64
           rust-script scripts/check-package.rs aab example/gen/android/app/build/outputs/bundle
       - name: Enable KVM
         run: |

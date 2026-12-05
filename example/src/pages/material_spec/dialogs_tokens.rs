@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -11,9 +11,9 @@ use tessera_components::{
     },
     row::row,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, State, modifier::FocusModifierExt as _, remember, tessera,
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, State, compost, modifier::FocusModifierExt as _, remember,
 };
 
 use crate::res::I18N;
@@ -71,7 +71,7 @@ const fn inferred(
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn tokens() {
     let selected = remember(|| 0_usize);
     let expanded = remember(|| [[false; 4]; 2]);
@@ -80,7 +80,7 @@ pub(super) fn tokens() {
     token_menu(selected, expanded, controller, anchor);
 }
 
-#[tessera]
+#[compost]
 fn token_menu(
     selected: State<usize>,
     expanded: State<[[bool; 4]; 2]>,
@@ -185,7 +185,7 @@ fn all_open(selected: State<usize>, expanded: State<[[bool; 4]; 2]>) -> bool {
     expanded.with(|state| state[selected.get()].iter().all(|open| *open))
 }
 
-#[tessera]
+#[compost]
 fn token_group(index: usize, group_index: usize) {
     let group = GROUPS[group_index];
     let set = TOKEN_SETS[index];

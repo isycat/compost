@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -19,8 +19,8 @@ use tessera_components::{
     row::row,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{Dp, Modifier, RenderSlot, accesskit::Role, remember, tessera, use_context};
+use compost_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
+use compost_ui::{Dp, Modifier, RenderSlot, accesskit::Role, compost, remember, use_context};
 
 use crate::res::I18N;
 
@@ -42,7 +42,7 @@ const KINDS: [&str; 6] = [
     "ui-selected-year",
 ];
 
-#[tessera]
+#[compost]
 pub(super) fn states() {
     super::date_canvas(
         1024.0,
@@ -70,7 +70,7 @@ pub(super) fn states() {
     );
 }
 
-#[tessera]
+#[compost]
 fn panel(dark: bool) {
     let height = if dark { 622.0 } else { 624.0 };
     let theme = use_context::<MaterialTheme>().unwrap().get();
@@ -142,7 +142,7 @@ fn panel(dark: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn dot_grid(height: f64) {
     let path = remember(move || {
         let mut path = String::new();
@@ -177,7 +177,7 @@ fn dot_grid(height: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn state_cell(dark: bool, column: usize, row: usize) {
     let selected = remember(move || matches!(row, 2 | 5));
     let enabled = column != 1;
@@ -231,7 +231,7 @@ fn state_cell(dark: bool, column: usize, row: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn range_context(dark: bool, column: usize, presentation: Option<InteractionVisualState>) {
     let selected = remember(|| None::<CalendarDate>);
     boxed()

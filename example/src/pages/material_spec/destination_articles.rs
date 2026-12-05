@@ -4,19 +4,19 @@
 //!
 //! Identify labeled elements in navigation diagrams.
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     md3::{text::text, theme::MaterialTheme},
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Dp, Modifier, tessera, use_context};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Dp, Modifier, compost, use_context};
 
 use super::super::type_style;
 
-#[tessera]
+#[compost]
 pub(crate) fn figure_marker(number: usize, x: Dp, y: Dp, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()

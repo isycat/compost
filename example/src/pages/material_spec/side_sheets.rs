@@ -1,6 +1,6 @@
 mod figures;
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -21,11 +21,11 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
-use tessera_shard::RouterController;
-use tessera_ui::{
+use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
+use compost_shard::RouterController;
+use compost_ui::{
     Color, Dp, FocusProperties, FocusRequester, FocusState, Modifier, RenderSlot, State,
-    accesskit::Role, modifier::FocusModifierExt as _, remember, tessera, use_context,
+    accesskit::Role, compost, modifier::FocusModifierExt as _, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -80,11 +80,11 @@ impl LiveSideSheetSession {
     }
 }
 
-#[tessera]
+#[compost]
 pub(crate) fn live_side_sheet_host(
     directory: State<SideSheetController>,
     router: State<RouterController>,
-    main_content: tessera_ui::RenderSlotWith<LiveSideSheetSession>,
+    main_content: compost_ui::RenderSlotWith<LiveSideSheetSession>,
 ) {
     let session = LiveSideSheetSession {
         open: remember(|| SideSheetController::new(false)),
@@ -100,7 +100,7 @@ pub(crate) fn live_side_sheet_host(
     live_modal(session.open, session.filters, session.notice);
 }
 
-#[tessera]
+#[compost]
 fn live_modal(open: State<SideSheetController>, filters: State<[bool; 5]>, notice: State<String>) {
     modal_side_sheet(open)
         .position(SideSheetPosition::End)
@@ -111,7 +111,7 @@ fn live_modal(open: State<SideSheetController>, filters: State<[bool; 5]>, notic
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn side_sheets_spec(
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
     session: Option<LiveSideSheetSession>,
@@ -137,7 +137,7 @@ pub(super) fn side_sheets_spec(
     }
 }
 
-#[tessera]
+#[compost]
 fn sheet_article(
     modal_open: State<SideSheetController>,
     standard_open: State<SideSheetController>,
@@ -242,14 +242,14 @@ fn sheet_article(
     ]);
 }
 
-#[tessera]
+#[compost]
 fn prose(#[prop(into)] value: String) {
     text(I18N.text(value))
         .style(type_style(16.0, 24.0))
         .color(INK);
 }
 
-#[tessera]
+#[compost]
 fn bullets(items: Vec<String>) {
     column().children(move || {
         for item in items.clone() {
@@ -261,7 +261,7 @@ fn bullets(items: Vec<String>) {
     });
 }
 
-#[tessera]
+#[compost]
 fn variants_legend() {
     legend(vec![
         (1, "ui-standard-side-sheet".into()),
@@ -269,7 +269,7 @@ fn variants_legend() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn launch(open: State<SideSheetController>, session: Option<LiveSideSheetSession>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -292,7 +292,7 @@ fn launch(open: State<SideSheetController>, session: Option<LiveSideSheetSession
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_intro(open: State<SideSheetController>, session: Option<LiveSideSheetSession>) {
     bullets(vec![
         "ui-use-side-sheets-to-provide-optional-content-and-actions-without-interrupting-the-main-cont"
@@ -518,7 +518,7 @@ fn parse_hex(value: &str) -> Option<Color> {
     Some(srgb(channel(0)?, channel(2)?, channel(4)?))
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     let expanded = remember(|| [true, false, false, false]);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -639,7 +639,7 @@ fn tokens() {
         });
 }
 
-#[tessera]
+#[compost]
 fn token_group(#[prop(into)] group: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let mut section = "";
@@ -708,7 +708,7 @@ fn token_group(#[prop(into)] group: String) {
     }
 }
 
-#[tessera]
+#[compost]
 fn variant_specs(modal: bool) {
     let name = if modal { "ui-modal" } else { "ui-standard" };
     column()
@@ -744,7 +744,7 @@ fn variant_specs(modal: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn measurements(modal: bool) {
     let mut rows: Vec<Vec<String>> = vec![vec!["ui-start-end-padding".into(), "24dp".into()]];
     if modal {
@@ -765,7 +765,7 @@ fn measurements(modal: bool) {
     spec_table(vec!["ui-attribute".into(), "ui-value".into()], rows);
 }
 
-#[tessera]
+#[compost]
 fn usage(modal_open: State<SideSheetController>, session: Option<LiveSideSheetSession>) {
     split()
         .start(|| {
@@ -834,7 +834,7 @@ fn usage(modal_open: State<SideSheetController>, session: Option<LiveSideSheetSe
         });
 }
 
-#[tessera]
+#[compost]
 fn element_section(
     #[prop(into)] title: String,
     #[prop(into)] body: String,
@@ -860,7 +860,7 @@ fn element_section(
         });
 }
 
-#[tessera]
+#[compost]
 fn anatomy_guidance() {
     figures::anatomy(false, "guidelines-standard");
     gap(Dp(24.0));
@@ -921,7 +921,7 @@ fn anatomy_guidance() {
     );
 }
 
-#[tessera]
+#[compost]
 fn adaptive_design(standard_open: State<SideSheetController>) {
     prose(
         "ui-side-sheets-have-a-default-width-but-can-be-resized-depending-on-the-needs-of-the-layout",
@@ -952,7 +952,7 @@ fn adaptive_design(standard_open: State<SideSheetController>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn standard_demo(open: State<SideSheetController>) {
     boxed()
         .modifier(
@@ -976,7 +976,7 @@ fn standard_demo(open: State<SideSheetController>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn standard_body(open: State<SideSheetController>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -1000,7 +1000,7 @@ fn standard_body(open: State<SideSheetController>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn sheet_header(
     #[prop(into)] title: String,
     #[prop(into)] close_label: String,
@@ -1077,7 +1077,7 @@ fn sheet_header(
         });
 }
 
-#[tessera]
+#[compost]
 fn standard_content(open: State<SideSheetController>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -1107,7 +1107,7 @@ fn standard_content(open: State<SideSheetController>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn behavior(
     modal_open: State<SideSheetController>,
     notice: State<String>,
@@ -1167,14 +1167,14 @@ fn behavior(
     );
 }
 
-#[tessera]
+#[compost]
 fn use_cases(modal_open: State<SideSheetController>, session: Option<LiveSideSheetSession>) {
     prose("ui-people-should-be-able-to-dismiss-the-side-sheet-using-assistive-technology");
     gap(Dp(24.0));
     launch(modal_open).session_optional(session);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose(
         "ui-material-requires-that-a-close-affordance-such-as-a-close-icon-button-is-always-present-wi",
@@ -1199,7 +1199,7 @@ fn interaction_style() {
         });
 }
 
-#[tessera]
+#[compost]
 fn initial_focus(modal_open: State<SideSheetController>, session: Option<LiveSideSheetSession>) {
     prose(
         "ui-actions-within-a-side-sheet-can-be-focused-by-tab-order-using-a-keyboard-or-switch-control",
@@ -1223,7 +1223,7 @@ fn initial_focus(modal_open: State<SideSheetController>, session: Option<LiveSid
     launch(modal_open).session_optional(session);
 }
 
-#[tessera]
+#[compost]
 fn keyboard_navigation() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -1240,7 +1240,7 @@ fn keyboard_navigation() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose("ui-the-accessibility-role-for-a-side-sheet-is-dialog");
     gap(Dp(24.0));
@@ -1249,7 +1249,7 @@ fn labeling() {
     caption("ui-the-role-for-side-sheets-is-dialog");
 }
 
-#[tessera]
+#[compost]
 fn sheet_content(
     modal_open: State<SideSheetController>,
     filters: State<[bool; 5]>,

@@ -4,7 +4,7 @@
 //!
 //! Compare FAB sizes, tones, placement and interaction states.
 
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     column::column,
     flow_row::flow_row,
@@ -21,8 +21,8 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Color, Dp, Modifier, RenderSlot, remember, tessera, use_context};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Color, Dp, Modifier, RenderSlot, compost, remember, use_context};
 
 use crate::res::I18N;
 
@@ -87,7 +87,7 @@ pub(super) fn tone_colors(scheme: &MaterialColorScheme, tone: usize) -> (Color, 
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn floating_actions_spec(
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
 ) {
@@ -204,7 +204,7 @@ pub(super) fn floating_actions_spec(
 }
 
 /// Renders one FAB with optional configuration overrides.
-#[tessera]
+#[compost]
 fn fab(
     #[prop(into)] label: String,
     size: Option<FloatingActionButtonSize>,
@@ -237,7 +237,7 @@ fn fab(
     });
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     prose(
         "ui-floating-action-buttons-help-people-take-a-primary-action-use-one-fab-for-the-most-common",
@@ -263,7 +263,7 @@ fn overview() {
     prose("ui-small-fab-medium-fab-large-fab");
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     prose(
         "ui-the-fab-family-has-four-sizes-that-share-one-anatomy-the-56dp-fab-is-the-default-small-sui",
@@ -283,7 +283,7 @@ fn variants() {
     caption("ui-1-small-fab-2-fab-3-medium-fab-4-large-fab");
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     prose(
         "ui-choose-a-size-and-a-container-tone-the-icon-scales-with-the-size-and-the-container-keeps-t",
@@ -333,7 +333,7 @@ fn configurations() {
     );
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose(
         "ui-fab-tokens-are-organized-by-size-and-color-values-below-follow-the-native-component-defaul",
@@ -390,7 +390,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     prose(
         "ui-a-fab-is-a-single-container-with-one-icon-it-has-no-visible-label-the-icon-carries-the-mea",
@@ -411,7 +411,7 @@ fn anatomy() {
     caption("ui-one-container-one-icon-one-action");
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-container-tones-map-to-the-primary-secondary-and-tertiary-color-roles-either-as-containers-3175",
@@ -441,7 +441,7 @@ fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn states() {
     prose(
         "ui-states-communicate-elevation-and-interaction-a-fab-rests-at-level-3-rises-to-level-4-on-ho",
@@ -486,7 +486,7 @@ fn states() {
     );
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     prose(
         "ui-height-icon-size-and-corner-radius-scale-together-reserve-16dp-margins-around-a-floating-a",
@@ -565,7 +565,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn baseline_tokens() {
     prose(
         "ui-baseline-fab-token-sets-are-still-published-but-the-surface-color-styles-are-no-longer-rec",
@@ -596,7 +596,7 @@ fn baseline_tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-use-one-fab-for-the-most-common-or-important-action-on-a-screen-keep-the-icon-clear-and-un",
@@ -633,7 +633,7 @@ fn usage() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn actions() {
     prose(
         "ui-a-fab-performs-its-action-immediately-when-several-related-actions-belong-together-use-a-f",
@@ -658,7 +658,7 @@ fn actions() {
     );
 }
 
-#[tessera]
+#[compost]
 fn guidelines_anatomy() {
     prose(
         "ui-the-fab-is-a-single-container-with-a-centered-icon-keep-the-icon-simple-and-recognizable-a",
@@ -667,7 +667,7 @@ fn guidelines_anatomy() {
     anatomy();
 }
 
-#[tessera]
+#[compost]
 fn guidelines_color() {
     prose(
         "ui-default-to-the-primary-container-tone-secondary-and-tertiary-tones-separate-a-floating-act",
@@ -687,7 +687,7 @@ fn guidelines_color() {
     caption("ui-keep-one-tone-across-a-screen-so-the-floating-action-stays-identifiable");
 }
 
-#[tessera]
+#[compost]
 fn placement() {
     prose(
         "ui-place-a-fab-at-the-bottom-end-of-the-screen-above-the-bottom-navigation-bar-or-any-bottom",
@@ -733,7 +733,7 @@ fn placement() {
     caption("ui-fabs-should-have-margins-of-16dp-and-must-not-cover-the-navigation-bar");
 }
 
-#[tessera]
+#[compost]
 fn adaptive() {
     prose(
         "ui-choose-the-size-by-window-class-the-small-and-regular-fabs-suit-compact-layouts-while-the",
@@ -756,7 +756,7 @@ fn adaptive() {
     caption("ui-the-same-action-at-two-size-presets");
 }
 
-#[tessera]
+#[compost]
 fn behaviors() {
     prose(
         "ui-a-fab-can-hide-while-content-scrolls-down-and-reappear-when-scrolling-up-so-it-never-block",
@@ -793,7 +793,7 @@ fn behaviors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-using-assistive-technology");
     gap(Dp(16.0));
@@ -811,7 +811,7 @@ fn use_cases() {
     );
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose(
         "ui-the-fab-is-a-large-target-the-smallest-container-is-40dp-and-the-interactive-target-never",
@@ -849,7 +849,7 @@ fn interaction_style() {
     caption("ui-above-3-1-on-primary-container-versus-a-low-contrast-pairing");
 }
 
-#[tessera]
+#[compost]
 fn focus() {
     prose(
         "ui-a-fab-is-a-single-focus-stop-focus-is-drawn-as-a-ring-around-the-container-and-it-should-f",
@@ -862,7 +862,7 @@ fn focus() {
     caption("ui-press-tab-to-reach-the-action-the-container-receives-focus-once");
 }
 
-#[tessera]
+#[compost]
 fn layout_position() {
     prose(
         "ui-keep-the-fab-clear-of-navigation-bars-sheets-and-snackbars-it-should-stay-in-the-same-corn",
@@ -871,7 +871,7 @@ fn layout_position() {
     placement();
 }
 
-#[tessera]
+#[compost]
 fn keyboard_navigation() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -890,7 +890,7 @@ fn keyboard_navigation() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-a-fab-has-no-visible-label-so-its-accessibility-label-must-name-the-action-do-not-describe",

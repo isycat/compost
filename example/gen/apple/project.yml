@@ -1,6 +1,6 @@
-# XcodeGen specification used once by `cargo tessera apple init`. The generated
+# XcodeGen specification used once by `cargo compost apple init`. The generated
 # Xcode project belongs to you: edit it in Xcode. Regenerate it with
-# `cargo tessera apple init --force`, which replaces local changes.
+# `cargo compost apple init --force`, which replaces local changes.
 name: example
 options:
   deploymentTarget:
@@ -8,8 +8,8 @@ options:
     macOS: "11.0"
   createIntermediateGroups: true
 configFiles:
-  Debug: tessera.xcconfig
-  Release: tessera.xcconfig
+  Debug: compost.xcconfig
+  Release: compost.xcconfig
 settings:
   base:
     PRODUCT_NAME: example
@@ -23,7 +23,7 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: Tessera.xcassets
+      - path: Compost.xcassets
     settings:
       base:
         INFOPLIST_FILE: iOS/Info.plist
@@ -33,13 +33,13 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           export PATH="$HOME/.cargo/bin:$PATH"
-          cd "$SRCROOT/../.." && cargo tessera apple rust-build
+          cd "$SRCROOT/../.." && cargo compost apple rust-build
     scheme: {}
   example-macOS:
     type: application
     platform: macOS
     sources:
-      - path: Tessera.xcassets
+      - path: Compost.xcassets
     settings:
       base:
         INFOPLIST_FILE: macOS/Info.plist
@@ -48,5 +48,5 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           export PATH="$HOME/.cargo/bin:$PATH"
-          cd "$SRCROOT/../.." && cargo tessera apple rust-build
+          cd "$SRCROOT/../.." && cargo compost apple rust-build
     scheme: {}

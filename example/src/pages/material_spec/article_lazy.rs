@@ -4,7 +4,7 @@
 //!
 //! Navigate long specifications without constructing every unseen figure.
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -16,10 +16,10 @@ use tessera_components::{
     row::row,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ClickableArgs, ModifierExt as _};
-use tessera_ui::{
-    Callback, Dp, LayoutCoordinates, Modifier, Px, RenderSlotWith, State, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, remember_with_key, tessera,
+use compost_foundation::modifier::{ClickableArgs, ModifierExt as _};
+use compost_ui::{
+    Callback, Dp, LayoutCoordinates, Modifier, Px, RenderSlotWith, State, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, remember_with_key,
 };
 
 use crate::res::I18N;
@@ -76,7 +76,7 @@ fn content_inset(width: Dp) -> Dp {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn viewport(
     data: State<ArticleData>,
     selected: State<&'static str>,
@@ -238,7 +238,7 @@ pub(super) fn viewport(
         });
 }
 
-#[tessera]
+#[compost]
 fn contents(data: State<ArticleData>, width: State<Dp>, bindings: State<ChapterBindings>) {
     column()
         .modifier(Modifier::new().fill_max_width())

@@ -1,17 +1,17 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment, boxed::boxed, column::column, md3::theme::material_theme,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
     Dp, Modifier,
     accesskit::{Action, Node, NodeId, Role},
-    tessera,
+    compost,
     testing::UiTest,
 };
 
 use super::{baseline_figure, color_figure};
 
-#[tessera]
+#[compost]
 fn baseline_fixture(rail: bool) {
     material_theme().child(move || {
         boxed()
@@ -27,7 +27,7 @@ fn baseline_fixture(rail: bool) {
     });
 }
 
-#[tessera]
+#[compost]
 fn color_fixture(rail: bool) {
     material_theme().child(move || {
         boxed()
@@ -81,7 +81,7 @@ fn assert_selection(renderer: &UiTest, prefix: &str, selected: usize, count: usi
     }
 }
 
-fn active_icon_marker(renderer: &UiTest, prefix: &str) -> tessera_ui::accesskit::Rect {
+fn active_icon_marker(renderer: &UiTest, prefix: &str) -> compost_ui::accesskit::Rect {
     let group = nodes(renderer)
         .into_iter()
         .find(|(_, node)| {

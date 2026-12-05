@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -18,10 +18,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -95,12 +95,12 @@ fn label_for(set: usize, index: usize) -> String {
     }
 }
 
-#[tessera]
+#[compost]
 fn dot_grid(geometry: State<Geometry>, dark: bool) {
     dot_grid_content(geometry.with(annotations::relative_geometry), dark);
 }
 
-#[tessera]
+#[compost]
 fn dot_grid_content(values: Geometry, dark: bool) {
     let Some(root) = values.get("figure") else {
         return;
@@ -124,7 +124,7 @@ fn dot_grid_content(values: Geometry, dark: bool) {
     annotations::lines(width, height, format!("<path d='{path}' fill='{tone}'/>"));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn canvas(
     #[prop(into)] label: String,
     height: Dp,
@@ -146,7 +146,7 @@ pub(super) fn canvas(
     }
 }
 
-#[tessera]
+#[compost]
 fn canvas_body(
     label: String,
     height: Dp,
@@ -181,7 +181,7 @@ fn canvas_body(
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn number(value: usize) {
     boxed()
         .alignment(Alignment::Center)
@@ -197,7 +197,7 @@ pub(super) fn number(value: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn specimen(
     #[prop(into)] label: String,
     expanded: bool,
@@ -286,7 +286,7 @@ pub(super) fn specimen(
         });
 }
 
-#[tessera]
+#[compost]
 fn specimen_rail(
     label: String,
     expanded: bool,
@@ -328,7 +328,7 @@ fn specimen_rail(
         });
 }
 
-#[tessera]
+#[compost]
 fn specimen_item(
     index: usize,
     named: bool,
@@ -338,7 +338,7 @@ fn specimen_item(
     badge_series: bool,
     selected: State<usize>,
     geometry: State<Geometry>,
-    rail_scope: tessera_components::md3::navigation_rail::NavigationRailScope,
+    rail_scope: compost_components::md3::navigation_rail::NavigationRailScope,
 ) {
     let name = if named {
         super::super::navigation::NAMES[index.min(4)].to_string()
@@ -419,7 +419,7 @@ fn specimen_item(
         });
 }
 
-#[tessera]
+#[compost]
 fn star(selected: bool) {
     icon()
         .painter(if selected {
@@ -430,7 +430,7 @@ fn star(selected: bool) {
         .size(Dp(24.0));
 }
 
-#[tessera]
+#[compost]
 fn specimen_header(
     label: String,
     expanded: bool,
@@ -491,11 +491,11 @@ fn specimen_header(
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn annotated_mock(
     width: Dp,
     height: Dp,
-    content: tessera_ui::RenderSlotWith<State<Geometry>>,
+    content: compost_ui::RenderSlotWith<State<Geometry>>,
     callouts: Option<Vec<Callout>>,
     marks: Option<usize>,
     filled: Option<bool>,
@@ -526,7 +526,7 @@ pub(super) fn annotated_mock(
         });
 }
 
-#[tessera]
+#[compost]
 fn callout_overlay(
     geometry: State<Geometry>,
     expanded: bool,
@@ -547,7 +547,7 @@ fn callout_overlay(
 
 /// Solid numbered capsule matching the filled callouts of the M3 guidance
 /// diagrams.
-#[tessera]
+#[compost]
 fn filled_marker(number: usize, x: Dp, y: Dp, dark: bool) {
     let (fill, ink) = if dark {
         (srgb(230, 224, 233), srgb(29, 27, 32))
@@ -636,7 +636,7 @@ fn segment(svg: &mut String, x0: f64, y0: f64, x1: f64, y1: f64, color: &str) {
     ));
 }
 
-#[tessera]
+#[compost]
 fn callout_content(
     values: Geometry,
     expanded: bool,
@@ -983,7 +983,7 @@ fn baseline_marks(
     ));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn mock_rail(
     expanded: Option<bool>,
     count: Option<usize>,
@@ -1183,7 +1183,7 @@ pub(super) fn mock_rail(
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_header(
     expanded: bool,
     logo: bool,
@@ -1245,7 +1245,7 @@ fn mock_header(
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_fab(expanded: bool, set: usize, tertiary: bool, geometry: Option<State<Geometry>>) {
     let theme = use_context::<MaterialTheme>().unwrap().get();
     let scheme = theme.color_scheme;
@@ -1290,7 +1290,7 @@ fn mock_label(set: usize, index: usize, mode: usize) -> String {
     }
 }
 
-#[tessera]
+#[compost]
 fn mock_item(
     set: usize,
     index: usize,
@@ -1541,7 +1541,7 @@ fn mock_item(
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn screen(
     #[prop(into)] label: String,
     width: Dp,
@@ -1629,7 +1629,7 @@ pub(super) fn screen(
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn modal_overlay(
     offset: Option<Dp>,
     count: Option<usize>,
@@ -1669,7 +1669,7 @@ pub(super) fn modal_overlay(
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_bar() {
     let theme = use_context::<MaterialTheme>().unwrap().get();
     let scheme = theme.color_scheme;
@@ -1721,7 +1721,7 @@ fn mock_bar() {
         });
 }
 
-#[tessera]
+#[compost]
 fn app_content(kind: usize) {
     let theme = use_context::<MaterialTheme>().unwrap().get();
     let scheme = theme.color_scheme;
@@ -1797,7 +1797,7 @@ fn app_content(kind: usize) {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn scene(#[prop(into)] label: String, height: Dp, content: RenderSlot) {
     boxed()
         .alignment(Alignment::Center)
@@ -1823,7 +1823,7 @@ pub(super) fn scene(#[prop(into)] label: String, height: Dp, content: RenderSlot
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn example(
     #[prop(into)] label: String,
     tone: usize,
@@ -1896,7 +1896,7 @@ pub(super) fn example(
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn pair(first: RenderSlot, second: RenderSlot) {
     let width = remember(|| Dp(760.0));
     let wide = width.get().0 >= 640.0;
@@ -1935,7 +1935,7 @@ pub(super) fn pair(first: RenderSlot, second: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn key_chip(#[prop(into)] key: String) {
     let (r, g, b) = INTERACTION;
     boxed()
@@ -1953,7 +1953,7 @@ pub(super) fn key_chip(#[prop(into)] key: String) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn label_callout() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let (r, g, b) = INTERACTION;

@@ -1,8 +1,8 @@
 //! Material component directory and article routes.
 
-use tessera_components::md3::{lazy_list::LazyListController, scrollable::ScrollableController};
-use tessera_shard::{RouterController, shard, use_router};
-use tessera_ui::{CallbackWith, Dp, Model, ModelInit, Px, State};
+use compost_components::md3::{lazy_list::LazyListController, scrollable::ScrollableController};
+use compost_shard::{RouterController, shard, use_router};
+use compost_ui::{CallbackWith, Dp, Model, ModelInit, Px, State};
 
 use crate::app::AppLiveSessions;
 

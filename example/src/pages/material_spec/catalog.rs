@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     column::column,
     flow_row::flow_row,
@@ -10,10 +10,10 @@ use tessera_components::{
     },
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_shard::RouterController;
-use tessera_ui::{
-    Callback, CallbackWith, Dp, Modifier, Px, State, modifier::FocusModifierExt as _, tessera,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_shard::RouterController;
+use compost_ui::{
+    Callback, CallbackWith, Dp, Modifier, Px, State, compost, modifier::FocusModifierExt as _,
 };
 
 use crate::{
@@ -254,7 +254,7 @@ const COMPONENTS: &[Component] = &[
     },
 ];
 
-#[tessera]
+#[compost]
 pub(crate) fn component_article(
     index: usize,
     router: State<RouterController>,
@@ -290,7 +290,7 @@ pub(crate) fn component_article(
                 on_open: next_article,
             }),
     };
-    let content = tessera_ui::RenderSlot::new(move || {
+    let content = compost_ui::RenderSlot::new(move || {
         let route = route.clone();
         column()
             .modifier(Modifier::new().fill_max_size())
@@ -300,7 +300,7 @@ pub(crate) fn component_article(
                     .modifier(Modifier::new().fill_max_width().weight(1.0).semantics(
                         SemanticsArgs {
                             test_tag: Some(format!("component-article-{}", component.demo)),
-                            role: Some(tessera_ui::accesskit::Role::Group),
+                            role: Some(compost_ui::accesskit::Role::Group),
                             label: Some(I18N.format(
                                 "ui-value-specifications",
                                 [("v0", I18N.text(component.title).into())],
@@ -406,7 +406,7 @@ pub(crate) fn component_article(
     content.render();
 }
 
-#[tessera]
+#[compost]
 pub(crate) fn component_directory(
     directory_scroll: State<ScrollableController>,
     directory_list: State<LazyListController>,
@@ -421,7 +421,7 @@ pub(crate) fn component_directory(
             super::scroll_viewport::spec_scroll_viewport(directory_scroll)
                 .scroll_content(false)
                 .viewport_modifier(Modifier::new().on_layout_coordinates(
-                    move |coordinates: tessera_ui::LayoutCoordinates| {
+                    move |coordinates: compost_ui::LayoutCoordinates| {
                         let next = Dp::from(coordinates.local_size.width);
                         if width.get() != next {
                             width.set(next);
@@ -501,7 +501,7 @@ pub(super) fn component_index(demo: usize) -> Option<usize> {
         .position(|component| component.demo == demo)
 }
 
-#[tessera]
+#[compost]
 fn directory_group(entries: Vec<(usize, Component)>, on_open: CallbackWith<usize>, width: Dp) {
     let columns = directory_columns(width) as f64;
     let card_width = Dp(((width.0 - 16.0 - (columns - 1.0) * 8.0) / columns).max(0.0));
@@ -511,7 +511,7 @@ fn directory_group(entries: Vec<(usize, Component)>, on_open: CallbackWith<usize
                 .fill_max_width()
                 .padding_symmetric(Dp(8.0), Dp::ZERO),
         )
-        .cross_axis_alignment(tessera_components::alignment::CrossAxisAlignment::Stretch)
+        .cross_axis_alignment(compost_components::alignment::CrossAxisAlignment::Stretch)
         .item_spacing(Dp(8.0))
         .line_spacing(Dp(8.0))
         .children(move || {
@@ -531,7 +531,7 @@ fn directory_columns(width: Dp) -> usize {
     }
 }
 
-#[tessera]
+#[compost]
 fn component_card(component: Component, index: usize, on_open: CallbackWith<usize>, width: Dp) {
     surface()
         .style(PANEL.into())
@@ -569,8 +569,8 @@ fn component_card(component: Component, index: usize, on_open: CallbackWith<usiz
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
 
-    use tessera_components::md3::{side_sheet::SideSheetController, theme::material_theme};
-    use tessera_ui::{
+    use compost_components::md3::{side_sheet::SideSheetController, theme::material_theme};
+    use compost_ui::{
         MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
         accesskit::{Action, Node, Rect, Role, Toggled},
         remember,
@@ -579,7 +579,7 @@ mod tests {
 
     use super::*;
 
-    #[tessera]
+    #[compost]
     fn fixture(initial_component: Option<usize>) {
         material_theme().child(move || {
             let router = remember(move || {
@@ -600,7 +600,7 @@ mod tests {
             column()
                 .modifier(Modifier::new().fill_max_size())
                 .children(move || {
-                    tessera_components::md3::app_bar::top_app_bar()
+                    compost_components::md3::app_bar::top_app_bar()
                         .title("Material Design 3")
                         .navigation_icon(move || {
                             crate::app::navigation_button(router, drawer);
@@ -608,7 +608,7 @@ mod tests {
                     boxed()
                         .modifier(Modifier::new().fill_max_width().weight(1.0))
                         .children(move || {
-                            tessera_shard::shard_home().controller(router);
+                            compost_shard::shard_home().controller(router);
                         });
                 });
         });
@@ -2031,7 +2031,7 @@ mod tests {
 
     fn assert_directory_packing(renderer: &UiTest, columns: usize) {
         let nodes = renderer.accessibility_snapshot().unwrap().nodes;
-        let gap = f64::from(tessera_ui::Px::from(Dp(8.0)).0);
+        let gap = f64::from(compost_ui::Px::from(Dp(8.0)).0);
         let mut observed = 0;
         for category in 0..6 {
             let cards = COMPONENTS
@@ -2073,7 +2073,7 @@ mod tests {
     #[test]
     fn directory_packs_visible_rows_across_breakpoints_and_resizes() {
         let name = "pages::material_spec::catalog::tests::directory_packs_visible_rows_across_breakpoints_and_resizes";
-        if std::env::var("TESSERA_DIRECTORY_PACKING_TEST").as_deref() != Ok(name) {
+        if std::env::var("COMPOST_DIRECTORY_PACKING_TEST").as_deref() != Ok(name) {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
@@ -2082,7 +2082,7 @@ mod tests {
                     "--test-threads=1",
                     "--nocapture",
                 ])
-                .env("TESSERA_DIRECTORY_PACKING_TEST", name)
+                .env("COMPOST_DIRECTORY_PACKING_TEST", name)
                 .output()
                 .unwrap();
             assert!(

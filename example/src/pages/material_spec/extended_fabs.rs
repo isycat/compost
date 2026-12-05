@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     column::column,
     flow_row::flow_row,
@@ -16,8 +16,8 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Dp, Modifier, RenderSlot, remember, tessera, use_context};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Dp, Modifier, RenderSlot, compost, remember, use_context};
 
 use crate::res::I18N;
 
@@ -43,7 +43,7 @@ fn size_name(size: ExtendedFloatingActionButtonSize) -> &'static str {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn extended_fabs_spec(
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
 ) {
@@ -152,7 +152,7 @@ pub(super) fn extended_fabs_spec(
 }
 
 /// Renders one extended FAB with optional configuration overrides.
-#[tessera]
+#[compost]
 fn fab(
     #[prop(into)] label: String,
     size: Option<ExtendedFloatingActionButtonSize>,
@@ -184,7 +184,7 @@ fn fab(
     });
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     prose(
         "ui-extended-fabs-help-people-take-a-primary-action-use-them-for-the-most-common-or-important",
@@ -210,7 +210,7 @@ fn overview() {
     prose("ui-1-small-extended-fab-2-medium-extended-fab-3-large-extended-fab");
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     prose(
         "ui-three-sizes-share-the-same-anatomy-and-differ-in-height-icon-size-padding-and-label-type-s",
@@ -230,7 +230,7 @@ fn variants() {
     caption("ui-1-small-extended-fab-2-medium-extended-fab-3-large-extended-fab-2899");
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     prose(
         "ui-choose-a-size-a-container-tone-whether-the-leading-icon-is-present-and-whether-the-label-i",
@@ -283,7 +283,7 @@ fn configurations() {
     collapsible("ui-compose");
 }
 
-#[tessera]
+#[compost]
 fn collapsible(#[prop(into)] label: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let expanded = remember(|| true);
@@ -336,7 +336,7 @@ fn collapsible(#[prop(into)] label: String) {
     }));
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose(
         "ui-extended-fab-tokens-are-organized-by-size-and-color-values-below-follow-the-native-compone",
@@ -401,7 +401,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     prose(
         "ui-an-extended-fab-combines-a-container-an-optional-leading-icon-and-a-label-the-icon-and-lab",
@@ -424,7 +424,7 @@ fn anatomy() {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-container-tones-map-to-the-primary-secondary-and-tertiary-color-roles-either-as-containers",
@@ -451,7 +451,7 @@ fn colors() {
     }
 }
 
-#[tessera]
+#[compost]
 fn states() {
     prose(
         "ui-states-communicate-elevation-and-interaction-an-enabled-extended-fab-rests-at-level-3-rise",
@@ -500,7 +500,7 @@ fn states() {
     );
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     prose(
         "ui-height-icon-size-and-padding-scale-with-the-size-variant-reserve-16dp-margins-around-a-flo",
@@ -589,7 +589,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn baseline() {
     prose(
         "ui-the-baseline-extended-fab-is-no-longer-recommended-in-the-m3-expressive-update-use-a-small",
@@ -627,7 +627,7 @@ fn baseline() {
     );
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-use-an-extended-fab-for-the-most-common-or-important-action-on-a-screen-and-when-the-label",
@@ -660,7 +660,7 @@ fn usage() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn guidelines_anatomy() {
     prose(
         "ui-an-extended-fab-is-a-single-container-with-a-leading-icon-and-a-label-keep-the-icon-option",
@@ -669,7 +669,7 @@ fn guidelines_anatomy() {
     anatomy();
 }
 
-#[tessera]
+#[compost]
 fn guidelines_color() {
     prose(
         "ui-use-the-default-primary-container-tone-for-most-screens-secondary-and-tertiary-tones-separ",
@@ -689,7 +689,7 @@ fn guidelines_color() {
     caption("ui-keep-one-tone-across-a-screen-so-the-floating-action-stays-identifiable");
 }
 
-#[tessera]
+#[compost]
 fn placement() {
     prose(
         "ui-place-an-extended-fab-at-the-bottom-end-of-the-screen-above-the-bottom-navigation-bar-or-a",
@@ -731,7 +731,7 @@ fn placement() {
     caption("ui-extended-fabs-should-have-margins-of-16dp");
 }
 
-#[tessera]
+#[compost]
 fn responsive_layout() {
     prose(
         "ui-choose-the-size-by-window-class-the-small-extended-fab-suits-compact-and-medium-layouts-wh",
@@ -756,7 +756,7 @@ fn responsive_layout() {
     );
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     prose(
         "ui-an-extended-fab-can-collapse-to-an-icon-only-container-while-content-scrolls-then-expand-a",
@@ -769,7 +769,7 @@ fn behavior() {
     );
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-using-assistive-technology");
     gap(Dp(16.0));
@@ -787,7 +787,7 @@ fn use_cases() {
     );
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose(
         "ui-extended-fabs-are-large-targets-by-construction-the-smallest-container-is-56dp-high-and-th",
@@ -823,7 +823,7 @@ fn interaction_style() {
     );
 }
 
-#[tessera]
+#[compost]
 fn initial_focus() {
     prose(
         "ui-initial-focus-should-land-on-the-extended-fab-when-it-is-the-only-floating-action-on-the-s",
@@ -836,7 +836,7 @@ fn initial_focus() {
     caption("ui-press-tab-to-reach-the-action-the-whole-container-receives-focus-once");
 }
 
-#[tessera]
+#[compost]
 fn keyboard_navigation() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -858,7 +858,7 @@ fn keyboard_navigation() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-the-accessible-name-of-an-extended-fab-is-its-visible-label-so-the-icon-must-not-repeat-it",

@@ -1,4 +1,4 @@
-use tessera_ui::{
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Node, Role},
     testing::UiTest,
@@ -6,7 +6,7 @@ use tessera_ui::{
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn fixture() {
     super::super::super::media::load_fonts();
     material_theme().child(|| {

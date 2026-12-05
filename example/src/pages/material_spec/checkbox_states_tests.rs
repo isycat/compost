@@ -1,15 +1,15 @@
-use tessera_ui::{
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Action, Invalid, Node, Role, Toggled},
-    tessera,
+    compost,
     testing::UiTest,
 };
 
-#[tessera]
+#[compost]
 fn fixture() {
     super::super::super::media::load_fonts();
-    tessera_components::md3::theme::material_theme().child(|| {
-        tessera_components::column::column().children(|| {
+    compost_components::md3::theme::material_theme().child(|| {
+        compost_components::column::column().children(|| {
             super::states();
         });
     });
@@ -39,9 +39,9 @@ fn click(renderer: &mut UiTest, label: &str) {
 }
 
 fn save_pixels(renderer: &UiTest, name: &str) {
-    if let Some(directory) = std::env::var_os("TESSERA_MENU_QA_DIR") {
+    if let Some(directory) = std::env::var_os("COMPOST_MENU_QA_DIR") {
         let size = renderer.physical_size();
-        tessera_ui::headless::write_png_file(
+        compost_ui::headless::write_png_file(
             std::path::PathBuf::from(directory).join(name),
             size.width,
             size.height,

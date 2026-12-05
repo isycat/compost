@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -22,10 +22,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
-use tessera_ui::{
+use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
+use compost_ui::{
     Callback, Color, Dp, LayoutCoordinates, Modifier, PxPosition, PxSize, RenderSlot, State,
-    accesskit::Role, modifier::FocusModifierExt as _, remember, scaled_box, tessera, use_context,
+    accesskit::Role, compost, modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::{I18N, material_spec as assets};
@@ -99,7 +99,7 @@ fn request_dialog_close(
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn dialogs_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     let open = remember(|| DialogController::new(false));
     let full = remember(|| false);
@@ -242,7 +242,7 @@ const DO_COLOR: Color = Color::from_rgb(0.121, 0.478, 0.196);
 const DONT_COLOR: Color = Color::from_rgb(0.741, 0.161, 0.161);
 const CAUTION_COLOR: Color = Color::from_rgb(0.659, 0.373, 0.0);
 
-#[tessera]
+#[compost]
 fn bullets(items: Vec<String>) {
     column().children(move || {
         for item in items.clone() {
@@ -254,7 +254,7 @@ fn bullets(items: Vec<String>) {
     });
 }
 
-#[tessera]
+#[compost]
 fn guidance_line(#[prop(into)] mark: String, #[prop(into)] note: String, color: Color) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -282,7 +282,7 @@ fn guidance_line(#[prop(into)] mark: String, #[prop(into)] note: String, color: 
         });
 }
 
-#[tessera]
+#[compost]
 fn legend(items: Vec<String>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column().children(move || {
@@ -337,7 +337,7 @@ fn labels(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
 }
 
-#[tessera]
+#[compost]
 fn verdict_band(verdict: Verdict) {
     let (color, vector, label) = match verdict {
         Verdict::Do => (DO_COLOR, filled::CHECK_CIRCLE_SVG, "Do"),
@@ -367,7 +367,7 @@ fn verdict_band(verdict: Verdict) {
         });
 }
 
-#[tessera]
+#[compost]
 fn guidance_card(
     verdict: Verdict,
     #[prop(into)] note: String,
@@ -396,7 +396,7 @@ fn guidance_card(
         });
 }
 
-#[tessera]
+#[compost]
 fn guidance_pair(
     first_verdict: Verdict,
     #[prop(into)] first_note: String,
@@ -449,7 +449,7 @@ fn guidance_pair(
         });
 }
 
-#[tessera]
+#[compost]
 fn guide_marker() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -471,7 +471,7 @@ fn guide_marker() {
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_action(label: String, disabled: bool, marked: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let color = if disabled {
@@ -503,7 +503,7 @@ fn mock_action(label: String, disabled: bool, marked: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_dialog(
     #[prop(into)] headline: String,
     width: f64,
@@ -581,7 +581,7 @@ fn mock_dialog(
         });
 }
 
-#[tessera]
+#[compost]
 fn scrimmed(dialog: RenderSlot) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -597,7 +597,7 @@ fn scrimmed(dialog: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn placeholder_lines() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -622,7 +622,7 @@ fn placeholder_lines() {
         });
 }
 
-#[tessera]
+#[compost]
 fn backdrop_scene(backdrop: Backdrop, dialog: Option<RenderSlot>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let dialog = dialog.unwrap_or_else(RenderSlot::empty);
@@ -662,7 +662,7 @@ fn backdrop_scene(backdrop: Backdrop, dialog: Option<RenderSlot>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn radio_options(selected: Option<usize>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -707,7 +707,7 @@ fn radio_options(selected: Option<usize>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn full_screen_scene(
     #[prop(into)] title: String,
     #[prop(into)] action: String,
@@ -805,7 +805,7 @@ fn full_screen_scene(
         });
 }
 
-#[tessera]
+#[compost]
 fn calendar_scene() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -887,7 +887,7 @@ fn calendar_scene() {
         });
 }
 
-#[tessera]
+#[compost]
 fn saving_scene() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -929,7 +929,7 @@ fn saving_scene() {
         });
 }
 
-#[tessera]
+#[compost]
 fn variant_pair() {
     dialog_overview_pair();
     gap(Dp(16.0));
@@ -941,7 +941,7 @@ fn variant_pair() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn guideline_hero() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let notice = remember(String::new);
@@ -1005,7 +1005,7 @@ fn guideline_hero() {
     });
 }
 
-#[tessera]
+#[compost]
 fn overview_intro(open: State<DialogController>, full: State<bool>, saved: State<bool>) {
     prose("ui-use-dialogs-to-make-sure-users-act-on-information");
     gap(Dp(16.0));
@@ -1021,7 +1021,7 @@ fn overview_intro(open: State<DialogController>, full: State<bool>, saved: State
     launch(open, full, saved);
 }
 
-#[tessera]
+#[compost]
 fn usage_section() {
     prose(
         "ui-a-dialog-is-a-modal-window-that-appears-in-front-of-app-content-to-provide-critical-inform",
@@ -1100,7 +1100,7 @@ fn usage_section() {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy_section() {
     subheading("ui-basic-dialog".into());
     gap(Dp(16.0));
@@ -1336,7 +1336,7 @@ fn anatomy_section() {
     .wide(true);
 }
 
-#[tessera]
+#[compost]
 fn basic_guidance() {
     prose(
         "ui-basic-dialogs-interrupt-users-with-urgent-information-details-or-actions-common-use-cases",
@@ -1353,7 +1353,7 @@ fn basic_guidance() {
     );
 }
 
-#[tessera]
+#[compost]
 fn full_guidance() {
     prose(
         "ui-full-screen-dialogs-fill-the-entire-screen-containing-actions-that-require-a-series-of-tas",
@@ -1415,7 +1415,7 @@ fn full_guidance() {
     full_figure();
 }
 
-#[tessera]
+#[compost]
 fn adaptive_section() {
     subheading("ui-medium-breakpoint".into());
     gap(Dp(12.0));
@@ -1449,7 +1449,7 @@ fn adaptive_section() {
     );
 }
 
-#[tessera]
+#[compost]
 fn behavior_section(open: State<DialogController>, full: State<bool>, saved: State<bool>) {
     subheading("ui-appearing".into());
     gap(Dp(12.0));
@@ -1472,7 +1472,7 @@ fn behavior_section(open: State<DialogController>, full: State<bool>, saved: Sta
     launch(open, full, saved);
 }
 
-#[tessera]
+#[compost]
 fn use_cases(open: State<DialogController>, full: State<bool>, saved: State<bool>) {
     prose("ui-people-should-be-able-to-use-assistive-technology-to");
     gap(Dp(12.0));
@@ -1485,7 +1485,7 @@ fn use_cases(open: State<DialogController>, full: State<bool>, saved: State<bool
     launch(open, full, saved);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style_section() {
     subheading("ui-use-sparingly".into());
     gap(Dp(12.0));
@@ -1517,7 +1517,7 @@ fn interaction_style_section() {
     accessibility::interaction_style();
 }
 
-#[tessera]
+#[compost]
 fn initial_focus_section() {
     prose(
         "ui-when-a-dialog-appears-focus-should-automatically-land-on-the-first-interactive-element-wit",
@@ -1530,7 +1530,7 @@ fn initial_focus_section() {
     accessibility::initial_focus();
 }
 
-#[tessera]
+#[compost]
 fn keyboard_section() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -1552,7 +1552,7 @@ fn keyboard_section() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling_section() {
     prose(
         "ui-the-accessibility-label-for-a-dialog-is-typically-the-same-as-the-dialog-s-title-or-headli",
@@ -1561,7 +1561,7 @@ fn labeling_section() {
     accessibility::labeling();
 }
 
-#[tessera]
+#[compost]
 fn event_dialog(
     draft: State<EventDraft>,
     open: State<DialogController>,
@@ -1608,14 +1608,14 @@ fn event_dialog(
         });
 }
 
-#[tessera]
+#[compost]
 fn prose(#[prop(into)] value: String) {
     text(I18N.text(value))
         .style(type_style(16.0, 24.0))
         .color(INK);
 }
 
-#[tessera]
+#[compost]
 fn launch(open: State<DialogController>, full: State<bool>, saved: State<bool>) {
     column().children(move || {
         button()
@@ -1648,7 +1648,7 @@ fn launch(open: State<DialogController>, full: State<bool>, saved: State<bool>) 
     });
 }
 
-#[tessera]
+#[compost]
 fn action(label: String, callback: Callback) {
     button()
         .text()
@@ -1659,7 +1659,7 @@ fn action(label: String, callback: Callback) {
         });
 }
 
-#[tessera]
+#[compost]
 fn basic_specs() {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -1713,7 +1713,7 @@ fn basic_specs() {
         });
 }
 
-#[tessera]
+#[compost]
 fn basic_figure(measurements: bool) {
     let geometry = remember(Geometry::new);
     let scale = 1.0_f64;
@@ -1902,7 +1902,7 @@ fn dialog_type_style(
     size: f64,
     line: f64,
     scale: f64,
-) -> tessera_components::md3::theme::TextStyle {
+) -> compost_components::md3::theme::TextStyle {
     let mut style = type_style(size, line);
     style.font_size = Dp(style.font_size.0 * scale);
     style.line_height = style.line_height.map(|height| Dp(height.0 * scale));
@@ -1910,7 +1910,7 @@ fn dialog_type_style(
     style
 }
 
-#[tessera]
+#[compost]
 fn dialog_figure_action(
     label: String,
     geometry: State<Geometry>,
@@ -1941,7 +1941,7 @@ fn dialog_figure_action(
         });
 }
 
-#[tessera]
+#[compost]
 fn dialog_account_avatar(index: usize, scale: f64) {
     boxed()
         .modifier(
@@ -1968,7 +1968,7 @@ fn dialog_account_avatar(index: usize, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn dialog_body(geometry: State<Geometry>, measurements: bool, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column().modifier(Modifier::new().fill_max_width()).children(move || {
@@ -1999,7 +1999,7 @@ fn dialog_body(geometry: State<Geometry>, measurements: bool, scale: f64) {
     });
 }
 
-#[tessera]
+#[compost]
 fn basic_annotations(geometry: State<Geometry>, measurements: bool, scale: f64) {
     basic_annotation_content(
         geometry.with(annotations::relative_precise_geometry),
@@ -2008,7 +2008,7 @@ fn basic_annotations(geometry: State<Geometry>, measurements: bool, scale: f64) 
     );
 }
 
-#[tessera]
+#[compost]
 fn basic_annotation_content(values: BTreeMap<&'static str, Rect>, measurements: bool, scale: f64) {
     let (Some(root), Some(container), Some(headline), Some(body), Some(dismiss), Some(confirm)) = (
         values.get("figure"),
@@ -2211,7 +2211,7 @@ fn basic_annotation_content(values: BTreeMap<&'static str, Rect>, measurements: 
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn dialog_marker(number: usize, x: f64, y: f64, scale: f64) {
     boxed()
         .alignment(Alignment::Center)
@@ -2235,7 +2235,7 @@ fn dialog_marker(number: usize, x: f64, y: f64, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn dialog_dimension(label: String, x: f64, y: f64, scale: f64) {
     text(I18N.text(&(label)))
         .style(dialog_type_style(14.0, 20.0, scale))
@@ -2253,12 +2253,12 @@ fn dialog_dimension(label: String, x: f64, y: f64, scale: f64) {
         );
 }
 
-#[tessera]
+#[compost]
 fn dialog_touch_targets(child: RenderSlot) {
     child.render();
 }
 
-#[tessera]
+#[compost]
 fn dialog_diagram_theme(scale: f64, child: RenderSlot) {
     let theme = use_context::<MaterialTheme>().unwrap().get();
     material_theme()
@@ -2277,7 +2277,7 @@ fn dialog_diagram_theme(scale: f64, child: RenderSlot) {
         .child_shared(child);
 }
 
-#[tessera]
+#[compost]
 fn dialog_overview_pair() {
     let scale = 1.0_f64;
     let notice = remember(String::new);
@@ -2342,7 +2342,7 @@ dialog_canvas(1024.0, 622.0, RenderSlot::new(move || {
     });
 }
 
-#[tessera]
+#[compost]
 fn dialog_overview_badge(number: usize, center: f64, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -2365,7 +2365,7 @@ fn dialog_overview_badge(number: usize, center: f64, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn dialog_phone_frame(x: f64, y: f64, height: f64, scale: f64, child: RenderSlot) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -2391,7 +2391,7 @@ fn dialog_phone_frame(x: f64, y: f64, height: f64, scale: f64, child: RenderSlot
         });
 }
 
-#[tessera]
+#[compost]
 fn dialog_phone_status(scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text("9:30")
@@ -2414,7 +2414,7 @@ fn dialog_phone_status(scale: f64) {
     }
 }
 
-#[tessera]
+#[compost]
 fn dialog_phone_header(title: String, scale: f64, close: Callback, save: Callback) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     button()
@@ -2448,7 +2448,7 @@ fn dialog_phone_header(title: String, scale: f64, close: Callback, save: Callbac
     );
 }
 
-#[tessera]
+#[compost]
 fn dialog_scene_action(
     label: String,
     name: String,
@@ -2475,7 +2475,7 @@ fn dialog_scene_action(
         });
 }
 
-#[tessera]
+#[compost]
 fn dialog_scene_input(
     x: f64,
     y: f64,
@@ -2558,7 +2558,7 @@ fn dialog_scene_input(
         });
 }
 
-#[tessera]
+#[compost]
 fn basic_color_figure() {
     let scale = 1.0_f64;
     let geometry = remember(Geometry::new);
@@ -2615,12 +2615,12 @@ dialog_canvas(1024.0, 486.0, RenderSlot::new(move || {
     });
 }
 
-#[tessera]
+#[compost]
 fn basic_color_annotations(geometry: State<Geometry>, scale: f64) {
     basic_color_annotation_content(geometry.with(annotations::relative_precise_geometry), scale);
 }
 
-#[tessera]
+#[compost]
 fn basic_color_annotation_content(values: BTreeMap<&'static str, Rect>, scale: f64) {
     let (Some(root), Some(container), Some(icon), Some(headline), Some(body), Some(actions)) = (
         values.get("figure"),
@@ -2690,7 +2690,7 @@ fn basic_color_annotation_content(values: BTreeMap<&'static str, Rect>, scale: f
     annotations::lines(Dp(root.w), Dp(root.h), svg);
 }
 
-#[tessera]
+#[compost]
 fn dialog_color_marker(number: usize, role: String, x: f64, y: f64, scale: f64) {
     boxed()
         .alignment(Alignment::Center)
@@ -2716,7 +2716,7 @@ fn dialog_color_marker(number: usize, role: String, x: f64, y: f64, scale: f64) 
         });
 }
 
-#[tessera]
+#[compost]
 fn dialog_plain_input(
     x: f64,
     y: f64,
@@ -2748,7 +2748,7 @@ fn dialog_plain_input(
         );
 }
 
-#[tessera]
+#[compost]
 fn full_spec_figure(mode: usize) {
     let scale = 1.0_f64;
     let geometry = remember(Geometry::new);
@@ -2834,7 +2834,7 @@ fn full_spec_figure(mode: usize) {
     }
 }
 
-#[tessera]
+#[compost]
 fn full_spec_header(
     title: String,
     geometry: State<Geometry>,
@@ -2917,7 +2917,7 @@ fn full_spec_header(
         });
 }
 
-#[tessera]
+#[compost]
 fn full_spec_annotations(geometry: State<Geometry>, mode: usize, scale: f64) {
     full_spec_annotation_content(
         geometry.with(annotations::relative_precise_geometry),
@@ -2926,7 +2926,7 @@ fn full_spec_annotations(geometry: State<Geometry>, mode: usize, scale: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn full_spec_annotation_content(values: BTreeMap<&'static str, Rect>, mode: usize, scale: f64) {
     let (Some(root), Some(container), Some(header), Some(close), Some(headline), Some(confirm)) = (
         values.get("figure"),
@@ -3147,7 +3147,7 @@ fn full_spec_annotation_content(values: BTreeMap<&'static str, Rect>, mode: usiz
     annotations::lines(Dp(root.w), Dp(root.h), svg);
 }
 
-#[tessera]
+#[compost]
 fn full_specs() {
     column().modifier(Modifier::new().fill_max_width()).children(|| {
         full_spec_figure(0);
@@ -3202,7 +3202,7 @@ fn full_specs() {
     });
 }
 
-#[tessera]
+#[compost]
 fn full_figure() {
     let visible = remember(|| DialogController::new(true));
     let saved = remember(|| false);
@@ -3269,7 +3269,7 @@ fn full_figure() {
         });
 }
 
-#[tessera]
+#[compost]
 fn event_form(draft: State<EventDraft>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -3326,7 +3326,7 @@ fn event_form(draft: State<EventDraft>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn dialog_canvas(canonical_width: f64, canonical_height: f64, child: RenderSlot) {
     let available_width = remember(move || Dp(canonical_width));
     let scale = (available_width.get().0 / canonical_width) as f32;

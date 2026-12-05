@@ -1,4 +1,4 @@
-# 发布 Tessera
+# 发布 Compost
 
 [English](RELEASE_RULE.md)
 

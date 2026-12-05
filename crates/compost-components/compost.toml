@@ -1,0 +1,7 @@
+
+[assets]
+dir = "assets"
+keep = ["*.LICENSE"]
+
+[i18n]
+fallback = "en"

@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -19,10 +19,10 @@ use tessera_components::{
     shape_def::{RoundedCorner, Shape},
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, Modifier, RenderSlot, State, accesskit::Role, modifier::FocusModifierExt as _, remember,
-    tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, Modifier, RenderSlot, State, accesskit::Role, compost, modifier::FocusModifierExt as _,
+    remember, use_context,
 };
 
 use crate::res::I18N;
@@ -351,7 +351,7 @@ pub(super) fn medium_style(size: f64, line: f64) -> TextStyle {
     }
 }
 
-#[tessera]
+#[compost]
 fn minor_heading(#[prop(into)] label: String) {
     text(I18N.text(label))
         .style(medium_style(16.0, 24.0))
@@ -362,7 +362,7 @@ fn minor_heading(#[prop(into)] label: String) {
         }));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn caption(#[prop(into)] value: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text(value))
@@ -381,7 +381,7 @@ fn bottom_rounded() -> Shape {
     }
 }
 
-#[tessera]
+#[compost]
 fn advice(tone: u8) {
     let (background, ink, asset, label) = match tone {
         DO => (srgb(52, 190, 82), srgb(0, 33, 10), filled::CHECK_SVG, "Do"),
@@ -416,7 +416,7 @@ fn advice(tone: u8) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn guide(kind: u8) {
     let spec = spec(kind);
     column()
@@ -451,7 +451,7 @@ pub(super) fn guide(kind: u8) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn guide_row(kinds: Vec<u8>) {
     row()
         .modifier(Modifier::new().fill_max_width())
@@ -469,14 +469,14 @@ pub(super) fn guide_row(kinds: Vec<u8>) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn guide_split(start: Option<RenderSlot>, end: Option<RenderSlot>) {
     let start = start.unwrap_or_else(RenderSlot::empty);
     let end = end.unwrap_or_else(RenderSlot::empty);
     let wide = remember(|| true);
     boxed()
         .modifier(Modifier::new().fill_max_width().on_layout_coordinates(
-            move |coordinates: tessera_ui::LayoutCoordinates| {
+            move |coordinates: compost_ui::LayoutCoordinates| {
                 let next = Dp::from(coordinates.local_size.width).0 >= 720.0;
                 if wide.is_alive() && wide.get() != next {
                     wide.set(next);
@@ -508,7 +508,7 @@ pub(super) fn guide_split(start: Option<RenderSlot>, end: Option<RenderSlot>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn guide_stage(kind: u8) {
     let spec = spec(kind);
     let geometry = remember(Geometry::new);
@@ -522,7 +522,7 @@ fn guide_stage(kind: u8) {
         });
 }
 
-#[tessera]
+#[compost]
 fn device(x: f64, y: f64, width: f64, height: f64, child: Option<RenderSlot>) {
     let child = child.unwrap_or_else(RenderSlot::empty);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -547,7 +547,7 @@ fn device(x: f64, y: f64, width: f64, height: f64, child: Option<RenderSlot>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn guide_scene(kind: u8, selected: State<usize>) {
     match kind {
         0 => {
@@ -742,7 +742,7 @@ fn guide_scene(kind: u8, selected: State<usize>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn scroll_drawer(selected: State<usize>) {
     let scroll = remember(ScrollableController::new);
     boxed()
@@ -759,7 +759,7 @@ fn scroll_drawer(selected: State<usize>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn subhead_row(#[prop(into)] label: String) {
     let style = use_context::<MaterialTheme>()
         .unwrap()
@@ -779,7 +779,7 @@ fn subhead_row(#[prop(into)] label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn custom_drawer(variant: u8, selected: State<usize>) {
     navigation_drawer()
         .style(NavigationDrawerStyle::Standard)
@@ -813,7 +813,7 @@ fn custom_drawer(variant: u8, selected: State<usize>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn divider_row() {
     boxed()
         .modifier(
@@ -826,7 +826,7 @@ fn divider_row() {
         });
 }
 
-#[tessera]
+#[compost]
 fn drawer_item(variant: u8, index: usize, selected: State<usize>) {
     let home = matches!(variant, 41 | 42);
     let label = match (home, index, variant) {
@@ -881,7 +881,7 @@ fn drawer_item(variant: u8, index: usize, selected: State<usize>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn plain_item(two_lines: bool) {
     let theme = use_context::<MaterialTheme>().unwrap().get();
     let base = theme.typography.label_large;
@@ -924,11 +924,11 @@ fn plain_item(two_lines: bool) {
         });
 }
 
-fn a11y_purple() -> tessera_ui::Color {
+fn a11y_purple() -> compost_ui::Color {
     srgb(132, 69, 150)
 }
 
-#[tessera]
+#[compost]
 fn a11y_item(photos: bool, index: usize, selected: usize, outlined_selected: bool) {
     let labels = if photos {
         ["ui-photos", "ui-albums", "ui-recents", "ui-trash"]
@@ -962,7 +962,7 @@ fn a11y_item(photos: bool, index: usize, selected: usize, outlined_selected: boo
         });
 }
 
-#[tessera]
+#[compost]
 fn a11y_card(
     x: f64,
     y: f64,
@@ -999,7 +999,7 @@ fn a11y_card(
         });
 }
 
-#[tessera]
+#[compost]
 fn focus_ring(x: f64, y: f64, width: f64, fill: Option<bool>) {
     let base = Modifier::new()
         .offset(Dp(x - 4.0), Dp(y - 4.0))
@@ -1012,7 +1012,7 @@ fn focus_ring(x: f64, y: f64, width: f64, fill: Option<bool>) {
     boxed().modifier(modifier.border_with_shape(Dp(3.0), a11y_purple(), Shape::CAPSULE));
 }
 
-#[tessera]
+#[compost]
 fn key_chip(#[prop(into)] label: String, x: f64, y: f64, width: f64) {
     boxed()
         .alignment(Alignment::Center)
@@ -1025,11 +1025,11 @@ fn key_chip(#[prop(into)] label: String, x: f64, y: f64, width: f64) {
         .children(move || {
             text(I18N.text(&(label)))
                 .style(medium_style(14.0, 20.0))
-                .color(tessera_ui::Color::WHITE);
+                .color(compost_ui::Color::WHITE);
         });
 }
 
-#[tessera]
+#[compost]
 fn icon_states() {
     boxed()
         .modifier(
@@ -1047,7 +1047,7 @@ fn icon_states() {
         });
 }
 
-#[tessera]
+#[compost]
 fn labeling_figure(photos: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let (row, accessible) = if photos {
@@ -1093,7 +1093,7 @@ fn labeling_figure(photos: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn usage(open: State<SideSheetController>, selected: State<usize>) {
     guide_split()
         .start(|| {
@@ -1196,7 +1196,7 @@ pub(super) fn usage(open: State<SideSheetController>, selected: State<usize>) {
     launch(open, selected);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn anatomy() {
     prose(
         "ui-navigation-drawers-are-essentially-a-list-contained-within-a-side-sheet-they-can-also-incl",
@@ -1302,7 +1302,7 @@ pub(super) fn anatomy() {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn responsive_layout() {
     guide_split()
         .start(|| {
@@ -1355,7 +1355,7 @@ pub(super) fn responsive_layout() {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn behavior(open: State<SideSheetController>, selected: State<usize>) {
     guide_split()
         .start(|| {
@@ -1398,7 +1398,7 @@ pub(super) fn behavior(open: State<SideSheetController>, selected: State<usize>)
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn use_cases(open: State<SideSheetController>, selected: State<usize>) {
     prose("ui-users-should-be-able-to");
     gap(Dp(12.0));
@@ -1411,7 +1411,7 @@ pub(super) fn use_cases(open: State<SideSheetController>, selected: State<usize>
     launch(open, selected);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn interaction() {
     guide_split()
         .start(|| {
@@ -1444,7 +1444,7 @@ pub(super) fn interaction() {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn initial_focus(open: State<SideSheetController>, selected: State<usize>) {
     guide_split()
         .start(|| {
@@ -1457,7 +1457,7 @@ pub(super) fn initial_focus(open: State<SideSheetController>, selected: State<us
     launch(open, selected);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn closing(open: State<SideSheetController>, selected: State<usize>) {
     guide_split()
         .start(|| {
@@ -1470,7 +1470,7 @@ pub(super) fn closing(open: State<SideSheetController>, selected: State<usize>) 
     launch(open, selected);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn visual_indicators() {
     guide_split()
         .start(|| {
@@ -1487,7 +1487,7 @@ pub(super) fn visual_indicators() {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn keyboard() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -1508,7 +1508,7 @@ pub(super) fn keyboard() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn labeling() {
     guide_split()
         .start(|| {

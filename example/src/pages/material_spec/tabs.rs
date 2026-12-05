@@ -4,7 +4,7 @@
 //!
 //! Explore content destinations, scrollable rows and keyboard activation.
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -28,9 +28,9 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, compost, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -63,7 +63,7 @@ const SWIPE_PAGES: [(&str, &str); 3] = [
     ("ui-explore", "ui-places-to-visit-near-your-next-stop"),
 ];
 
-#[tessera]
+#[compost]
 pub(super) fn tabs_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-tabs",
@@ -157,14 +157,14 @@ pub(super) fn tabs_spec(route: Option<crate::pages::material_spec::article::Arti
     ]);
 }
 
-#[tessera]
+#[compost]
 fn paragraph(value: String) {
     text(I18N.text(value))
         .style(type_style(16.0, 24.0))
         .modifier(Modifier::new().fill_max_width());
 }
 
-#[tessera]
+#[compost]
 fn caption(#[prop(into)] value: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text(value))
@@ -173,7 +173,7 @@ fn caption(#[prop(into)] value: String) {
         .modifier(Modifier::new().fill_max_width());
 }
 
-#[tessera]
+#[compost]
 fn bullets(items: Vec<String>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -185,7 +185,7 @@ fn bullets(items: Vec<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn legend(number: usize, #[prop(into)] label: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -209,7 +209,7 @@ fn legend(number: usize, #[prop(into)] label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn legend_list(entries: Vec<String>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -220,7 +220,7 @@ fn legend_list(entries: Vec<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn guidance_line(#[prop(into)] mark: String, #[prop(into)] note: String, color: Color) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -247,7 +247,7 @@ fn guidance_line(#[prop(into)] mark: String, #[prop(into)] note: String, color: 
         });
 }
 
-#[tessera]
+#[compost]
 fn do_dont(
     #[prop(into)] good: String,
     #[prop(into)] bad: String,
@@ -283,7 +283,7 @@ fn do_dont(
     }
 }
 
-#[tessera]
+#[compost]
 fn overview_intro() {
     paragraph("ui-use-tabs-to-group-content-into-helpful-categories".into());
     gap(Dp(16.0));
@@ -304,7 +304,7 @@ fn overview_intro() {
     caption("ui-secondary-tabs");
 }
 
-#[tessera]
+#[compost]
 fn guidelines_usage() {
     paragraph(
         "ui-tabs-organize-groups-of-related-content-that-are-at-the-same-level-of-hierarchy".into(),
@@ -348,7 +348,7 @@ fn guidelines_usage() {
     });
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     native_tabs_figure(true, true, false, 3, 3);
     gap(Dp(24.0));
@@ -460,7 +460,7 @@ fn anatomy() {
     caption("ui-an-underline-and-color-change-differentiate-an-active-tab-from-the-inactive-ones");
 }
 
-#[tessera]
+#[compost]
 fn choosing_variant() {
     paragraph(
         "ui-use-primary-tabs-when-only-one-set-of-tabs-is-needed-use-secondary-tabs-when-a-screen-need"
@@ -474,7 +474,7 @@ fn choosing_variant() {
     );
 }
 
-#[tessera]
+#[compost]
 fn placement() {
     paragraph(
         "ui-tabs-are-displayed-in-a-single-row-with-each-tab-connected-to-the-content-it-represents-as"
@@ -486,7 +486,7 @@ fn placement() {
     caption("ui-secondary-tabs-are-found-within-other-content-to-assist-users-with-greater-detail");
 }
 
-#[tessera]
+#[compost]
 fn responsive() {
     paragraph(
         "ui-the-maximum-width-of-fixed-tabs-is-set-by-the-widest-tab-fixed-tabs-use-a-fluid-margin-and"
@@ -498,7 +498,7 @@ fn responsive() {
     caption("ui-tabs-can-grow-in-width-in-relation-to-the-number-of-items-contained-within");
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     subheading("ui-states".into());
     gap(Dp(16.0));
@@ -590,7 +590,7 @@ fn behavior() {
     });
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     paragraph("ui-users-should-be-able-to".into());
     gap(Dp(8.0));
@@ -603,7 +603,7 @@ fn use_cases() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     subheading("ui-touch".into());
     gap(Dp(16.0));
@@ -666,7 +666,7 @@ fn interaction_style() {
     );
 }
 
-#[tessera]
+#[compost]
 fn initial_focus() {
     paragraph(
         "ui-on-arrow-or-tab-in-a-tab-menu-the-active-indicator-appears-on-the-first-interactive-elemen"
@@ -687,7 +687,7 @@ fn initial_focus() {
     });
 }
 
-#[tessera]
+#[compost]
 fn keyboard_navigation() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -708,7 +708,7 @@ fn keyboard_navigation() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labelling() {
     paragraph(
         "ui-when-the-visible-ui-text-is-ambiguous-or-there-is-no-visible-ui-text-accessibility-labels"
@@ -731,7 +731,7 @@ fn labelling() {
     );
 }
 
-#[tessera]
+#[compost]
 fn sample(#[prop(into)] label: String, primary: bool, controls: Option<bool>) {
     let selected = remember(|| 0_usize);
     let icons = remember(|| false);
@@ -902,7 +902,7 @@ fn sample(#[prop(into)] label: String, primary: bool, controls: Option<bool>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn badge_title(#[prop(into)] label: String, icon_shown: bool, index: usize) {
     if icon_shown {
         column()
@@ -932,7 +932,7 @@ fn badge_title(#[prop(into)] label: String, icon_shown: bool, index: usize) {
     }
 }
 
-#[tessera]
+#[compost]
 fn section(primary: bool) {
     panel(RenderSlot::new(move || {
         sample(
@@ -1024,7 +1024,7 @@ fn section(primary: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn themed_panel(dark: bool, content: RenderSlot) {
     material_theme()
         .theme(move || MaterialTheme::from_seed(ACCENT, dark))
@@ -1046,7 +1046,7 @@ fn themed_panel(dark: bool, content: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn state_matrix(primary: bool) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -1072,7 +1072,7 @@ fn state_matrix(primary: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn state_cell(primary: bool, active: bool, state: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let content = if !active {
@@ -1384,7 +1384,7 @@ const TOKEN_GROUPS: [TokenGroup; 4] = [
     ),
 ];
 
-#[tessera]
+#[compost]
 fn tokens() {
     subheading("ui-tabs-primary-navigation".into());
     gap(Dp(24.0));
@@ -1403,7 +1403,7 @@ fn tokens() {
     }
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     native_tabs_figure(true, true, false, 2, 4);
     gap(Dp(32.0));
@@ -1451,7 +1451,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn badge_legend() {
     flow_row()
         .item_spacing(Dp(32.0))
@@ -1488,7 +1488,7 @@ fn badge_legend() {
         });
 }
 
-#[tessera]
+#[compost]
 fn swipe_tabs(selected: State<usize>) {
     let travel = remember(|| 0.0f32);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -1515,13 +1515,13 @@ fn swipe_tabs(selected: State<usize>) {
                     Modifier::new()
                         .fill_max_width()
                         .height(Dp(200.0))
-                        .draggable(tessera_foundation::modifier::DraggableArgs {
-                            on_drag_delta: tessera_ui::CallbackWith::new(
-                                move |delta: tessera_foundation::modifier::DragDelta| {
+                        .draggable(compost_foundation::modifier::DraggableArgs {
+                            on_drag_delta: compost_ui::CallbackWith::new(
+                                move |delta: compost_foundation::modifier::DragDelta| {
                                     travel.set(travel.get() + delta.x.to_f32());
                                 },
                             ),
-                            on_drag_stopped: Some(tessera_ui::Callback::new(move || {
+                            on_drag_stopped: Some(compost_ui::Callback::new(move || {
                                 let threshold = Dp(48.0).to_pixels_f32();
                                 let current = selected.get();
                                 let distance = travel.get();
@@ -1555,7 +1555,7 @@ fn swipe_tabs(selected: State<usize>) {
         });
 }
 
-fn destination_asset(index: usize) -> tessera_components::md3::material_icons::Asset {
+fn destination_asset(index: usize) -> compost_components::md3::material_icons::Asset {
     [
         filled::FLIGHT_SVG,
         filled::HOTEL_SVG,
@@ -1588,7 +1588,7 @@ fn figure_name(primary: bool, index: usize) -> &'static str {
     }
 }
 
-fn figure_asset(primary: bool, index: usize) -> tessera_components::md3::material_icons::Asset {
+fn figure_asset(primary: bool, index: usize) -> compost_components::md3::material_icons::Asset {
     if primary {
         [
             filled::FLIGHT_SVG,
@@ -1602,7 +1602,7 @@ fn figure_asset(primary: bool, index: usize) -> tessera_components::md3::materia
     }
 }
 
-#[tessera]
+#[compost]
 fn native_tabs_figure(
     primary: bool,
     icons: bool,
@@ -1631,7 +1631,7 @@ fn native_tabs_figure(
                     watch(geometry, "figure")
                         .fill_max_width()
                         .height(Dp(300.0 * scale))
-                        .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                        .on_layout_size_changed(move |size: compost_ui::PxSize| {
                             let next = Dp::from_pixels_f32(size.width.to_f32());
                             art_width.set_if_changed(next);
                         })
@@ -1727,7 +1727,7 @@ fn native_tabs_figure(
         });
 }
 
-#[tessera]
+#[compost]
 fn native_tab_title(
     index: usize,
     icons: bool,
@@ -1741,7 +1741,7 @@ fn native_tab_title(
     let mut style = theme.typography.title_small;
     style.font_size = style.font_size * scale;
     style.line_height = style.line_height.map(|height| height * scale);
-    let color = use_context::<tessera_components::md3::theme::ContentColor>()
+    let color = use_context::<compost_components::md3::theme::ContentColor>()
         .map(|color| color.get().current)
         .unwrap_or(theme.color_scheme.on_surface);
     column()
@@ -1797,7 +1797,7 @@ fn native_tab_title(
         });
 }
 
-#[tessera]
+#[compost]
 fn figure_badge(geometry: State<Geometry>, scale: f64) {
     let mut style = use_context::<MaterialTheme>()
         .unwrap()
@@ -1815,7 +1815,7 @@ fn figure_badge(geometry: State<Geometry>, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tab_annotations(
     primary: bool,
     icons: bool,
@@ -1961,7 +1961,7 @@ fn tab_annotations(
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn nested_tabs() {
     let primary = remember(|| 0usize);
     let secondary = remember(|| 0usize);
@@ -2012,7 +2012,7 @@ fn nested_tabs() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn tab_placement() {
     let selected = remember(|| 0usize);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -2025,7 +2025,7 @@ fn tab_placement() {
                 .clip_shape(Shape::rounded_rectangle(Dp(24.0))),
         )
         .children(move || {
-            tessera_components::md3::app_bar::top_app_bar().title(I18N.text("ui-travel"));
+            compost_components::md3::app_bar::top_app_bar().title(I18N.text("ui-travel"));
             tabs(selected.get())
                 .on_select(move |index| selected.set(index))
                 .modifier(Modifier::new().fill_max_width())
@@ -2050,7 +2050,7 @@ fn tab_placement() {
         });
 }
 
-#[tessera]
+#[compost]
 fn guidance_card(good: bool, #[prop(into)] note: String, figure: RenderSlot) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let (stage, hint) = (scheme.surface_container, scheme.on_surface_variant);
@@ -2101,7 +2101,7 @@ fn guidance_card(good: bool, #[prop(into)] note: String, figure: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_label_tabs(labels: Vec<String>, scrollable: Option<bool>, width: Option<Dp>) {
     let selected = remember(|| 0usize);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -2133,7 +2133,7 @@ fn mock_label_tabs(labels: Vec<String>, scrollable: Option<bool>, width: Option<
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_icon_tabs(labelled: Vec<bool>) {
     let selected = remember(|| 0usize);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -2169,7 +2169,7 @@ fn mock_icon_tabs(labelled: Vec<bool>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_list_rows(swipeable: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let (row_color, error, hint) = (scheme.surface, scheme.error, scheme.on_surface_variant);
@@ -2215,7 +2215,7 @@ fn mock_list_rows(swipeable: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_tabs_with_rows(swipeable: bool) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -2230,7 +2230,7 @@ fn mock_tabs_with_rows(swipeable: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_scrolled_screen(behind_bar: bool) {
     let selected = remember(|| 0usize);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -2291,7 +2291,7 @@ fn mock_scrolled_screen(behind_bar: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_focus_tabs(space_enter: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let key_color = scheme.primary;
@@ -2324,7 +2324,7 @@ fn mock_focus_tabs(space_enter: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn secondary_measure_figure(inline_icons: bool) {
     let geometry = remember(Geometry::new);
     let selected = remember(|| 0usize);
@@ -2341,7 +2341,7 @@ fn secondary_measure_figure(inline_icons: bool) {
                     watch(geometry, "figure")
                         .fill_max_width()
                         .height(Dp(300.0 * scale))
-                        .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                        .on_layout_size_changed(move |size: compost_ui::PxSize| {
                             let next = Dp::from_pixels_f32(size.width.to_f32());
                             art_width.set_if_changed(next);
                         })
@@ -2398,7 +2398,7 @@ fn secondary_measure_figure(inline_icons: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn secondary_measure_annotations(inline_icons: bool, geometry: State<Geometry>) {
     let values = geometry.get();
     let (Some(root), Some(container), Some(label)) = (
@@ -2495,7 +2495,7 @@ fn secondary_measure_annotations(inline_icons: bool, geometry: State<Geometry>) 
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn scrolling_tabs() {
     let bar = remember(AppBarScrollController::default);
     let content = remember(ScrollableController::new);
@@ -2512,7 +2512,7 @@ fn scrolling_tabs() {
                     .on_click(move || {
                         bar.with_mut(AppBarScrollController::reset);
                         content.with_mut(|content| {
-                            content.set_scroll_position(tessera_ui::PxPosition::ZERO)
+                            content.set_scroll_position(compost_ui::PxPosition::ZERO)
                         });
                     })
                     .child(move || {
@@ -2548,7 +2548,7 @@ fn scrolling_tabs() {
                                             },
                                         ))
                                         .children(move || {
-                                            tessera_components::md3::app_bar::top_app_bar()
+                                            compost_components::md3::app_bar::top_app_bar()
                                                 .title(I18N.text("ui-travel"))
                                                 .scroll_controller(bar);
                                             boxed()

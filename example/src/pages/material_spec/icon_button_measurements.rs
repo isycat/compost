@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     flow_row::flow_row,
@@ -16,10 +16,10 @@ use tessera_components::{
     row::row,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, RenderSlot, accesskit::Role, modifier::FocusModifierExt as _,
-    remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, RenderSlot, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -32,7 +32,7 @@ use super::{
 #[path = "icon_button_measurement_table.rs"]
 mod radius_table;
 
-#[tessera]
+#[compost]
 pub(super) fn figures() {
     sizes();
     gap(Dp(24.0));
@@ -76,7 +76,7 @@ pub(super) fn figures() {
     radius_table::figure();
 }
 
-#[tessera]
+#[compost]
 fn caption(items: Vec<&'static str>) {
     flow_row()
         .item_spacing(Dp(8.0))
@@ -88,7 +88,7 @@ fn caption(items: Vec<&'static str>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn numbered_legend(items: Vec<&'static str>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     for (index, item) in items.into_iter().enumerate() {
@@ -117,7 +117,7 @@ fn numbered_legend(items: Vec<&'static str>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn stage(width: f64, height: f64, label: String, child: RenderSlot) {
     let measured = remember(move || Dp(width));
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -157,7 +157,7 @@ fn stage(width: f64, height: f64, label: String, child: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn grid(width: f64, height: f64) {
     let path = remember(move || {
         let mut path = String::new();
@@ -178,7 +178,7 @@ fn grid(width: f64, height: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn label(value: String, x: f64, y: f64, width: f64) {
     boxed()
         .alignment(Alignment::Center)
@@ -192,7 +192,7 @@ fn label(value: String, x: f64, y: f64, width: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn badge(value: String, x: f64, y: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -210,7 +210,7 @@ fn badge(value: String, x: f64, y: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn control(
     size: IconButtonSize,
     width: IconButtonWidth,
@@ -278,7 +278,7 @@ fn vertical(svg: &mut String, x: f64, y: f64, height: f64) {
     write!(svg,"<path d='M{x} {y}v{height}M{} {y}h6M{} {}h6' fill='none' stroke='#ff6277' stroke-width='.75'/>",x-3.0,x-3.0,y+height).unwrap();
 }
 
-#[tessera]
+#[compost]
 fn dimensions(
     x: f64,
     y: f64,
@@ -298,7 +298,7 @@ fn dimensions(
     label(format!("{height:.0}"), guide_x + 3.0, y - 12.0, 36.0);
 }
 
-#[tessera]
+#[compost]
 fn sizes() {
     stage(
         1024.0,
@@ -393,7 +393,7 @@ fn sizes() {
     );
 }
 
-#[tessera]
+#[compost]
 fn targets() {
     stage(
         676.0,
@@ -449,7 +449,7 @@ fn targets() {
     );
 }
 
-#[tessera]
+#[compost]
 fn corners() {
     stage(
         1024.0,

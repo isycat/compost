@@ -5,7 +5,7 @@
 //! Compare selection models, states, density and dimensions of connected
 //! segments.
 
-use tessera_components::{
+use compost_components::{
     column::column,
     flow_row::flow_row,
     md3::{
@@ -19,8 +19,8 @@ use tessera_components::{
     },
     painter::Painter,
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
-use tessera_ui::{Callback, Dp, Modifier, RenderSlot, State, accesskit::Role, remember, tessera};
+use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
+use compost_ui::{Callback, Dp, Modifier, RenderSlot, State, accesskit::Role, compost, remember};
 
 use crate::res::I18N;
 
@@ -54,7 +54,7 @@ fn selection_summary(mask: u8) -> String {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn segmented_spec(
     on_recommended: Callback,
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
@@ -162,7 +162,7 @@ pub(super) fn segmented_spec(
     });
 }
 
-#[tessera]
+#[compost]
 fn segments(
     #[prop(into)] label: String,
     selected: State<u8>,
@@ -171,7 +171,7 @@ fn segments(
     show_icons: bool,
     show_checks: bool,
     height: Dp,
-    selection_mode: tessera_components::md3::segmented_buttons::SegmentedButtonSelectionMode,
+    selection_mode: compost_components::md3::segmented_buttons::SegmentedButtonSelectionMode,
 ) {
     for (index, name) in LABELS.into_iter().enumerate() {
         let painter = show_icons.then(|| segment_icon(index));
@@ -208,7 +208,7 @@ fn segments(
     }
 }
 
-#[tessera]
+#[compost]
 fn segmented_row(
     #[prop(into)] label: String,
     selected: State<u8>,
@@ -279,7 +279,7 @@ fn segmented_row(
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_intro() {
     prose(
         "ui-segmented-buttons-are-connected-groups-of-two-to-five-segments-each-segment-can-show-a-lab",
@@ -308,7 +308,7 @@ fn overview_intro() {
     }
 }
 
-#[tessera]
+#[compost]
 fn expressive_update(on_recommended: Callback) {
     prose(
         "ui-segmented-buttons-are-no-longer-recommended-in-the-material-3-expressive-update-products-t",
@@ -323,7 +323,7 @@ fn expressive_update(on_recommended: Callback) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tokens_and_specs() {
     subheading("ui-variants".into());
     gap(Dp(24.0));
@@ -426,7 +426,7 @@ fn tokens_and_specs() {
     prose("ui-1-container-2-segment-3-icon-4-label-text-5-divider");
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     let icons = remember(|| false);
     let checks = remember(|| true);
@@ -484,7 +484,7 @@ fn configurations() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     for dark in [false, true] {
         scheme_panel(
@@ -520,7 +520,7 @@ fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn states() {
     prose(
         "ui-hover-focus-with-tab-press-and-hold-or-select-a-segment-to-inspect-real-feedback-disabled",
@@ -551,7 +551,7 @@ fn states() {
     }
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     panel(RenderSlot::new(|| {
         let selected = remember(|| 1_u8);
@@ -582,7 +582,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-use-segmented-buttons-to-select-options-switch-between-views-or-sort-a-list-keep-labels-sh",
@@ -624,7 +624,7 @@ fn usage() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     prose(
         "ui-a-segmented-button-group-contains-a-container-two-to-five-segments-an-optional-icon-a-labe",
@@ -646,7 +646,7 @@ fn anatomy() {
     prose("ui-1-container-2-segment-3-icon-4-label-text-5-divider");
 }
 
-#[tessera]
+#[compost]
 fn single_select() {
     prose(
         "ui-single-select-segments-behave-like-radio-buttons-exactly-one-segment-stays-selected-and-ch",
@@ -666,7 +666,7 @@ fn single_select() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn multi_select() {
     prose(
         "ui-multi-select-segments-behave-like-checkboxes-several-segments-can-be-selected-at-once-and",
@@ -686,7 +686,7 @@ fn multi_select() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn placement() {
     prose(
         "ui-place-segmented-buttons-close-to-the-content-they-affect-a-group-can-sit-above-a-list-to-s",
@@ -719,7 +719,7 @@ fn placement() {
     );
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     prose(
         "ui-selecting-a-segment-applies-the-change-immediately-in-a-single-select-group-the-previous-s",
@@ -739,7 +739,7 @@ fn behavior() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn accessibility_use_cases() {
     prose("ui-people-should-be-able-to-use-assistive-technology-to");
     gap(Dp(16.0));
@@ -765,7 +765,7 @@ fn accessibility_use_cases() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn accessibility_interaction() {
     prose(
         "ui-the-group-owns-the-selection-each-segment-reports-its-own-selected-state-through-toggled-s",
@@ -785,7 +785,7 @@ fn accessibility_interaction() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn accessibility_keyboard() {
     spec_table(
         vec!["ui-keys".into(), "ui-action".into()],
@@ -811,7 +811,7 @@ fn accessibility_keyboard() {
     );
 }
 
-#[tessera]
+#[compost]
 fn accessibility_labeling() {
     prose(
         "ui-give-every-segment-a-short-readable-label-the-group-itself-needs-a-name-so-the-selection-i",

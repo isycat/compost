@@ -139,7 +139,7 @@ ui-snackbar-pressed-label-text-color = Snackbar pressed label text color
 
 ui-snackbar-pressed-state-layer-opacity = Snackbar pressed state layer opacity
 
-ui-browse-the-component-elements-attributes-tokens-and-their-values-values-shown-are-for-the = Browse the component elements, attributes, tokens, and their values. Values shown are for the default light scheme; Tessera resolves the same roles from the active theme.
+ui-browse-the-component-elements-attributes-tokens-and-their-values-values-shown-are-for-the = Browse the component elements, attributes, tokens, and their values. Values shown are for the default light scheme; Compost resolves the same roles from the active theme.
 
 ui-icon-state-layers-use-inverse-on-surface-with-the-same-hover-focus-and-pressed-opacities = Icon state layers use Inverse on surface with the same hover, focus and pressed opacities.
 
@@ -165,9 +165,9 @@ ui-close-icon-padding = Close icon padding
 
 ui-supporting-text-vertical-padding = Supporting text vertical padding
 
-ui-maximum-width-tessera-default = Maximum width (Tessera default)
+ui-maximum-width-compost-default = Maximum width (Compost default)
 
-ui-the-two-line-height-follows-the-68dp-token-used-by-the-native-tessera-snackbar-the-compact = The two-line height follows the 68dp token used by the native Tessera snackbar. The compact guidance in Responsive layout describes the same growth as 48dp to 64dp.
+ui-the-two-line-height-follows-the-68dp-token-used-by-the-native-compost-snackbar-the-compact = The two-line height follows the 68dp token used by the native Compost snackbar. The compact guidance in Responsive layout describes the same growth as 48dp to 64dp.
 
 ui-show-snackbar = Show snackbar
 
@@ -194,7 +194,7 @@ ui-longer-action = Longer action
 
 ui-queued-notifications = Queued notifications
 
-ui-this-live-tessera-example-shows-queued-notifications-one-at-a-time-the-next-message-appear = This live Tessera example shows queued notifications one at a time. The next message appears only after the current one is acted on, dismissed or times out.
+ui-this-live-compost-example-shows-queued-notifications-one-at-a-time-the-next-message-appear = This live Compost example shows queued notifications one at a time. The next message appears only after the current one is acted on, dismissed or times out.
 
 ui-your-photo-was-saved-it-is-ready-to-share = Your photo was saved.
     It is ready to share.
@@ -377,7 +377,7 @@ ui-snackbars-without-actions-can-auto-dismiss-after-4-10-seconds-depending-on-pl
 
 ui-snackbars-with-actions-should-remain-on-the-screen-until-the-user-takes-an-action-on-the-s = Snackbars with actions should remain on the screen until the user takes an action on the snackbar, or dismisses it.
 
-ui-live-tessera-example-the-message-only-snackbar-closes-after-4-seconds-the-snackbar-with-an = Live Tessera example: the message-only snackbar closes after 4 seconds; the snackbar with an action stays until Undo or the close button is used.
+ui-live-compost-example-the-message-only-snackbar-closes-after-4-seconds-the-snackbar-with-an = Live Compost example: the message-only snackbar closes after 4 seconds; the snackbar with an action stays until Undo or the close button is used.
 
 ui-consecutive-snackbars = Consecutive snackbars
 
@@ -423,7 +423,7 @@ ui-information-in-auto-dismissing-snackbars-must-also-be-communicated-inline-or-
 
 ui-communicate-snackbar-information-near-the-action-that-triggered-the-snackbar = Communicate snackbar information near the action that triggered the snackbar
 
-ui-live-tessera-example-save-changes-its-own-label-to-saved-before-the-4-second-snackbar-clos = Live Tessera example: Save changes its own label to Saved before the 4 second snackbar closes.
+ui-live-compost-example-save-changes-its-own-label-to-saved-before-the-4-second-snackbar-clos = Live Compost example: Save changes its own label to Saved before the 4 second snackbar closes.
 
 ui-alternatively-add-actions-to-the-snackbar-so-it-doesn-t-dismiss-until-acted-on-actionable = Alternatively, add actions to the snackbar so it doesn’t dismiss until acted on. Actionable snackbars shouldn’t auto-dismiss.
 
@@ -469,7 +469,7 @@ ui-snackbar-labeled-photo-deleted-with-role-status-and-an-undo-action-with-role-
 
 ui-snackbars-are-announced-when-they-appear-but-don-t-trap-focus = Snackbars are announced when they appear, but don’t trap focus
 
-ui-accessible-information-in-tessera = Accessible information in Tessera
+ui-accessible-information-in-compost = Accessible information in Compost
 
 ui-status-role-with-a-polite-live-region-the-message-is-the-label = Status role with a polite live region; the message is the label
 
@@ -485,4 +485,4 @@ ui-snackbar-result-value = Snackbar result: { $v0 }
 
 ui-snackbar-visible-value = Snackbar visible: { $v0 }
 
-ui-in-tessera-snackbar-host-keeps-the-current-focus-when-a-notification-appears-and-rest = In Tessera, snackbar_host keeps the current focus when a notification appears and restores the previous target when the last notification closes while its controls own focus. A shortcut that moves focus to an actionable snackbar is app-defined; this example does not register one.
+ui-in-compost-snackbar-host-keeps-the-current-focus-when-a-notification-appears-and-rest = In Compost, snackbar_host keeps the current focus when a notification appears and restores the previous target when the last notification closes while its controls own focus. A shortcut that moves focus to an actionable snackbar is app-defined; this example does not register one.

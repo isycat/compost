@@ -1,13 +1,13 @@
-use tessera_components::{
+use compost_components::{
     alignment::CrossAxisAlignment,
     column::column,
     md3::{icon::icon, lazy_list::lazy_column, text::text, theme::MaterialTheme},
     row::row,
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_shard::shard;
-use tessera_ui::{Dp, Modifier, use_context};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_shard::shard;
+use compost_ui::{Dp, Modifier, use_context};
 
 use crate::res::{self, I18N};
 
@@ -32,11 +32,11 @@ pub fn home_page() {
                     icon().size(Dp(96.0)).painter(logo_asset);
                     spacer().modifier(Modifier::new().width(Dp(24.0)));
                     column().children(move || {
-                        text(I18N.text("ui-hello-from-tessera"))
+                        text(I18N.text("ui-hello-from-compost"))
                             .style(theme.with(|t| t.typography.headline_large))
                             .color(theme.with(|t| t.color_scheme.on_surface));
                         spacer().modifier(Modifier::new().height(Dp(8.0)));
-                        text(I18N.text("ui-tessera-tagline"))
+                        text(I18N.text("ui-compost-tagline"))
                             .style(theme.with(|t| t.typography.title_medium))
                             .color(theme.with(|t| t.color_scheme.on_surface_variant));
                     });
@@ -44,7 +44,7 @@ pub fn home_page() {
         })
         .item(move || {
             text(I18N.text(
-                "ui-this-is-a-sample-application-for-the-tessera-ui-framework-tessera-is-a-modern-ui-framework",
+                "ui-this-is-a-sample-application-for-the-compost-ui-framework-compost-is-a-modern-ui-framework",
             ))
             .style(theme.with(|t| t.typography.body_large))
             .color(theme.with(|t| t.color_scheme.on_surface_variant))

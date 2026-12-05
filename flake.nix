@@ -15,7 +15,7 @@
   Quick start: see “Getting Started” in CONTRIBUTING.md.
 */
 {
-  description = "Tessera UI dev env (desktop default, Android optional)";
+  description = "Compost UI dev env (desktop default, Android optional)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
@@ -44,7 +44,7 @@
           config.android_sdk.accept_license = true; # silence license prompt
         };
 
-        # `cargo tessera check` analyzes the standard library sources.
+        # `cargo compost check` analyzes the standard library sources.
         rustWith =
           targets:
           pkgs.rust-bin.stable.latest.default.override {
@@ -73,7 +73,7 @@
             openssl
             rust-script
             binaryen
-            git-lfs
+
           ]
           ++ gfx;
 
@@ -146,7 +146,7 @@
               echo "Setting up fmt command..."
               ${sharedShellHook}
               export PATH="$PATH:$ANDROID_HOME/platform-tools"
-              echo "Android shell ready (adb / NDK / cargo tessera android)."
+              echo "Android shell ready (adb / NDK / cargo compost android)."
             '';
           };
         };

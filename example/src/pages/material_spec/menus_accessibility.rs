@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -16,12 +16,13 @@ use tessera_components::{
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
     Dp, Modifier, Px, PxPosition, PxSize,
     accesskit::{HasPopup, Role},
+    compost,
     modifier::ModifierCapabilityExt as _,
-    remember, tessera, use_context,
+    remember, use_context,
 };
 
 use crate::res::I18N;
@@ -31,18 +32,18 @@ use super::{gap, prose, type_style};
 #[derive(Clone)]
 struct Disclosure(bool);
 
-impl tessera_ui::SemanticsModifierNode for Disclosure {
+impl compost_ui::SemanticsModifierNode for Disclosure {
     fn apply(
         &self,
-        node: &mut tessera_ui::AccessibilityNode,
-        _handler: &mut Option<tessera_ui::AccessibilityActionHandler>,
+        node: &mut compost_ui::AccessibilityNode,
+        _handler: &mut Option<compost_ui::AccessibilityActionHandler>,
     ) {
         node.expanded = Some(self.0);
         node.has_popup = Some(HasPopup::Menu);
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn state_selection() {
     let selected = remember(|| "AK");
     let controller = remember(|| {
@@ -161,7 +162,7 @@ pub(super) fn state_selection() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn labeling() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let notice = remember(|| "ui-no-action-selected");
@@ -285,12 +286,12 @@ pub(super) fn labeling() {
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
-    use tessera_components::md3::theme::material_theme;
-    use tessera_ui::{MOUSE_POINTER_ID, PressKeyEventType, accesskit::Toggled, testing::UiTest};
+    use compost_components::md3::theme::material_theme;
+    use compost_ui::{MOUSE_POINTER_ID, PressKeyEventType, accesskit::Toggled, testing::UiTest};
 
     use super::*;
 
-    #[tessera]
+    #[compost]
     fn fixture() {
         material_theme().child(state_selection);
     }

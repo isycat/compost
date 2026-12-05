@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -11,10 +11,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, LayoutCoordinates, Modifier, accesskit::Role, modifier::FocusModifierExt as _,
-    remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, LayoutCoordinates, Modifier, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, use_context,
 };
 
 use crate::{pages::material_spec::type_style, res::I18N};
@@ -35,7 +35,7 @@ const CELLS: [[&str; 6]; 4] = [
     ["ui-c-pressed-state", "8dp", "8dp", "12dp", "16dp", "16dp"],
 ];
 
-#[tessera]
+#[compost]
 pub(super) fn figure() {
     let width = remember(|| MIN_WIDTH);
     let scroll = remember(ScrollableController::new);
@@ -91,7 +91,7 @@ pub(super) fn figure() {
         });
 }
 
-#[tessera]
+#[compost]
 fn table_row(index: usize, values: [String; 6], ink: Color, header: Color, rule: Color) {
     let modifier = Modifier::new()
         .fill_max_width()
@@ -129,7 +129,7 @@ fn table_row(index: usize, values: [String; 6], ink: Color, header: Color, rule:
     });
 }
 
-#[tessera]
+#[compost]
 fn cell(row: usize, column: usize, value: String, ink: Color, rule: Color) {
     let role = if row == 0 && column > 0 {
         Role::ColumnHeader

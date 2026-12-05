@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -21,13 +21,14 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
     AxisConstraint, ComputedData, Constraint, Dp, LayoutModifierChild, LayoutModifierInput,
     LayoutResult, MeasurementError, Modifier, Px, PxPosition, PxSize, RenderSlot, State,
     accesskit::Role,
+    compost,
     modifier::{FocusModifierExt as _, ModifierCapabilityExt as _},
-    remember, scaled_box, tessera, use_context,
+    remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -39,7 +40,7 @@ use super::{
     gap, spec_table, srgb, subheading, type_style,
 };
 
-#[tessera]
+#[compost]
 pub(super) fn tooltips_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-tooltips",
@@ -129,12 +130,12 @@ fn section(title: &'static str, content: RenderSlot) -> SpecSection {
     SpecSection { title, content }
 }
 
-#[tessera]
+#[compost]
 fn prose(content: String) {
     text(I18N.text(content)).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn tooltip_points(items: Vec<&'static str>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -146,14 +147,14 @@ fn tooltip_points(items: Vec<&'static str>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_split(lead: Option<RenderSlot>, figure: Option<RenderSlot>) {
     let lead = lead.unwrap_or_else(RenderSlot::empty);
     let figure = figure.unwrap_or_else(RenderSlot::empty);
     let wide = remember(|| true);
     boxed()
         .modifier(Modifier::new().fill_max_width().on_layout_coordinates(
-            move |coordinates: tessera_ui::LayoutCoordinates| {
+            move |coordinates: compost_ui::LayoutCoordinates| {
                 let next = Dp::from(coordinates.local_size.width).0 >= 720.0;
                 if wide.is_alive() && wide.get() != next {
                     wide.set(next);
@@ -185,7 +186,7 @@ fn tooltip_split(lead: Option<RenderSlot>, figure: Option<RenderSlot>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_term(title: String, body: String) {
     text(I18N.text(title)).style(emphasis_style(16.0, 24.0));
     prose(body);
@@ -200,7 +201,7 @@ fn emphasis_style(size: f64, line: f64) -> TextStyle {
     style
 }
 
-#[tessera]
+#[compost]
 fn tooltip_caption(content: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -220,7 +221,7 @@ fn tooltip_advice_label(tone: usize) -> &'static str {
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_guidance(
     tone: usize,
     caption: String,
@@ -299,7 +300,7 @@ fn tooltip_guidance_text(kind: usize) -> (usize, &'static str) {
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_guidance_card(kind: usize) {
     let (tone, caption) = tooltip_guidance_text(kind);
     let height = match kind {
@@ -315,7 +316,7 @@ fn tooltip_guidance_card(kind: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_guidance_pair(first: usize, second: usize) {
     row()
         .modifier(Modifier::new().fill_max_width())
@@ -334,7 +335,7 @@ fn tooltip_guidance_pair(first: usize, second: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_guidelines_intro() {
     row()
         .modifier(Modifier::new().fill_max_width())
@@ -363,7 +364,7 @@ fn tooltip_guidelines_intro() {
     tooltip_caption("ui-plain-and-rich-tooltips-serve-different-purposes".into());
 }
 
-#[tessera]
+#[compost]
 fn tooltip_usage() {
     tooltip_split()
         .lead(|| {
@@ -390,7 +391,7 @@ fn tooltip_usage() {
     tooltip_guidance_pair(3, 4);
 }
 
-#[tessera]
+#[compost]
 fn tooltip_anatomy() {
     subheading("ui-plain-tooltip".into());
     gap(Dp(24.0));
@@ -429,7 +430,7 @@ fn tooltip_anatomy() {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_placement() {
     tooltip_split()
         .lead(|| {
@@ -473,7 +474,7 @@ fn tooltip_placement() {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_behavior() {
     prose("ui-to-show-a-tooltip-hover-on-the-parent-element-on-desktop-or-tap-and-hold-the-element-on-mo".into());
     gap(Dp(48.0));
@@ -515,7 +516,7 @@ fn tooltip_behavior() {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_accessibility_interaction() {
     tooltip_split()
         .lead(|| {
@@ -543,7 +544,7 @@ fn tooltip_accessibility_interaction() {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_plain_mock(label: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     surface()
@@ -566,7 +567,7 @@ fn tooltip_plain_mock(label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_rich_mock(
     headline: String,
     message: String,
@@ -656,7 +657,7 @@ fn tooltip_rich_mock(
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_rich_mock_action(label: String, geometry: Option<State<SpaceGeometry>>) {
     let modifier = match geometry {
         Some(geometry) => watch_in_space(geometry, "labeling_action"),
@@ -671,7 +672,7 @@ fn tooltip_rich_mock_action(label: String, geometry: Option<State<SpaceGeometry>
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_mock_icon(icon: usize, tone: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let symbol = match icon {
@@ -722,14 +723,14 @@ fn tooltip_mock_icon(icon: usize, tone: usize) {
         .alignment(Alignment::Center)
         .modifier(modifier)
         .children(move || {
-            tessera_components::md3::icon::icon()
+            compost_components::md3::icon::icon()
                 .painter(symbol)
                 .size(Dp(24.0))
                 .tint(tint);
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_mock(kind: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     match kind {
@@ -754,7 +755,7 @@ fn tooltip_mock(kind: usize) {
                                         .background_with_shape(scheme.primary, Shape::CAPSULE),
                                 )
                                 .children(move || {
-                                    tessera_components::md3::icon::icon()
+                                    compost_components::md3::icon::icon()
                                         .painter(filled::CALL_END_SVG)
                                         .size(Dp(24.0))
                                         .tint(scheme.on_primary);
@@ -779,7 +780,7 @@ fn tooltip_mock(kind: usize) {
                                 .padding_symmetric(Dp(16.0), Dp(16.0)),
                         )
                         .children(move || {
-                            tessera_components::md3::icon::icon()
+                            compost_components::md3::icon::icon()
                                 .painter(filled::EDIT_SVG)
                                 .size(Dp(24.0))
                                 .tint(scheme.primary);
@@ -937,7 +938,7 @@ fn tooltip_mock(kind: usize) {
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_variant_examples(guidelines: Option<bool>) {
     // The Guidelines usage figure is a narrower crop on a neutral plate with
     // its own reference copy; the Overview figure keeps the tinted hero plate.
@@ -1029,7 +1030,7 @@ fn tooltip_variant_examples(guidelines: Option<bool>) {
     tooltip_legend(vec!["ui-plain-tooltip".into(), "ui-rich-tooltip".into()]);
 }
 
-#[tessera]
+#[compost]
 fn tooltip_legend(labels: Vec<String>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     for (index, label) in labels.into_iter().enumerate() {
@@ -1056,7 +1057,7 @@ fn tooltip_legend(labels: Vec<String>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_advice_bar(label: String, tone: usize) {
     let (background, ink, symbol) = match tone {
         0 => (srgb(52, 191, 73), srgb(29, 27, 32), filled::CHECK_SVG),
@@ -1076,7 +1077,7 @@ fn tooltip_advice_bar(label: String, tone: usize) {
         )
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
-            tessera_components::md3::icon::icon()
+            compost_components::md3::icon::icon()
                 .painter(symbol)
                 .size(Dp(20.0))
                 .tint(ink);
@@ -1087,7 +1088,7 @@ fn tooltip_advice_bar(label: String, tone: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_plain_placement() {
     material_theme()
         .theme(|| tooltip_reference_theme(false))
@@ -1133,7 +1134,7 @@ fn tooltip_plain_placement() {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_plain_placement_annotations(geometry: State<SpaceGeometry>) {
     let values = geometry.with(space_geometry);
     let (Some(popup), Some(target)) = (
@@ -1159,7 +1160,7 @@ fn tooltip_plain_placement_annotations(geometry: State<SpaceGeometry>) {
 #[derive(Clone, Copy, PartialEq)]
 struct TooltipTableColumnRule(State<PxSize>);
 
-impl tessera_ui::LayoutModifier for TooltipTableColumnRule {
+impl compost_ui::LayoutModifier for TooltipTableColumnRule {
     fn measure(
         &self,
         _input: &LayoutModifierInput<'_>,
@@ -1181,7 +1182,7 @@ impl tessera_ui::LayoutModifier for TooltipTableColumnRule {
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_keyboard_table() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let table_size = remember(|| PxSize::new(Px::ZERO, Px::ZERO));
@@ -1189,7 +1190,7 @@ fn tooltip_keyboard_table() {
         .modifier(Modifier::new().fill_max_width())
         .children(move || {
             surface()
-                .style(tessera_components::md3::surface::SurfaceStyle::FilledOutlined {
+                .style(compost_components::md3::surface::SurfaceStyle::FilledOutlined {
                     fill_color: scheme.surface,
                     border_color: scheme.outline_variant,
                     border_width: Dp(1.0),
@@ -1199,7 +1200,7 @@ fn tooltip_keyboard_table() {
                 .modifier(
                     Modifier::new()
                         .fill_max_width()
-                        .on_layout_coordinates(move |coordinates: tessera_ui::LayoutCoordinates| {
+                        .on_layout_coordinates(move |coordinates: compost_ui::LayoutCoordinates| {
                             if table_size.is_alive() && table_size.get() != coordinates.local_size {
                                 table_size.set(coordinates.local_size);
                             }
@@ -1315,7 +1316,7 @@ fn tooltip_keyboard_table() {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_focus_marker(number: usize, x: f64, y: f64) {
     boxed()
         .alignment(Alignment::Center)
@@ -1340,7 +1341,7 @@ fn tooltip_focus_marker(number: usize, x: f64, y: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_focus_sequence() {
     material_theme().theme(|| tooltip_reference_theme(false)).child(move || {
         let geometry = remember(SpaceGeometry::new);
@@ -1442,7 +1443,7 @@ fn tooltip_focus_sequence() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn tooltip_focus_annotations(geometry: State<SpaceGeometry>) {
     let values = geometry.with(space_geometry);
     for (number, name) in [(1, "focus_trigger"), (2, "focus_link"), (3, "focus_action")] {
@@ -1453,7 +1454,7 @@ fn tooltip_focus_annotations(geometry: State<SpaceGeometry>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_labeling_diagram() {
     material_theme()
         .theme(|| tooltip_reference_theme(true))
@@ -1495,7 +1496,7 @@ fn tooltip_labeling_diagram() {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_labeling_annotations(geometry: State<SpaceGeometry>) {
     let values = geometry.with(space_geometry);
     let (Some(rich), Some(action)) = (
@@ -1551,7 +1552,7 @@ fn tooltip_labeling_annotations(geometry: State<SpaceGeometry>) {
     );
 }
 
-#[tessera]
+#[compost]
 fn tooltip_role_box(entries: Vec<(String, String)>, x: f64, y: f64, width: f64) {
     let pink = srgb(244, 168, 246);
     let label = entries
@@ -1589,14 +1590,14 @@ fn tooltip_role_box(entries: Vec<(String, String)>, x: f64, y: f64, width: f64) 
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_one_at_a_time() {
     tooltip_guidance(2, "ui-only-display-one-tooltip-at-a-time".into()).figure(|| {
         tooltip_one_at_a_time_stage();
     });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_writing_examples(rich: bool) {
     if rich {
         tooltip_guidance_pair(7, 8);
@@ -1605,7 +1606,7 @@ fn tooltip_writing_examples(rich: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_one_at_a_time_stage(more: Option<bool>) {
     let more = more.unwrap_or(true);
     material_theme()
@@ -1664,7 +1665,7 @@ fn tooltip_one_at_a_time_stage(more: Option<bool>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_browser_mock() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed().modifier(
@@ -1705,7 +1706,7 @@ fn tooltip_browser_mock() {
         boxed()
             .modifier(Modifier::new().offset(Dp(x), Dp(y)))
             .children(move || {
-                tessera_components::md3::icon::icon()
+                compost_components::md3::icon::icon()
                     .painter(painter)
                     .size(Dp(size))
                     .tint(scheme.on_surface_variant);
@@ -1744,7 +1745,7 @@ fn tooltip_browser_mock() {
     }
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     let rich = remember(|| false);
     prose("ui-select-a-component-variant-below-to-see-its-attributes-tokens-and-values".into());
@@ -1807,7 +1808,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn detail(rich: bool) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -1867,7 +1868,7 @@ fn tooltip_color_labels(rich: bool) -> Vec<&'static str> {
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_color_pair(rich: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -1969,7 +1970,7 @@ fn tooltip_color_pair(rich: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_configurations() {
     prose("ui-rich-tooltips-can-have-a-headline-body-and-up-to-two-buttons-the-headline-and-number-of-bu".into());
     gap(Dp(24.0));
@@ -1986,7 +1987,7 @@ fn tooltip_configurations() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn tooltip_configuration_canvas() {
     let geometry = remember(SpaceGeometry::new);
     tooltip_stage(
@@ -2009,7 +2010,7 @@ fn tooltip_configuration_canvas() {
     });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_configuration(number: usize, headline: bool, actions: usize, x: Dp, y: Dp) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column().modifier(Modifier::new().offset(x,Dp(y.0-48.0)).semantics(SemanticsArgs {
@@ -2082,7 +2083,7 @@ fn tooltip_reference_theme(dark: bool) -> MaterialTheme {
     theme
 }
 
-#[tessera]
+#[compost]
 fn tooltip_stage(
     width: f64,
     height: f64,
@@ -2095,7 +2096,7 @@ fn tooltip_stage(
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
         .modifier(Modifier::new().fill_max_width().on_layout_coordinates(
-            move |coordinates: tessera_ui::LayoutCoordinates| {
+            move |coordinates: compost_ui::LayoutCoordinates| {
                 let next = Dp::from(coordinates.local_size.width);
                 if measured.is_alive() && measured.get() != next {
                     measured.set(next);
@@ -2126,7 +2127,7 @@ fn tooltip_stage(
         });
 }
 
-#[tessera]
+#[compost]
 fn tooltip_figure(
     rich: bool,
     measurements: bool,
@@ -2151,7 +2152,7 @@ const RICH_USAGE_MESSAGE: &str =
     "ui-rich-tooltips-bring-attention-to-a-particular-element-or-feature-that-warrants-the-user-s";
 const RICH_OVERVIEW_MESSAGE: &str = "ui-rich-tooltips-bring-attention-to-a-particular-element-or-feature-that-warrants-the-user-s-6586";
 
-#[tessera]
+#[compost]
 fn tooltip_reference_popup(
     geometry: State<SpaceGeometry>,
     secondary: bool,
@@ -2236,7 +2237,7 @@ fn tooltip_reference_popup(
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_figure_canvas(rich: bool, measurements: bool, color_roles: bool, guidelines: bool) {
     let geometry = remember(SpaceGeometry::new);
     let width = if color_roles { 512.0 } else { 1024.0 };
@@ -2293,7 +2294,7 @@ fn tooltip_figure_canvas(rich: bool, measurements: bool, color_roles: bool, guid
     }
 }
 
-#[tessera]
+#[compost]
 fn tooltip_grid(width: Dp, height: Dp) {
     let mut path = String::new();
     for row in 1..(height.0 / 8.0).ceil() as usize {
@@ -2310,7 +2311,7 @@ fn tooltip_grid(width: Dp, height: Dp) {
     );
 }
 
-#[tessera]
+#[compost]
 fn tooltip_annotations(
     geometry: State<SpaceGeometry>,
     rich: bool,
@@ -2328,7 +2329,7 @@ fn tooltip_annotations(
     );
 }
 
-#[tessera]
+#[compost]
 fn tooltip_annotation_content(
     values: BTreeMap<&'static str, Rect>,
     rich: bool,
@@ -2656,7 +2657,7 @@ fn tooltip_annotation_content(
     annotations::lines(Dp(root.w), Dp(root.h), svg);
 }
 
-#[tessera]
+#[compost]
 fn tooltip_color_marker(number: usize, label: String, x: Dp, y: Dp) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -2683,8 +2684,8 @@ fn tooltip_color_marker(number: usize, label: String, x: Dp, y: Dp) {
         });
 }
 
-#[tessera]
-fn live_tooltips(on_acknowledge: Option<tessera_ui::Callback>) {
+#[compost]
+fn live_tooltips(on_acknowledge: Option<compost_ui::Callback>) {
     let group = remember(|| None::<State<TooltipController>>);
     let plain = remember(TooltipController::new);
     let rich = remember(TooltipController::new);
@@ -2703,7 +2704,7 @@ fn live_tooltips(on_acknowledge: Option<tessera_ui::Callback>) {
         )
         .children(move || {
             flow_row()
-                .main_axis_alignment(tessera_components::alignment::MainAxisAlignment::Center)
+                .main_axis_alignment(compost_components::alignment::MainAxisAlignment::Center)
                 .item_spacing(Dp(24.0))
                 .line_spacing(Dp(16.0))
                 .children(move || {
@@ -2763,7 +2764,7 @@ fn live_tooltips(on_acknowledge: Option<tessera_ui::Callback>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn placement_examples() {
     flow_row()
         .item_spacing(Dp(1.0))

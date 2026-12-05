@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     column::column,
     md3::{
@@ -6,25 +6,26 @@ use tessera_components::{
         theme::material_theme,
     },
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
     Dp, MOUSE_POINTER_ID, Modifier, PlacementModifierNode, PressKeyEventType, PxPosition, State,
     accesskit::{Action, Node, Role},
+    compost,
     modifier::ModifierCapabilityExt as _,
-    remember, tessera,
+    remember,
     testing::UiTest,
 };
 
-#[tessera]
+#[compost]
 fn fixture() {
     material_theme().child(|| {
         super::date_figure(super::Figure::Docked, true, false);
     });
 }
 
-#[tessera]
+#[compost]
 fn modal_example_fixture(
-    output: tessera_ui::testing::TestProbe<Option<(super::Sample, State<DialogController>)>>,
+    output: compost_ui::testing::TestProbe<Option<(super::Sample, State<DialogController>)>>,
 ) {
     let source = super::Sample {
         single: remember(|| super::single(super::DatePickerDisplayMode::Input)),
@@ -66,7 +67,7 @@ fn choose_modal_day(renderer: &mut UiTest, day: &str) {
 #[test]
 #[ignore = "requires a native GPU adapter"]
 fn date_dialog_example_commits_only_confirmed_selection() {
-    let output = tessera_ui::testing::TestProbe::default();
+    let output = compost_ui::testing::TestProbe::default();
     let observed = output.clone();
     let mut renderer = reference_renderer(Scene::Modal(observed));
     renderer.frames(4);
@@ -131,8 +132,8 @@ fn date_dialog_example_commits_only_confirmed_selection() {
     );
 }
 
-#[tessera]
-fn translation_fixture(translation_probe: tessera_ui::testing::TestProbe<Option<State<Dp>>>) {
+#[compost]
+fn translation_fixture(translation_probe: compost_ui::testing::TestProbe<Option<State<Dp>>>) {
     let translation = remember(|| Dp::ZERO);
     translation_probe.set(Some(translation));
     material_theme().child(move || {
@@ -160,7 +161,7 @@ impl PlacementModifierNode for Translation {
 #[test]
 #[ignore = "requires a native GPU adapter"]
 fn date_annotation_translation_preserves_local_geometry_and_updates_for_month_view() {
-    let translation_probe = tessera_ui::testing::TestProbe::default();
+    let translation_probe = compost_ui::testing::TestProbe::default();
     let mut renderer = UiTest::new()
         .viewport(800, 900)
         .rendered(crate::TestPipelines)
@@ -215,19 +216,19 @@ fn date_annotation_translation_preserves_local_geometry_and_updates_for_month_vi
     );
 }
 
-#[tessera]
+#[compost]
 fn range_fixture(figure: super::Figure) {
     material_theme().child(move || {
         super::date_figure(figure, false, false);
     });
 }
 
-#[tessera]
+#[compost]
 fn article_fixture() {
     material_theme().child(super::date_pickers_spec);
 }
 
-#[tessera]
+#[compost]
 fn guideline_fixture(year: bool) {
     material_theme().child(move || {
         super::chapter_figure(
@@ -243,7 +244,7 @@ fn guideline_fixture(year: bool) {
     });
 }
 
-#[tessera]
+#[compost]
 fn color_fixture(figure: super::Figure, menu: bool, year: bool) {
     material_theme().child(move || {
         column()
@@ -596,7 +597,7 @@ fn date_article_switches_real_chapters_and_unmounts_inactive_pages() {
                     .bounds()
                     .unwrap();
                 if let Some(previous) = previous {
-                    let previous: tessera_ui::accesskit::Rect = previous;
+                    let previous: compost_ui::accesskit::Rect = previous;
                     assert!(marker.x0 > previous.x1);
                     assert!((marker.y0 - previous.y0).abs() <= 1.0);
                 }
@@ -739,7 +740,7 @@ fn date_reference_guidelines_and_color_pairs_mount_native_views() {
 
 #[derive(Clone)]
 enum Scene {
-    Modal(tessera_ui::testing::TestProbe<Option<(super::Sample, State<DialogController>)>>),
+    Modal(compost_ui::testing::TestProbe<Option<(super::Sample, State<DialogController>)>>),
     Guideline(bool),
     Color(super::Figure, bool, bool),
 }
@@ -761,7 +762,7 @@ fn reference_renderer(scene: Scene) -> UiTest<'static> {
         })
 }
 
-fn field_coordinates(renderer: &UiTest) -> tessera_ui::LayoutCoordinates {
+fn field_coordinates(renderer: &UiTest) -> compost_ui::LayoutCoordinates {
     renderer
         .inspect_components()
         .tagged("docked-date-field")

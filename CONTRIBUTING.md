@@ -1,10 +1,10 @@
-# Contributing to Tessera
+# Contributing to Compost
 
 [简体中文](docs/CONTRIBUTING_zh-CN.md)
 
 ## Set up and verify changes
 
-1. Install [Rust](https://rustup.rs/) and run `git submodule update --init --recursive`, then `git -C crates/tessera-cosmic-text lfs pull` (requires [Git LFS](https://git-lfs.com/)). Keep upstream forks out of general cleanups.
+1. Install [Rust](https://rustup.rs/). The checkout includes the pinned source dependencies and their fixtures. See [UPSTREAM.md](UPSTREAM.md) for provenance.
 2. On Linux or macOS, use `nix develop`, or install the platform dependencies manually. Linux needs the X11 (`libx11`, `libxrandr`, `libxcursor`) or Wayland (`wayland`, `libxkbcommon`) development packages; macOS needs the Xcode Command Line Tools.
 3. Install [rust-script](https://rust-script.org/#installation), then run the checks from the repository root:
 
@@ -13,7 +13,7 @@
    cargo test --workspace
    ```
 
-For Android setup, see the [CLI guide](crates/cargo-tessera/README.md#build-for-android). For packaging and platform checks, see the [maintenance scripts](scripts/README.md).
+For Android setup, see the [CLI guide](crates/cargo-compost/README.md#build-for-android). For packaging and platform checks, see the [maintenance scripts](scripts/README.md).
 
 ## Submit changes
 

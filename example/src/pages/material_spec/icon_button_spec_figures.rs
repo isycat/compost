@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     flow_row::flow_row,
@@ -15,10 +15,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::{
@@ -26,7 +26,7 @@ use crate::{
     res::I18N,
 };
 
-#[tessera]
+#[compost]
 pub(super) fn configs() {
     let seed = use_context::<MaterialTheme>()
         .unwrap()
@@ -145,7 +145,7 @@ pub(super) fn configs() {
     ]);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn shape_morph() {
     context::context_row(
         RenderSlot::new(|| {
@@ -170,7 +170,7 @@ pub(super) fn shape_morph() {
     );
 }
 
-#[tessera]
+#[compost]
 fn morph_grid(selection: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     stage(
@@ -260,7 +260,7 @@ fn morph_grid(selection: bool) {
     legend(items);
 }
 
-#[tessera]
+#[compost]
 fn stage(width: f64, height: f64, label: String, background: Color, child: RenderSlot) {
     let measured = remember(move || Dp(width));
     boxed()
@@ -293,7 +293,7 @@ fn stage(width: f64, height: f64, label: String, background: Color, child: Rende
         });
 }
 
-#[tessera]
+#[compost]
 fn control(
     size: IconButtonSize,
     width: IconButtonWidth,
@@ -372,7 +372,7 @@ fn control(
         });
 }
 
-#[tessera]
+#[compost]
 fn marker(value: String, x: f64, y: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -390,12 +390,12 @@ fn marker(value: String, x: f64, y: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn paragraph(value: String) {
     text(I18N.text(value)).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn legend(items: Vec<String>) {
     for (index, value) in items.iter().enumerate() {
         let value = value.clone();

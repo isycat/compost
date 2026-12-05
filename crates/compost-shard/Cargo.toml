@@ -1,0 +1,17 @@
+[package]
+name = "compost-shard"
+version = "1.0.1"
+description = "Provide easier state access and router for compost-ui."
+license.workspace = true
+edition.workspace = true
+
+[package.metadata.compost.release]
+previous-names = ["compost-ui-shard"]
+
+[dependencies]
+parking_lot.workspace = true
+compost-macros.workspace = true
+compost-ui.workspace = true
+
+[dev-dependencies]
+compost-ui = { workspace = true, features = ["testing"] }

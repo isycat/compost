@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -18,11 +18,11 @@ use tessera_components::{
     row::row,
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_i18n::{I18n, langid};
-use tessera_shard::{RouterController, RouterDestination, shard_home};
-use tessera_ui::{
-    Asset, Color, Dp, Modifier, RenderSlotWith, State, WindowInsets, launch, remember, tessera,
+use compost_foundation::modifier::ModifierExt as _;
+use compost_i18n::{I18n, langid};
+use compost_shard::{RouterController, RouterDestination, shard_home};
+use compost_ui::{
+    Asset, Color, Dp, Modifier, RenderSlotWith, State, WindowInsets, compost, launch, remember,
     use_context, with_frame_time,
 };
 
@@ -50,10 +50,10 @@ pub(crate) struct AppNavigationHandles {
     pub sessions: Option<AppLiveSessions>,
 }
 
-#[tessera]
+#[compost]
 pub(crate) fn app(
     navigation: Option<AppNavigationHandles>,
-    on_navigation_ready: Option<tessera_ui::CallbackWith<AppNavigationHandles>>,
+    on_navigation_ready: Option<compost_ui::CallbackWith<AppNavigationHandles>>,
 ) {
     material_theme().child(move || {
         let handles = if let Some(navigation) = navigation {
@@ -203,7 +203,7 @@ pub(crate) fn app(
     });
 }
 
-#[tessera]
+#[compost]
 fn drawer_header() {
     let theme = use_context::<MaterialTheme>().unwrap().get();
     let logo = if theme.color_scheme.is_dark {
@@ -222,13 +222,13 @@ fn drawer_header() {
         .children(move || {
             icon().painter(logo).size(Dp(28.0));
             spacer().modifier(Modifier::new().width(Dp(12.0)));
-            text("Tessera")
+            text("Compost")
                 .style(theme.typography.title_large)
                 .color(theme.color_scheme.on_surface);
         });
 }
 
-#[tessera]
+#[compost]
 fn nav_item<D: RouterDestination + Clone + PartialEq>(
     #[prop(into)] headline: String,
     destination: D,
@@ -261,7 +261,7 @@ fn nav_item<D: RouterDestination + Clone + PartialEq>(
     }
 }
 
-#[tessera]
+#[compost]
 pub(crate) fn navigation_button(
     router: State<RouterController>,
     drawer: State<SideSheetController>,
@@ -334,9 +334,9 @@ pub(crate) fn navigation_button(
 }
 
 #[cfg(test)]
-#[tessera]
+#[compost]
 pub(crate) fn app_fixture(
-    navigation: tessera_ui::testing::TestProbe<Option<AppNavigationHandles>>,
+    navigation: compost_ui::testing::TestProbe<Option<AppNavigationHandles>>,
 ) {
     let handles = AppNavigationHandles {
         directory: remember(|| SideSheetController::new(true)),
@@ -350,7 +350,7 @@ pub(crate) fn app_fixture(
 
 #[cfg(test)]
 mod tests {
-    use tessera_ui::{
+    use compost_ui::{
         accesskit::{Action, Role},
         testing::{TestProbe, UiTest},
     };
@@ -358,9 +358,9 @@ mod tests {
     use super::*;
 
     fn click_action(
-        snapshot: &tessera_ui::testing::AccessibilitySnapshot,
+        snapshot: &compost_ui::testing::AccessibilitySnapshot,
         label: &str,
-    ) -> tessera_ui::accesskit::NodeId {
+    ) -> compost_ui::accesskit::NodeId {
         snapshot
             .nodes()
             .iter()
@@ -373,7 +373,7 @@ mod tests {
     #[test]
     #[ignore = "requires a native GPU adapter for pointer-driven app navigation"]
     fn leaving_material_directory_through_the_app_drawer_keeps_destinations_live() {
-        fn click(renderer: &mut tessera_ui::testing::UiTest, label: &str) {
+        fn click(renderer: &mut compost_ui::testing::UiTest, label: &str) {
             let snapshot = renderer.inspect_accessibility().unwrap();
             let (_, node) = snapshot
                 .reading_order()
@@ -385,36 +385,36 @@ mod tests {
                 })
                 .unwrap_or_else(|| panic!("missing visible navigation action {label}"));
             let bounds = node.bounds().unwrap();
-            let point = tessera_ui::PxPosition::from_f32_xy(
+            let point = compost_ui::PxPosition::from_f32_xy(
                 ((bounds.x0 + bounds.x1) * 0.5) as f32,
                 ((bounds.y0 + bounds.y1) * 0.5) as f32,
             );
             renderer.pointer_press(
-                tessera_ui::MOUSE_POINTER_ID,
+                compost_ui::MOUSE_POINTER_ID,
                 point,
-                tessera_ui::PressKeyEventType::Left,
+                compost_ui::PressKeyEventType::Left,
             );
             renderer.frames(1);
-            renderer.pointer_move(tessera_ui::MOUSE_POINTER_ID, point);
+            renderer.pointer_move(compost_ui::MOUSE_POINTER_ID, point);
             renderer.pointer_release(
-                tessera_ui::MOUSE_POINTER_ID,
+                compost_ui::MOUSE_POINTER_ID,
                 point,
-                tessera_ui::PressKeyEventType::Left,
+                compost_ui::PressKeyEventType::Left,
             );
             renderer.frames(1);
             renderer.frames(24);
         }
 
-        let session = tessera_ui::RuntimeSession::new();
+        let session = compost_ui::RuntimeSession::new();
         let _session = session.enter();
-        let mut registry = tessera_ui::EntryRegistry::new();
-        registry.register_package(tessera_components::ComponentsPackage);
+        let mut registry = compost_ui::EntryRegistry::new();
+        registry.register_package(compost_components::ComponentsPackage);
         registry.register_package(crate::res::i18n());
         registry.register_package(crate::pages::FONTS);
         registry.register_package(crate::pages::custom_shader::CustomShaderPackage);
         let navigation = TestProbe::default();
         let observed = navigation.clone();
-        let mut renderer = tessera_ui::testing::UiTest::new()
+        let mut renderer = compost_ui::testing::UiTest::new()
             .viewport(1200, 800)
             .rendered(registry.finish())
             .content(move || app_fixture(observed.clone()));
@@ -457,13 +457,13 @@ mod tests {
 
     #[test]
     fn system_back_returns_from_a_component_article_to_the_directory() {
-        use tessera_ui::system_back::{BackSwipeEdge, SystemBackEvent};
+        use compost_ui::system_back::{BackSwipeEdge, SystemBackEvent};
 
         let navigation = TestProbe::default();
         let mut session = UiTest::new()
             .content(|| app_fixture(navigation.clone()))
             .viewport(1200, 1600);
-        session.run(|| tessera_ui::EntryRegistry::new().register_package(crate::res::i18n()));
+        session.run(|| compost_ui::EntryRegistry::new().register_package(crate::res::i18n()));
         session.frame();
         let router = navigation.get().unwrap().router;
         let directory = click_action(
@@ -512,7 +512,7 @@ mod tests {
         let mut session = UiTest::new()
             .content(|| app_fixture(navigation.clone()))
             .viewport(1200, 1600);
-        session.run(|| tessera_ui::EntryRegistry::new().register_package(crate::res::i18n()));
+        session.run(|| compost_ui::EntryRegistry::new().register_package(crate::res::i18n()));
         session.frame();
         let handles = navigation.get().unwrap();
         session.run(|| {
@@ -564,7 +564,7 @@ mod tests {
             .numeric_value()
             .unwrap();
         assert!(value > initial_value);
-        let labels = |snapshot: &tessera_ui::testing::AccessibilitySnapshot| {
+        let labels = |snapshot: &compost_ui::testing::AccessibilitySnapshot| {
             snapshot
                 .nodes()
                 .iter()

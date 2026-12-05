@@ -212,7 +212,7 @@ ui-the-leading-element-of-a-search-app-bar-can-be-used-for-a-product-s-logo-to-b
 
 ui-the-leading-element-can-be-a-product-logo = 前置元素可以是产品徽标
 
-ui-search-tessera = 搜索 Tessera
+ui-search-compost = 搜索 Compost
 
 ui-don-t-use-more-than-two-trailing-icon-buttons-with-an-avatar-if-more-actions-are-needed-co = 带头像时，后置图标按钮不要超过两个。如需更多操作，请考虑使用工具栏。
 
@@ -304,7 +304,7 @@ ui-the-search-field-grows-with-the-window-until-it-reaches-312dp-then-grows-at-h
 
 ui-the-app-bar-automatically-supports-right-to-left-rtl-languages-by-aligning-the-layout-of-e = 应用栏会将元素布局与容器的起始边缘和末尾边缘对齐，从而自动支持从右到左（RTL）语言。这意味着在 RTL 语言中，应用栏的布局会镜像翻转。
 
-ui-tessera-does-not-provide-a-layout-direction-yet-the-right-to-left-bar-below-is-arranged-by = Tessera 尚未提供布局方向。下方从右到左的应用栏是手动排列的，用于展示镜像效果；原生应用栏始终从左到右布局。
+ui-compost-does-not-provide-a-layout-direction-yet-the-right-to-left-bar-below-is-arranged-by = Compost 尚未提供布局方向。下方从右到左的应用栏是手动排列的，用于展示镜像效果；原生应用栏始终从左到右布局。
 
 ui-left-to-right-navigation-at-the-leading-edge-actions-at-the-trailing-edge = 从左到右：导航位于起始边缘，操作位于末尾边缘
 
@@ -406,7 +406,7 @@ ui-recently-saved = 最近保存
 
 ui-search-selected = 已选择搜索
 
-ui-tessera-brand = Tessera 品牌
+ui-compost-brand = Compost 品牌
 
 ui-search-app-bar-account = 搜索应用栏账号
 
@@ -440,7 +440,7 @@ ui-close-app-bar-search = 关闭应用栏搜索
 
 ui-search-saved-items = 搜索已保存的项目
 
-ui-baseline-reference-drawings-a-64dp-top-row-with-the-headline-in-a-fixed-height-area-below = 基线参考示意图：顶部为 64dp 高的行，其下方是固定高度的标题区域。原生 Tessera 应用栏仅提供中型弹性和大型弹性这两种替代变体。
+ui-baseline-reference-drawings-a-64dp-top-row-with-the-headline-in-a-fixed-height-area-below = 基线参考示意图：顶部为 64dp 高的行，其下方是固定高度的标题区域。原生 Compost 应用栏仅提供中型弹性和大型弹性这两种替代变体。
 
 ui-baseline-app-bar = 基线应用栏
 
@@ -874,4 +874,4 @@ ui-anatomy-7072 = 结构
 
 ui-title-subtitle = { $title }，{ $subtitle }
 
-ui-tessera-examples-use-the-native-top-app-bar-component-for-the-small-medium-flexible-a = Tessera 示例对小型、中型弹性和大型弹性变体使用原生 top_app_bar 组件，对搜索变体则在应用栏中使用原生搜索栏。
+ui-compost-examples-use-the-native-top-app-bar-component-for-the-small-medium-flexible-a = Compost 示例对小型、中型弹性和大型弹性变体使用原生 top_app_bar 组件，对搜索变体则在应用栏中使用原生搜索栏。

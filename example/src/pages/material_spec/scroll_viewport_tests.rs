@@ -6,27 +6,27 @@
 
 use std::{env, process::Command};
 
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     md3::{scrollable::ScrollableController, theme::material_theme},
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, accesskit::Role, modifier::FocusModifierExt as _, remember,
-    tessera, testing::UiTest,
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, accesskit::Role, compost, modifier::FocusModifierExt as _,
+    remember, testing::UiTest,
 };
 
 use super::spec_scroll_viewport;
 
-#[tessera]
-fn fixture(geometry: tessera_ui::testing::TestProbe<Vec<LayoutCoordinates>>) {
+#[compost]
+fn fixture(geometry: compost_ui::testing::TestProbe<Vec<LayoutCoordinates>>) {
     material_theme().child(move || {
         viewport_fixture(geometry.clone());
     });
 }
 
-#[tessera]
-fn viewport_fixture(geometry: tessera_ui::testing::TestProbe<Vec<LayoutCoordinates>>) {
+#[compost]
+fn viewport_fixture(geometry: compost_ui::testing::TestProbe<Vec<LayoutCoordinates>>) {
     let controller = remember(ScrollableController::new);
     spec_scroll_viewport(controller)
         .viewport_modifier(Modifier::new().on_layout_coordinates(move |coordinates| {
@@ -40,7 +40,7 @@ fn viewport_fixture(geometry: tessera_ui::testing::TestProbe<Vec<LayoutCoordinat
 #[test]
 fn gallery_track_reserves_exact_width_on_first_frame_and_after_resize() {
     let name = "pages::material_spec::scroll_viewport::tests::gallery_track_reserves_exact_width_on_first_frame_and_after_resize";
-    if env::var("TESSERA_SPEC_SCROLL_TEST").as_deref() != Ok(name) {
+    if env::var("COMPOST_SPEC_SCROLL_TEST").as_deref() != Ok(name) {
         let output = Command::new(env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -49,7 +49,7 @@ fn gallery_track_reserves_exact_width_on_first_frame_and_after_resize() {
                 "--test-threads=1",
                 "--nocapture",
             ])
-            .env("TESSERA_SPEC_SCROLL_TEST", name)
+            .env("COMPOST_SPEC_SCROLL_TEST", name)
             .output()
             .unwrap();
         assert!(
@@ -64,7 +64,7 @@ fn gallery_track_reserves_exact_width_on_first_frame_and_after_resize() {
     for (density, initial_width, resized_width, thickness) in
         [(1.0, 892, 585, 15.0), (2.0, 877, 570, 30.0)]
     {
-        let geometry = tessera_ui::testing::TestProbe::default();
+        let geometry = compost_ui::testing::TestProbe::default();
         let output = geometry.clone();
         let mut renderer = UiTest::new()
             .viewport(907, 320)

@@ -1,4 +1,4 @@
 include ':app'
 
-// Plugin modules from Cargo dependencies, maintained by cargo-tessera.
-apply from: 'tessera.settings.gradle'
+// Plugin modules from Cargo dependencies, maintained by cargo-compost.
+apply from: 'compost.settings.gradle'

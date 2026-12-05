@@ -4,7 +4,7 @@
 //!
 //! Compare indeterminate morphs, determinate progress and contained styles.
 
-use tessera_components::{
+use compost_components::{
     column::column,
     flow_row::flow_row,
     md3::{
@@ -15,8 +15,8 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Dp, Modifier, RenderSlot, remember, tessera, use_context};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Dp, Modifier, RenderSlot, compost, remember, use_context};
 
 use crate::res::I18N;
 
@@ -27,7 +27,7 @@ use super::{
     gap, panel, scheme_panel, spec_table, subheading, type_style,
 };
 
-#[tessera]
+#[compost]
 pub(super) fn loading_indicator_spec(
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
 ) {
@@ -120,7 +120,7 @@ pub(super) fn loading_indicator_spec(
 }
 
 /// Renders one loading indicator with optional configuration overrides.
-#[tessera]
+#[compost]
 fn spinner(
     #[prop(into)] label: String,
     progress: Option<f32>,
@@ -134,7 +134,7 @@ fn spinner(
         .accessibility_label(I18N.text(label));
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     prose(
         "ui-loading-indicators-show-the-progress-of-a-process-for-a-short-wait-time-use-the-indetermin",
@@ -153,7 +153,7 @@ fn overview() {
     prose("ui-1-loading-indicator");
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     prose(
         "ui-loading-indicators-have-a-single-variant-choose-containment-and-a-determinate-value-as-con",
@@ -166,7 +166,7 @@ fn variants() {
     caption("ui-1-loading-indicator-3589");
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     let contained = remember(|| false);
     let paused = remember(|| false);
@@ -226,7 +226,7 @@ fn configurations() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose("ui-loading-indicators-have-a-single-token-set-grouped-by-color-size-and-shape");
     gap(Dp(24.0));
@@ -270,7 +270,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     prose(
         "ui-a-loading-indicator-is-a-single-shape-inside-a-48dp-target-the-contained-style-adds-a-circ",
@@ -297,7 +297,7 @@ fn anatomy() {
     caption("ui-the-shape-carries-the-animation-the-container-is-optional");
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-the-default-style-uses-the-primary-color-on-the-surface-behind-it-the-contained-style-pair",
@@ -332,7 +332,7 @@ fn colors() {
     }
 }
 
-#[tessera]
+#[compost]
 fn states() {
     prose(
         "ui-a-loading-indicator-has-three-meaningful-states-rather-than-interaction-states-it-runs-an",
@@ -379,7 +379,7 @@ fn states() {
     );
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     prose(
         "ui-to-ensure-sufficient-margins-the-size-is-48dp-while-the-shape-container-is-38dp-keep-the-4",
@@ -415,7 +415,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-use-a-loading-indicator-for-a-short-indeterminate-wait-while-content-arrives-keep-it-insid",
@@ -446,7 +446,7 @@ fn usage() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn guidelines_anatomy() {
     prose(
         "ui-the-shape-is-the-only-required-part-add-the-container-when-the-indicator-sits-on-media-or",
@@ -455,7 +455,7 @@ fn guidelines_anatomy() {
     anatomy();
 }
 
-#[tessera]
+#[compost]
 fn placement() {
     prose(
         "ui-place-the-indicator-where-the-content-will-appear-inside-a-card-a-list-row-or-the-media-ar",
@@ -488,7 +488,7 @@ fn placement() {
     caption("ui-center-the-indicator-in-the-region-that-is-waiting-for-content");
 }
 
-#[tessera]
+#[compost]
 fn responsive_layout() {
     prose(
         "ui-the-indicator-keeps-its-48dp-target-at-every-window-size-in-compact-layouts-keep-the-surro",
@@ -504,7 +504,7 @@ fn responsive_layout() {
     caption("ui-the-size-does-not-change-across-window-classes");
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     prose(
         "ui-an-indeterminate-indicator-morphs-every-650ms-each-morph-lasting-297ms-while-completing-a",
@@ -540,7 +540,7 @@ fn behavior() {
     );
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-with-assistive-technology");
     gap(Dp(16.0));
@@ -564,7 +564,7 @@ fn use_cases() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose(
         "ui-the-indicator-is-not-interactive-it-takes-no-focus-and-has-no-hover-or-pressed-state-keep",
@@ -598,7 +598,7 @@ fn interaction_style() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-name-the-wait-not-the-animation-screen-readers-should-announce-what-is-loading-such-as-loa",

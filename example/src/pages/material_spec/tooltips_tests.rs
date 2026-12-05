@@ -1,4 +1,4 @@
-use tessera_ui::{
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Action, Node, NodeId, Rect, Toggled},
     testing::UiTest,
@@ -12,7 +12,7 @@ enum Scene {
     Configuration,
     Figure(bool, bool),
     Overview,
-    Live(f64, tessera_ui::testing::TestProbe<usize>),
+    Live(f64, compost_ui::testing::TestProbe<usize>),
     Placement,
     Anatomy(bool),
     Wording(bool),
@@ -568,9 +568,9 @@ fn tooltip_overview_keeps_both_variants_on_one_canvas() {
     assert_eq!(rich.width(), 312.0);
 }
 
-#[tessera]
-fn fixture(width: f64, actions: tessera_ui::testing::TestProbe<usize>) {
-    let on_acknowledge = tessera_ui::Callback::new(move || actions.with_mut(|count| *count += 1));
+#[compost]
+fn fixture(width: f64, actions: compost_ui::testing::TestProbe<usize>) {
+    let on_acknowledge = compost_ui::Callback::new(move || actions.with_mut(|count| *count += 1));
     material_theme().child(move || {
         boxed()
             .alignment(Alignment::TopStart)
@@ -606,7 +606,7 @@ fn click(renderer: &mut UiTest, bounds: Rect) {
 #[test]
 #[ignore = "Requires a GPU adapter for the real component pipelines"]
 fn live_tooltips_keep_trigger_actions_and_replace_the_active_explanation() {
-    let actions = tessera_ui::testing::TestProbe::new(0usize);
+    let actions = compost_ui::testing::TestProbe::new(0usize);
     let mut renderer = UiTest::new()
         .viewport(800, 600)
         .rendered(crate::TestPipelines)
@@ -685,7 +685,7 @@ fn live_tooltips_keep_trigger_actions_and_replace_the_active_explanation() {
 #[ignore = "requires a native GPU adapter"]
 fn persistent_live_tooltips_leave_the_trigger_visible_after_flow_wrapping() {
     for width in [600, 320] {
-        let actions = tessera_ui::testing::TestProbe::new(0usize);
+        let actions = compost_ui::testing::TestProbe::new(0usize);
         let output = actions.clone();
         let mut renderer = reference_renderer(Scene::Live(f64::from(width), output), width);
         let about = bounds(&renderer, "About collections");

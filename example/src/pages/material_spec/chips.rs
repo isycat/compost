@@ -4,7 +4,7 @@
 //!
 //! Compare compact actions, independent filters, input tokens and suggestions.
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -19,8 +19,8 @@ use tessera_components::{
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Dp, Modifier, RenderSlot, State, remember, tessera, use_context};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Dp, Modifier, RenderSlot, State, compost, remember, use_context};
 
 use crate::res::I18N;
 
@@ -60,7 +60,7 @@ fn selectable(variant: ChipVariant) -> bool {
     matches!(variant, ChipVariant::Filter | ChipVariant::Input)
 }
 
-#[tessera]
+#[compost]
 pub(super) fn chips_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-chips",
@@ -183,7 +183,7 @@ pub(super) fn chips_spec(route: Option<crate::pages::material_spec::article::Art
     ]);
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     bullets(vec![
         "ui-use-chips-to-show-options-for-a-specific-context".into(),
@@ -228,7 +228,7 @@ fn overview() {
     caption("ui-there-are-four-chip-variants-assist-filter-input-and-suggestion");
 }
 
-#[tessera]
+#[compost]
 fn guidelines_intro() {
     panel(RenderSlot::new(move || {
         flow_row()
@@ -257,7 +257,7 @@ fn guidelines_intro() {
     caption("ui-there-are-four-variants-of-chips-assist-filter-input-and-suggestion");
 }
 
-#[tessera]
+#[compost]
 fn chip_usage() {
     prose(
         "ui-chips-help-people-enter-information-make-selections-filter-content-or-trigger-actions-they",
@@ -306,7 +306,7 @@ fn chip_usage() {
     );
 }
 
-#[tessera]
+#[compost]
 fn variants_guideline() {
     prose("ui-choose-the-chip-variant-based-on-its-purpose-and-author");
     gap(Dp(16.0));
@@ -386,7 +386,7 @@ fn variants_guideline() {
     );
 }
 
-#[tessera]
+#[compost]
 fn chip_guideline_anatomy() {
     chip_diagram(ChipVariant::Input, false);
     gap(Dp(16.0));
@@ -469,7 +469,7 @@ fn chip_guideline_anatomy() {
     );
 }
 
-#[tessera]
+#[compost]
 fn elevation_example() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column().children(move || {
@@ -529,7 +529,7 @@ fn elevation_example() {
     );
 }
 
-#[tessera]
+#[compost]
 fn label_length_example() {
     panel(RenderSlot::new(move || {
         flow_row()
@@ -546,7 +546,7 @@ fn label_length_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn leading_examples() {
     panel(RenderSlot::new(move || {
         flow_row()
@@ -566,7 +566,7 @@ fn leading_examples() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn chip_diagram(variant: ChipVariant, measurements: bool) {
     let geometry = remember(Geometry::new);
     let selected = remember(|| false);
@@ -629,7 +629,7 @@ fn chip_diagram(variant: ChipVariant, measurements: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn chip_callouts(geometry: State<Geometry>, variant: ChipVariant, measurements: bool) {
     let values = geometry.get();
     let (Some(root), Some(chip)) = (values.get("figure"), relative(&values, "chip")) else {
@@ -723,7 +723,7 @@ fn chip_callouts(geometry: State<Geometry>, variant: ChipVariant, measurements: 
     );
 }
 
-#[tessera]
+#[compost]
 fn assist_example() {
     let saved = remember(|| false);
     panel(RenderSlot::new(move || {
@@ -751,7 +751,7 @@ fn assist_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn assist_guidelines() {
     prose(
         "ui-assist-chips-represent-smart-or-automated-actions-that-can-span-multiple-apps-such-as-open",
@@ -778,7 +778,7 @@ fn assist_guidelines() {
     );
 }
 
-#[tessera]
+#[compost]
 fn filter_example() {
     let selection = remember(|| [false; 3]);
     panel(RenderSlot::new(move || {
@@ -805,7 +805,7 @@ fn filter_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn filter_choice(index: usize, selection: State<[bool; 3]>) {
     let selected = selection.get()[index];
     let chip = chip()
@@ -818,7 +818,7 @@ fn filter_choice(index: usize, selection: State<[bool; 3]>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn filter_guidelines() {
     prose(
         "ui-filter-chips-use-tags-or-descriptive-words-to-filter-content-they-can-be-a-good-alternativ",
@@ -846,7 +846,7 @@ fn filter_guidelines() {
     );
 }
 
-#[tessera]
+#[compost]
 fn input_example() {
     let visible = remember(|| [true; 3]);
     let selected = remember(|| [false; 3]);
@@ -877,7 +877,7 @@ fn input_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn recipient(index: usize, visible: State<[bool; 3]>, selected: State<[bool; 3]>) {
     if visible.get()[index] {
         chip()
@@ -890,7 +890,7 @@ fn recipient(index: usize, visible: State<[bool; 3]>, selected: State<[bool; 3]>
     }
 }
 
-#[tessera]
+#[compost]
 fn input_guidelines() {
     prose(
         "ui-input-chips-represent-information-entered-by-a-person-their-body-can-select-or-edit-the-it",
@@ -917,7 +917,7 @@ fn input_guidelines() {
     );
 }
 
-#[tessera]
+#[compost]
 fn suggestion_example() {
     let reply = remember(String::new);
     panel(RenderSlot::new(move || {
@@ -940,7 +940,7 @@ fn suggestion_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn suggestion_choice(#[prop(into)] label: String, reply: State<String>) {
     chip()
         .suggestion(I18N.text(&(label)))
@@ -948,7 +948,7 @@ fn suggestion_choice(#[prop(into)] label: String, reply: State<String>) {
         .on_click(move || reply.set(label.clone()));
 }
 
-#[tessera]
+#[compost]
 fn suggestion_guidelines() {
     prose(
         "ui-suggestion-chips-help-narrow-a-person-s-intent-by-presenting-dynamically-generated-suggest-1772",
@@ -969,7 +969,7 @@ fn suggestion_guidelines() {
     );
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     let selected = remember(|| ChipVariant::Assist);
     flow_row()
@@ -995,7 +995,7 @@ fn tokens() {
     value_table(selected.get());
 }
 
-#[tessera]
+#[compost]
 fn token_table(variant: ChipVariant) {
     let prefix = token_prefix(variant);
     let selectable = selectable(variant);
@@ -1083,7 +1083,7 @@ fn token_table(variant: ChipVariant) {
     );
 }
 
-#[tessera]
+#[compost]
 fn value_table(variant: ChipVariant) {
     if variant == ChipVariant::Suggestion {
         spec_table(
@@ -1133,7 +1133,7 @@ fn value_table(variant: ChipVariant) {
     spec_table(vec!["ui-attribute".into(), "ui-value".into()], rows);
 }
 
-#[tessera]
+#[compost]
 fn examples(variant: ChipVariant, enabled: bool) {
     flow_row()
         .item_spacing(Dp(24.0))
@@ -1169,7 +1169,7 @@ fn examples(variant: ChipVariant, enabled: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn sample(
     variant: ChipVariant,
     style: ChipStyle,
@@ -1210,7 +1210,7 @@ fn sample(
     });
 }
 
-#[tessera]
+#[compost]
 fn scheme(variant: ChipVariant, dark: bool) {
     scheme_panel(
         dark,
@@ -1220,7 +1220,7 @@ fn scheme(variant: ChipVariant, dark: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn detail(variant: ChipVariant) {
     chip_diagram(variant, false);
     gap(Dp(16.0));
@@ -1298,7 +1298,7 @@ fn detail(variant: ChipVariant) {
     value_table(variant);
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-with-assistive-technology");
     gap(Dp(16.0));
@@ -1311,7 +1311,7 @@ fn use_cases() {
     filter_example();
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose("ui-the-chip-label-needs-at-least-3-1-contrast-with-the-background");
     gap(Dp(16.0));
@@ -1358,7 +1358,7 @@ fn interaction_style() {
     );
 }
 
-#[tessera]
+#[compost]
 fn overflow_example() {
     let all = remember(|| false);
     panel(RenderSlot::new(move || {
@@ -1382,7 +1382,7 @@ fn overflow_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn overflow_choice(index: usize, all: bool) {
     let selected = remember(|| false);
     if all || index < 2 {
@@ -1403,7 +1403,7 @@ fn overflow_choice(index: usize, all: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn keyboard() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -1431,7 +1431,7 @@ fn keyboard() {
     input_example();
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-use-the-visible-chip-label-as-its-accessible-name-decorative-icons-are-not-repeated-additi",
