@@ -1,0 +1,15 @@
+[package]
+name = "tessera-foundation"
+version = "0.1.1"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Foundation primitives and shared UI building blocks for tessera-ui."
+metadata = { tessera = {} }
+
+[dependencies]
+tessera-ui.workspace = true
+
+[dev-dependencies]
+tessera-ui = { workspace = true, features = ["testing"] }

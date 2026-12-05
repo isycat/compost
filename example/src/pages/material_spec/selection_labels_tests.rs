@@ -1,0 +1,140 @@
+use tessera_ui::{
+    MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
+    accesskit::{Node, Role, Toggled},
+    tessera,
+    testing::UiTest,
+};
+
+#[tessera]
+fn checkbox_fixture() {
+    super::super::super::media::load_fonts();
+    tessera_components::md3::theme::material_theme().child(|| {
+        tessera_components::column::column().children(|| {
+            super::figure(false);
+        });
+    });
+}
+
+#[tessera]
+fn switch_fixture() {
+    super::super::super::media::load_fonts();
+    tessera_components::md3::theme::material_theme().child(|| {
+        tessera_components::column::column().children(|| {
+            super::figure(true);
+        });
+    });
+}
+
+fn node(renderer: &UiTest, label: &str, role: Role) -> Node {
+    let snapshot = renderer
+        .inspect_accessibility()
+        .expect("accessibility tree");
+    snapshot
+        .find(&crate::res::I18N.text(label), role)
+        .unwrap_or_else(|| panic!("missing {label} {role:?}"))
+        .1
+        .clone()
+}
+
+fn click(renderer: &mut UiTest, x: f32, y: f32) {
+    let position = PxPosition::from_f32_xy(x, y);
+    renderer.pointer_move(MOUSE_POINTER_ID, position);
+    renderer.pointer_press(MOUSE_POINTER_ID, position, PressKeyEventType::Left);
+    renderer.pointer_release(MOUSE_POINTER_ID, position, PressKeyEventType::Left);
+    renderer.frames(60);
+}
+
+#[test]
+fn adjacent_labels_activate_their_native_control_and_preserve_canonical_scaled_geometry() {
+    for is_switch in [false, true] {
+        let mut renderer = UiTest::new().viewport(676, 400).content(move || {
+            if is_switch {
+                switch_fixture();
+            } else {
+                checkbox_fixture();
+            }
+        });
+        renderer.frames(8);
+        let app = node(&renderer, "Adjacent labels app viewport", Role::Group)
+            .bounds()
+            .unwrap();
+        assert_eq!(
+            (app.x0, app.y0, app.width(), app.height()),
+            (132.0, 0.0, 412.0, 316.0)
+        );
+        let (role, first, peer, last, initial, label_point, control_point) = if is_switch {
+            (
+                Role::Switch,
+                "Permission manager",
+                "Camera access",
+                "Show password",
+                (476.0, 104.0, 52.0, 48.0),
+                (250.0, 128.0),
+                (502.0, 200.0),
+            )
+        } else {
+            (
+                Role::CheckBox,
+                "Pickles",
+                "Tomato",
+                "Cheese",
+                (136.0, 112.0, 48.0, 48.0),
+                (220.0, 136.0),
+                (160.0, 192.0),
+            )
+        };
+        let tree = renderer.accessibility_snapshot().unwrap();
+        assert_eq!(
+            tree.nodes
+                .iter()
+                .filter(|(_, node)| node.role() == role)
+                .count(),
+            if is_switch { 3 } else { 4 }
+        );
+        let bounds = node(&renderer, first, role).bounds().unwrap();
+        assert_eq!(
+            (bounds.x0, bounds.y0, bounds.width(), bounds.height()),
+            initial
+        );
+        assert_eq!(node(&renderer, first, role).toggled(), Some(Toggled::True));
+        assert_eq!(node(&renderer, last, role).toggled(), Some(Toggled::False));
+        click(&mut renderer, label_point.0, label_point.1);
+        assert_eq!(node(&renderer, first, role).toggled(), Some(Toggled::False));
+        assert_eq!(node(&renderer, peer, role).toggled(), Some(Toggled::True));
+        let tree = renderer.accessibility_snapshot().unwrap();
+        let id = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == role && crate::has_label(&node, first))
+            .unwrap()
+            .0;
+        assert_eq!(
+            tree.focus, id,
+            "label activation must focus its actual native control"
+        );
+        click(&mut renderer, control_point.0, control_point.1);
+        assert_eq!(node(&renderer, peer, role).toggled(), Some(Toggled::False));
+        assert_eq!(node(&renderer, first, role).toggled(), Some(Toggled::False));
+        click(&mut renderer, 220.0, if is_switch { 264.0 } else { 304.0 });
+        assert_eq!(node(&renderer, last, role).toggled(), Some(Toggled::True));
+        renderer.resize(338, 400);
+        renderer.frames(8);
+        let bounds = node(&renderer, first, role).bounds().unwrap();
+        assert_eq!(
+            (bounds.x0, bounds.y0, bounds.width(), bounds.height()),
+            (
+                initial.0 * 0.5,
+                initial.1 * 0.5,
+                initial.2 * 0.5,
+                initial.3 * 0.5
+            )
+        );
+        click(
+            &mut renderer,
+            label_point.0 as f32 * 0.5,
+            label_point.1 as f32 * 0.5,
+        );
+        assert_eq!(node(&renderer, first, role).toggled(), Some(Toggled::True));
+        assert_eq!(node(&renderer, peer, role).toggled(), Some(Toggled::False));
+    }
+}

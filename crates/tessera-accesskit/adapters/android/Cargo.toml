@@ -1,0 +1,32 @@
+[package]
+name = "tessera-accesskit-android"
+version = "0.9.2"
+authors.workspace = true
+license.workspace = true
+description = "AccessKit UI accessibility infrastructure: Android adapter"
+categories.workspace = true
+keywords = ["gui", "ui", "accessibility"]
+repository = "https://github.com/tessera-ui/tessera-accesskit"
+readme = "README.md"
+exclude = ["examples"]
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "accesskit_android"
+
+[features]
+embedded-dex = []
+
+[dependencies]
+accesskit = { version = "0.25.2", path = "../../accesskit" }
+accesskit_consumer = { version = "0.39.2", path = "../../accesskit_consumer" }
+jni = "0.21.1"
+log = "0.4.17"
+
+[dev-dependencies]
+example_common = { path = "../../example_common" }
+
+[[example]]
+name = "showcase"
+crate-type = ["cdylib"]

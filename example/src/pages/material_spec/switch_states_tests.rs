@@ -1,0 +1,127 @@
+use tessera_ui::{
+    MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
+    accesskit::{Action, Node, Role, Toggled},
+    tessera,
+    testing::UiTest,
+};
+
+#[tessera]
+fn fixture() {
+    tessera_components::md3::theme::material_theme().child(|| {
+        tessera_components::column::column().children(|| {
+            super::states();
+        });
+    });
+}
+
+fn node(renderer: &UiTest, label: &str) -> Node {
+    renderer
+        .accessibility_snapshot()
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| crate::has_label(&node, label))
+        .unwrap()
+        .1
+}
+
+fn click(renderer: &mut UiTest, label: &str) {
+    let bounds = node(renderer, label).bounds().unwrap();
+    let position = PxPosition::from_f32_xy(
+        ((bounds.x0 + bounds.x1) * 0.5) as f32,
+        ((bounds.y0 + bounds.y1) * 0.5) as f32,
+    );
+    renderer.pointer_move(MOUSE_POINTER_ID, position);
+    renderer.pointer_press(MOUSE_POINTER_ID, position, PressKeyEventType::Left);
+    renderer.pointer_release(MOUSE_POINTER_ID, position, PressKeyEventType::Left);
+    renderer.frames(60);
+}
+
+#[test]
+fn switch_states_keep_twenty_independent_native_controls_and_scaled_pointer_targets() {
+    let mut renderer = UiTest::new().viewport(1024, 760).content(fixture);
+    renderer.frames(8);
+    let tree = renderer.accessibility_snapshot().unwrap();
+    assert_eq!(
+        tree.nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::Switch)
+            .count(),
+        20
+    );
+    let light = node(&renderer, "Light switch states").bounds().unwrap();
+    let dark = node(&renderer, "Dark switch states").bounds().unwrap();
+    assert_eq!(
+        (light.x0, light.y0, light.width(), light.height()),
+        (0.0, 0.0, 1024.0, 300.0)
+    );
+    assert_eq!((dark.y0, dark.height()), (300.0, 300.0));
+    let control = node(&renderer, "Light Enabled selected switch state")
+        .bounds()
+        .unwrap();
+    assert_eq!(
+        (control.x0, control.y0, control.width(), control.height()),
+        (132.0, 109.0, 52.0, 48.0)
+    );
+    click(&mut renderer, "Light Enabled selected switch state");
+    assert_eq!(
+        node(&renderer, "Light Enabled selected switch state").toggled(),
+        Some(Toggled::False)
+    );
+    assert_eq!(
+        node(&renderer, "Dark Enabled selected switch state").toggled(),
+        Some(Toggled::True)
+    );
+    let pointer = PxPosition::from_f32_xy(332.0, 145.0);
+    renderer.pointer_move(MOUSE_POINTER_ID, pointer);
+    renderer.pointer_press(MOUSE_POINTER_ID, pointer, PressKeyEventType::Left);
+    renderer.pointer_release(MOUSE_POINTER_ID, pointer, PressKeyEventType::Left);
+    renderer.frames(60);
+    assert_eq!(
+        node(&renderer, "Light Hovered selected switch state").toggled(),
+        Some(Toggled::False),
+        "the decorative hand must not intercept a real switch press"
+    );
+    assert_eq!(
+        node(&renderer, "Dark Hovered selected switch state").toggled(),
+        Some(Toggled::True)
+    );
+    click(&mut renderer, "Light Disabled selected switch state");
+    assert_eq!(
+        node(&renderer, "Light Disabled selected switch state").toggled(),
+        Some(Toggled::True)
+    );
+    let (id, _) = renderer
+        .accessibility_snapshot()
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| crate::has_label(&node, "Light Focused selected switch state"))
+        .unwrap();
+    assert!(renderer.accessibility_action(id, Action::Focus));
+    renderer.frames(4);
+    assert_eq!(renderer.accessibility_snapshot().unwrap().focus, id);
+    assert_eq!(
+        node(&renderer, "Light Focused selected switch state").toggled(),
+        Some(Toggled::True),
+        "requesting accessibility focus must not toggle the switch"
+    );
+    renderer.resize(512, 760);
+    renderer.frames(8);
+    let narrow = node(&renderer, "Light Enabled selected switch state")
+        .bounds()
+        .unwrap();
+    assert_eq!(
+        (narrow.x0, narrow.y0, narrow.width(), narrow.height()),
+        (66.0, 54.5, 26.0, 24.0)
+    );
+    click(&mut renderer, "Light Enabled selected switch state");
+    assert_eq!(
+        node(&renderer, "Light Enabled selected switch state").toggled(),
+        Some(Toggled::True)
+    );
+    assert_eq!(
+        node(&renderer, "Dark Enabled selected switch state").toggled(),
+        Some(Toggled::True)
+    );
+}
