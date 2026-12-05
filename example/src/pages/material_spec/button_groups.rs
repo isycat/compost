@@ -4,7 +4,7 @@
 //!
 //! Compare standard and connected groups, selection policies and measurements.
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -25,10 +25,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{
+use compost_foundation::modifier::{
     InteractionVisualState, ModifierExt as _, Padding, SemanticsArgs,
 };
-use tessera_ui::{CallbackWith, Color, Dp, Modifier, RenderSlot, remember, tessera, use_context};
+use compost_ui::{CallbackWith, Color, Dp, Modifier, RenderSlot, compost, remember, use_context};
 
 use crate::res::I18N;
 
@@ -153,7 +153,7 @@ fn label_items() -> Vec<Item> {
     ]
 }
 
-#[tessera]
+#[compost]
 pub(super) fn button_groups_spec(
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
 ) {
@@ -250,7 +250,7 @@ pub(super) fn button_groups_spec(
 }
 
 /// Numbered caption list under a figure, matching the figure markers.
-#[tessera]
+#[compost]
 fn legend(items: Vec<String>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -270,7 +270,7 @@ fn legend(items: Vec<String>) {
 
 /// A figure row with a leading numbered marker.
 
-#[tessera]
+#[compost]
 fn guidance(#[prop(into)] mark: String, #[prop(into)] note: String, color: Color) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     gap(Dp(16.0));
@@ -299,7 +299,7 @@ fn guidance(#[prop(into)] mark: String, #[prop(into)] note: String, color: Color
 }
 
 /// Renders one native button group with explicit items and configuration.
-#[tessera]
+#[compost]
 fn group(
     items: Vec<Item>,
     style: ButtonGroupsStyle,
@@ -362,7 +362,7 @@ fn group(
     }
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     bullets(vec![
         "ui-two-variants-standard-and-connected".into(),
@@ -408,7 +408,7 @@ fn overview() {
     caption("ui-button-groups-can-contain-buttons-and-icon-buttons");
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     panel(RenderSlot::new(move || {
         row()
@@ -483,7 +483,7 @@ fn variants() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     panel(RenderSlot::new(move || {
         column()
@@ -565,7 +565,7 @@ fn configurations() {
     playground();
 }
 
-#[tessera]
+#[compost]
 fn playground() {
     let style = remember(|| ButtonGroupsStyle::Standard);
     let size = remember(|| ButtonGroupsSize::Medium);
@@ -744,7 +744,7 @@ fn playground() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     let connected = remember(|| false);
     let size = remember(|| ButtonGroupsSize::ExtraSmall);
@@ -908,7 +908,7 @@ fn tokens() {
     }
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     prose(
         "ui-button-groups-are-invisible-containers-that-add-padding-between-buttons-and-modify-button",
@@ -1127,7 +1127,7 @@ fn anatomy() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn selection_and_activation() {
     prose(
         "ui-standard-button-groups-add-interaction-between-adjacent-buttons-when-a-button-is-selected",
@@ -1180,7 +1180,7 @@ fn selection_and_activation() {
 
 /// One labelled state row; `state` indexes [`STATES`], `number` is its legend
 /// marker, and pressed rows show the pressed shape and width.
-#[tessera]
+#[compost]
 fn state_row(style: ButtonGroupsStyle, state: usize, number: usize, selected: bool) {
     marked(
         number,
@@ -1206,7 +1206,7 @@ fn state_row(style: ButtonGroupsStyle, state: usize, number: usize, selected: bo
     gap(Dp(12.0));
 }
 
-#[tessera]
+#[compost]
 fn state_figure(style: ButtonGroupsStyle, selected: bool, states: Vec<usize>) {
     panel(RenderSlot::new(move || {
         let states = states.clone();
@@ -1221,7 +1221,7 @@ fn state_figure(style: ButtonGroupsStyle, selected: bool, states: Vec<usize>) {
     gap(Dp(16.0));
 }
 
-#[tessera]
+#[compost]
 fn states() {
     subheading("ui-standard-button-group".into());
     gap(Dp(16.0));
@@ -1261,7 +1261,7 @@ fn states() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     subheading("ui-standard-button-group".into());
     gap(Dp(16.0));
@@ -1397,7 +1397,7 @@ fn measurements() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn density() {
     prose("ui-button-groups-adapt-to-density-of-the-buttons-inside");
     gap(Dp(24.0));
@@ -1421,7 +1421,7 @@ fn density() {
     );
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose("ui-there-are-two-variants-of-button-groups-standard-and-connected");
     gap(Dp(16.0));
@@ -1541,7 +1541,7 @@ fn usage() {
     );
 }
 
-#[tessera]
+#[compost]
 fn guidelines_anatomy() {
     subheading("ui-container".into());
     gap(Dp(16.0));
@@ -1610,7 +1610,7 @@ fn guidelines_anatomy() {
     );
 }
 
-#[tessera]
+#[compost]
 fn adaptive() {
     prose(
         "ui-adaptive-design-allows-an-interface-to-respond-or-change-based-on-context-such-as-the-user",
@@ -1713,7 +1713,7 @@ fn adaptive() {
     );
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     subheading("ui-pressed".into());
     gap(Dp(16.0));
@@ -1787,7 +1787,7 @@ fn behavior() {
     caption("ui-selected-buttons-should-change-shape");
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-with-assistive-technology");
     gap(Dp(16.0));
@@ -1797,7 +1797,7 @@ fn use_cases() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose("ui-each-button-in-a-group-should-have-a-minimum-48x48dp-target");
     gap(Dp(8.0));
@@ -1850,7 +1850,7 @@ fn interaction_style() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn keyboard_navigation() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -1868,7 +1868,7 @@ fn keyboard_navigation() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-the-button-group-container-doesn-t-need-to-be-labeled-label-each-button-according-to-the-b",

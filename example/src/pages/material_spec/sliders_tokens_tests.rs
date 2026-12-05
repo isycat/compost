@@ -1,21 +1,21 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
     md3::{modifier::ModifierExt as _, scrollable::ScrollableController, theme::material_theme},
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
     Dp, Modifier, PxPosition, State,
     accesskit::{Action, Node, NodeId, Role, Toggled},
-    remember, tessera,
+    compost, remember,
     testing::UiTest,
 };
 
 use super::tokens;
 
-#[tessera]
+#[compost]
 fn fixture() {
     material_theme().child(|| {
         boxed()
@@ -29,8 +29,8 @@ fn fixture() {
     });
 }
 
-#[tessera]
-fn scrolling_fixture(output: tessera_ui::testing::TestProbe<Option<State<ScrollableController>>>) {
+#[compost]
+fn scrolling_fixture(output: compost_ui::testing::TestProbe<Option<State<ScrollableController>>>) {
     let scroll = remember(ScrollableController::new);
     output.set(Some(scroll));
     material_theme().child(move || {
@@ -193,7 +193,7 @@ fn token_selector_switches_all_sets_and_accordion_controls_hide_and_restore_rows
 
 #[test]
 fn translated_expanded_tokens_keep_bounds_and_popup_on_selector() {
-    let output = tessera_ui::testing::TestProbe::default();
+    let output = compost_ui::testing::TestProbe::default();
     let mut renderer = UiTest::new()
         .viewport(1100, 600)
         .content(|| scrolling_fixture(output.clone()));

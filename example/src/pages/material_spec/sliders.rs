@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -21,10 +21,10 @@ use tessera_components::{
     row::row,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, modifier::FocusModifierExt as _,
-    remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{InteractionVisualState, ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -44,7 +44,7 @@ const SIZES: [SliderSize; 5] = [
     SliderSize::ExtraLarge,
 ];
 
-#[tessera]
+#[compost]
 pub(super) fn slider_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article("ui-sliders","ui-sliders-allow-users-to-make-selections-from-a-range-of-values",vec![
         section("ui-variants",RenderSlot::new(variants)),
@@ -88,12 +88,12 @@ fn section(title: &'static str, content: RenderSlot) -> SpecSection {
     SpecSection { title, content }
 }
 
-#[tessera]
+#[compost]
 fn prose(#[prop(into)] content: String) {
     text(I18N.text(content)).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn immediate_example() {
     let value = remember(|| 0.5_f32);
     column()
@@ -120,7 +120,7 @@ fn immediate_example() {
         });
 }
 
-#[tessera]
+#[compost]
 fn value_example(editor: Option<State<TextInputController>>) {
     let value = remember(|| 0.5_f32);
     let invalid = remember(|| false);
@@ -148,7 +148,7 @@ fn value_example(editor: Option<State<TextInputController>>) {
                     invalid.set(false);
                 })
                 .accessibility_label(I18N.text("ui-keyboard-adjustable-value"));
-            tessera_components::spacer::spacer().modifier(Modifier::new().width(Dp(24.0)));
+            compost_components::spacer::spacer().modifier(Modifier::new().width(Dp(24.0)));
             text_field()
                 .outlined()
                 .controller(editor)
@@ -180,13 +180,13 @@ fn value_example(editor: Option<State<TextInputController>>) {
             .style(type_style(12.0, 16.0))
             .color(scheme.error)
             .modifier(Modifier::new().semantics(SemanticsArgs {
-                role: Some(tessera_ui::accesskit::Role::Alert),
+                role: Some(compost_ui::accesskit::Role::Alert),
                 ..Default::default()
             }));
     }
 }
 
-#[tessera]
+#[compost]
 fn orientation_examples() {
     let standard = remember(|| 0.5_f32);
     let centered = remember(|| 0.25_f32);
@@ -209,7 +209,7 @@ fn orientation_examples() {
         });
 }
 
-#[tessera]
+#[compost]
 fn inset_examples() {
     let value = remember(|| 0.5_f32);
     slider(value.get())
@@ -224,7 +224,7 @@ fn inset_examples() {
         .accessibility_label(I18N.text("ui-inset-icon-volume"));
 }
 
-#[tessera]
+#[compost]
 fn sample(
     label: String,
     kind: usize,
@@ -247,7 +247,7 @@ fn sample(
                     .children(move || {
                         if let Some(painter) = &leading_icon {
                             icon().painter(painter.clone()).size(Dp(24.0)).tint(INK);
-                            tessera_components::spacer::spacer()
+                            compost_components::spacer::spacer()
                                 .modifier(Modifier::new().width(Dp(12.0)));
                         }
                         text(I18N.text(&(label))).style(if leading_icon.is_some() {
@@ -290,7 +290,7 @@ fn sample(
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn hero() {
     surface()
         .style(srgb(202, 78, 243).into())
@@ -345,7 +345,7 @@ pub(super) fn hero() {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn variants() {
     variants_figure();
     gap(Dp(16.0));
@@ -363,7 +363,7 @@ pub(super) fn variants() {
     }
 }
 
-#[tessera]
+#[compost]
 fn variants_figure() {
     slider_canvas(
         1024.0,
@@ -402,7 +402,7 @@ fn variants_figure() {
                                     .size(Dp(40.0), Dp(40.0))
                                     .background_with_shape(scheme.inverse_surface, Shape::Ellipse)
                                     .semantics(SemanticsArgs {
-                                        role: Some(tessera_ui::accesskit::Role::Note),
+                                        role: Some(compost_ui::accesskit::Role::Note),
                                         label: Some(I18N.format(
                                             "ui-slider-variant-marker-value",
                                             [("v0", (index + 1).into())],
@@ -422,7 +422,7 @@ fn variants_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn variant_specimen(index: usize, x: Dp, y: Dp, width: Dp) {
     let value = remember(|| if index == 1 { 0.25_f32 } else { 0.5 });
     let range = remember(|| (0.2_f32, 0.6_f32));
@@ -453,7 +453,7 @@ fn variant_specimen(index: usize, x: Dp, y: Dp, width: Dp) {
         });
 }
 
-#[tessera]
+#[compost]
 fn number(value: usize) {
     surface()
         .style(INK.into())
@@ -471,7 +471,7 @@ fn number(value: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn configurations() {
     configuration_figure(false);
     gap(Dp(16.0));
@@ -485,7 +485,7 @@ pub(super) fn configurations() {
     configuration_legend(3, "ui-value-indicator".into());
 }
 
-#[tessera]
+#[compost]
 fn configuration_legend(number: usize, label: String) {
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -498,7 +498,7 @@ fn configuration_legend(number: usize, label: String) {
     gap(Dp(12.0));
 }
 
-#[tessera]
+#[compost]
 fn configuration_number(number: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -515,14 +515,14 @@ fn configuration_number(number: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn configuration_marker(number: usize, x: Dp, y: Dp) {
     boxed()
         .modifier(
             Modifier::new()
                 .offset(Dp(x.0 - 12.0), Dp(y.0 - 12.0))
                 .semantics(SemanticsArgs {
-                    role: Some(tessera_ui::accesskit::Role::Note),
+                    role: Some(compost_ui::accesskit::Role::Note),
                     label: Some(I18N.format(
                         "ui-slider-configuration-marker-value",
                         [("v0", (number).into())],
@@ -536,7 +536,7 @@ fn configuration_marker(number: usize, x: Dp, y: Dp) {
         });
 }
 
-#[tessera]
+#[compost]
 fn configuration_figure(optional: bool) {
     slider_canvas(
         1024.0,
@@ -668,7 +668,7 @@ fn configuration_figure(optional: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn configuration_slider(
     label: String,
     size: SliderSize,
@@ -710,12 +710,12 @@ fn configuration_slider(
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn tokens() {
     super::sliders_tokens::tokens();
 }
 
-#[tessera]
+#[compost]
 pub(super) fn anatomy() {
     slider_figure(false);
     gap(Dp(16.0));
@@ -731,7 +731,7 @@ pub(super) fn anatomy() {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn colors() {
     color_figure();
     gap(Dp(24.0));
@@ -755,7 +755,7 @@ pub(super) fn colors() {
     }
 }
 
-#[tessera]
+#[compost]
 fn color_figure() {
     slider_canvas(
         1024.0,
@@ -793,7 +793,7 @@ fn color_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn color_panel(width: Dp, height: Dp, dark: bool) {
     let geometry = remember(PreciseGeometry::new);
     let value = remember(|| 0.5_f32);
@@ -872,7 +872,7 @@ fn color_panel(width: Dp, height: Dp, dark: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn color_marker(number: usize, center_x: Dp, center_y: Dp, dark: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -883,7 +883,7 @@ fn color_marker(number: usize, center_x: Dp, center_y: Dp, dark: bool) {
                 .size(Dp(24.0), Dp(32.0))
                 .background_with_shape(scheme.inverse_surface, Shape::CAPSULE)
                 .semantics(SemanticsArgs {
-                    role: Some(tessera_ui::accesskit::Role::Note),
+                    role: Some(compost_ui::accesskit::Role::Note),
                     label: Some(
                         I18N.format(
                             "ui-slider-color-marker-value-value",
@@ -908,7 +908,7 @@ fn color_marker(number: usize, center_x: Dp, center_y: Dp, dark: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn color_annotations(
     geometry: State<PreciseGeometry>,
     value: f32,
@@ -923,7 +923,7 @@ fn color_annotations(
     );
 }
 
-#[tessera]
+#[compost]
 fn color_annotation_geometry(
     values: std::collections::BTreeMap<&'static str, Rect>,
     value: f32,
@@ -970,7 +970,7 @@ fn color_annotation_geometry(
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn states() {
     state_figure();
     gap(Dp(16.0));
@@ -988,7 +988,7 @@ pub(super) fn states() {
     }
 }
 
-#[tessera]
+#[compost]
 fn state_figure() {
     slider_canvas(
         1024.0,
@@ -1026,7 +1026,7 @@ fn state_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn state_panel(width: Dp, height: Dp, dark: bool) {
     let scale = width.0 / 512.0;
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -1046,7 +1046,7 @@ fn state_panel(width: Dp, height: Dp, dark: bool) {
     });
 }
 
-#[tessera]
+#[compost]
 fn state_specimen(
     index: usize,
     label: String,
@@ -1095,7 +1095,7 @@ fn state_specimen(
                 .size(Dp(24.0), Dp(24.0))
                 .background_with_shape(scheme.inverse_surface, Shape::Ellipse)
                 .semantics(SemanticsArgs {
-                    role: Some(tessera_ui::accesskit::Role::Note),
+                    role: Some(compost_ui::accesskit::Role::Note),
                     label: Some(
                         I18N.format(
                             "ui-slider-state-marker-value-value",
@@ -1120,7 +1120,7 @@ fn state_specimen(
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn measurements() {
     slider_figure(true);
     gap(Dp(32.0));
@@ -1177,7 +1177,7 @@ pub(super) fn measurements() {
         .color(INK);
 }
 
-#[tessera]
+#[compost]
 fn slider_figure(measurements: bool) {
     if measurements {
         slider_measurement_figure();
@@ -1251,7 +1251,7 @@ fn slider_figure(measurements: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn figure_grid(width: Dp, height: Dp) {
     let mut path = String::new();
     for row in 1..(height.0 / 8.0).ceil() as usize {
@@ -1268,7 +1268,7 @@ fn figure_grid(width: Dp, height: Dp) {
     );
 }
 
-#[tessera]
+#[compost]
 fn slider_annotations(
     geometry: State<PreciseGeometry>,
     value: f32,
@@ -1298,7 +1298,7 @@ fn handle_center_x(rect: Rect, value: f32, controller: State<SliderController>) 
     rect.x + Dp::from_pixels_f32(center).0
 }
 
-#[tessera]
+#[compost]
 fn slider_annotation_geometry(
     values: std::collections::BTreeMap<&'static str, Rect>,
     value: f32,
@@ -1363,7 +1363,7 @@ fn slider_annotation_geometry(
     annotations::lines(Dp(root.w), Dp(root.h), svg);
 }
 
-#[tessera]
+#[compost]
 fn slider_measurement_figure() {
     slider_canvas(
         1024.0,
@@ -1441,7 +1441,7 @@ fn slider_measurement_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn slider_measurement_annotations(
     geometry: State<PreciseGeometry>,
     first: f32,
@@ -1458,7 +1458,7 @@ fn slider_measurement_annotations(
     );
 }
 
-#[tessera]
+#[compost]
 fn slider_measurement_geometry(
     values: std::collections::BTreeMap<&'static str, Rect>,
     first: f32,
@@ -1539,7 +1539,7 @@ fn measurement_span(svg: &mut String, x: f64, y: f64, length: f64, vertical: boo
     ));
 }
 
-#[tessera]
+#[compost]
 fn slider_size_figure() {
     slider_canvas(
         1022.0,
@@ -1583,7 +1583,7 @@ fn slider_size_figure() {
     text("1  XS     2  S     3  M     4  L     5  XL").style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn size_specimen(
     geometry: State<PreciseGeometry>,
     index: usize,
@@ -1627,7 +1627,7 @@ fn size_specimen(
         });
 }
 
-#[tessera]
+#[compost]
 fn size_annotations(
     geometry: State<PreciseGeometry>,
     index: usize,
@@ -1642,7 +1642,7 @@ fn size_annotations(
     );
 }
 
-#[tessera]
+#[compost]
 fn size_annotation_geometry(
     values: std::collections::BTreeMap<&'static str, Rect>,
     index: usize,
@@ -1710,7 +1710,7 @@ fn size_annotation_geometry(
                 .offset(Dp(handle - 12.0), Dp(marker_y - 12.0))
                 .background_with_shape(scheme.inverse_surface, Shape::Ellipse)
                 .semantics(SemanticsArgs {
-                    role: Some(tessera_ui::accesskit::Role::Note),
+                    role: Some(compost_ui::accesskit::Role::Note),
                     label: Some(
                         I18N.format("ui-slider-size-marker-value", [("v0", (index + 1).into())]),
                     ),
@@ -1761,9 +1761,9 @@ fn size_annotation_geometry(
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod size_figure_tests {
-    use tessera_components::md3::modifier::ModifierExt as _;
+    use compost_components::md3::modifier::ModifierExt as _;
 
-    use tessera_ui::{
+    use compost_ui::{
         MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
         accesskit::{Action, Node, NodeId, Role},
         testing::UiTest,
@@ -1771,13 +1771,13 @@ mod size_figure_tests {
 
     use super::*;
 
-    #[tessera]
+    #[compost]
     fn narrow_configuration_fixture(
-        output: tessera_ui::testing::TestProbe<
-            Option<State<tessera_components::md3::scrollable::ScrollableController>>,
+        output: compost_ui::testing::TestProbe<
+            Option<State<compost_components::md3::scrollable::ScrollableController>>,
         >,
     ) {
-        let scroll = remember(tessera_components::md3::scrollable::ScrollableController::default);
+        let scroll = remember(compost_components::md3::scrollable::ScrollableController::default);
         output.set(Some(scroll));
         material_theme().child(move || {
             boxed()
@@ -1792,7 +1792,7 @@ mod size_figure_tests {
                         .modifier(Modifier::new().fill_max_width())
                         .children(|| {
                             configuration_figure(true);
-                            tessera_components::spacer::spacer()
+                            compost_components::spacer::spacer()
                                 .modifier(Modifier::new().height(Dp(400.0)));
                         });
                 });
@@ -1802,7 +1802,7 @@ mod size_figure_tests {
     #[test]
     #[ignore = "Requires a native GPU adapter for scaled slider input and value indicators"]
     fn narrow_native_configuration_maps_drag_and_value_indicator_without_scrolling() {
-        let output = tessera_ui::testing::TestProbe::default();
+        let output = compost_ui::testing::TestProbe::default();
         let mut renderer = UiTest::new()
             .viewport(640, 350)
             .rendered(crate::TestPipelines)
@@ -1818,7 +1818,7 @@ mod size_figure_tests {
         assert_eq!(control.y0, 156.875);
         let scroll = output.get().unwrap();
         let before =
-            scroll.with(tessera_components::md3::scrollable::ScrollableController::child_position);
+            scroll.with(compost_components::md3::scrollable::ScrollableController::child_position);
         let start = PxPosition::from_f32_xy(
             ((control.x0 + control.x1) * 0.5) as f32,
             ((control.y0 + control.y1) * 0.5) as f32,
@@ -1889,10 +1889,10 @@ mod size_figure_tests {
                 background += usize::from(contrast < 8);
             }
         }
-        if let Some(directory) = std::env::var_os("TESSERA_MENU_QA_DIR") {
+        if let Some(directory) = std::env::var_os("COMPOST_MENU_QA_DIR") {
             let directory = std::path::PathBuf::from(directory);
             std::fs::create_dir_all(&directory).unwrap();
-            tessera_ui::headless::write_png_file(
+            compost_ui::headless::write_png_file(
                 directory.join("slider-narrow-indicator80.png"),
                 640,
                 350,
@@ -1919,12 +1919,12 @@ mod size_figure_tests {
             "the surrounding figure must remain distinct from the inverse indicator surface"
         );
         assert_eq!(
-            scroll.with(tessera_components::md3::scrollable::ScrollableController::child_position),
+            scroll.with(compost_components::md3::scrollable::ScrollableController::child_position),
             before
         );
     }
 
-    #[tessera]
+    #[compost]
     fn fixture() {
         material_theme().child(|| {
             boxed()
@@ -2020,8 +2020,8 @@ mod size_figure_tests {
         );
     }
 
-    #[tessera]
-    fn value_fixture(output: tessera_ui::testing::TestProbe<Option<State<TextInputController>>>) {
+    #[compost]
+    fn value_fixture(output: compost_ui::testing::TestProbe<Option<State<TextInputController>>>) {
         let editor = remember(|| {
             let mut editor = TextInputController::new(Dp(16.0), Some(Dp(24.0)));
             editor.set_text("50");
@@ -2046,7 +2046,7 @@ mod size_figure_tests {
     #[test]
     #[ignore = "Requires a native GPU adapter for actual slider, field and focus routing"]
     fn external_value_field_synchronizes_both_directions_and_follows_the_slider_in_focus_order() {
-        let output = tessera_ui::testing::TestProbe::default();
+        let output = compost_ui::testing::TestProbe::default();
         let mut renderer = UiTest::new()
             .viewport(640, 160)
             .rendered(crate::TestPipelines)
@@ -2068,8 +2068,8 @@ mod size_figure_tests {
             Role::Slider,
             Action::Focus,
         );
-        assert!(tessera_ui::focus::request_move_focus(
-            tessera_ui::FocusDirection::Next
+        assert!(compost_ui::focus::request_move_focus(
+            compost_ui::FocusDirection::Next
         ));
         renderer.frames(4);
         let snapshot = renderer.accessibility_snapshot().unwrap();
@@ -2182,7 +2182,7 @@ mod size_figure_tests {
         }
     }
 
-    #[tessera]
+    #[compost]
     fn color_fixture() {
         material_theme().child(|| {
             boxed()
@@ -2279,7 +2279,7 @@ mod size_figure_tests {
         );
     }
 
-    #[tessera]
+    #[compost]
     fn anatomy_fixture() {
         material_theme().child(|| {
             boxed()
@@ -2351,7 +2351,7 @@ mod size_figure_tests {
         );
     }
 
-    #[tessera]
+    #[compost]
     fn configuration_fixture(optional: bool) {
         material_theme().child(move || {
             boxed()
@@ -2376,13 +2376,13 @@ mod size_figure_tests {
                 .rendered(crate::TestPipelines)
                 .content(move || configuration_fixture(optional));
             renderer.frames(6);
-            if let Some(directory) = std::env::var_os("TESSERA_SLIDER_QA_DIR") {
+            if let Some(directory) = std::env::var_os("COMPOST_SLIDER_QA_DIR") {
                 let file = if optional {
                     "slider-optional-configurations-native.png"
                 } else {
                     "slider-orientation-size-configurations-native.png"
                 };
-                tessera_ui::headless::write_png_file(
+                compost_ui::headless::write_png_file(
                     std::path::Path::new(&directory).join(file),
                     1100,
                     800,
@@ -2470,7 +2470,7 @@ mod size_figure_tests {
     }
 }
 
-#[tessera]
+#[compost]
 fn slider_canvas(canonical_width: f64, canonical_height: f64, child: RenderSlot) {
     let available_width = remember(move || Dp(canonical_width));
     let scale = (available_width.get().0 / canonical_width) as f32;

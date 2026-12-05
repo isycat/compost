@@ -1,0 +1,47 @@
+[package]
+name = "compost-components"
+version = "4.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Official components for compost-ui, including Material Design 3."
+build = "build.rs"
+
+[package.metadata.compost.release]
+previous-names = ["compost-ui-basic-components"]
+
+[dependencies]
+bytemuck.workspace = true
+encase.workspace = true
+etagere.workspace = true
+glam = { workspace = true, features = ["encase-013"] }
+glyphon.workspace = true
+image = { workspace = true, features = ["png", "jpeg"] }
+lru.workspace = true
+lyon_geom.workspace = true
+lyon_path.workspace = true
+lyon_tessellation.workspace = true
+material-color-utilities.workspace = true
+parking_lot = { workspace = true, features = ["arc_lock"] }
+smallvec.workspace = true
+compost-foundation.workspace = true
+compost-i18n.workspace = true
+compost-platform.workspace = true
+compost-ui.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+unicode-linebreak.workspace = true
+unicode-segmentation.workspace = true
+usvg.workspace = true
+wuff = { workspace = true, features = ["brotli"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys = { workspace = true, features = ["Response", "Window"] }
+
+[build-dependencies]
+compost-build.workspace = true
+
+[dev-dependencies]
+compost-ui = { workspace = true, features = ["testing", "headless"] }

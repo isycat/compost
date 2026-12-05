@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     md3::{
@@ -19,10 +19,10 @@ use tessera_components::{
     shape_def::{RoundedCorner, Shape},
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, Modifier, PlacementModifierNode, PxPosition, State, accesskit::Role,
-    modifier::ModifierCapabilityExt as _, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, Modifier, PlacementModifierNode, PxPosition, State, accesskit::Role, compost,
+    modifier::ModifierCapabilityExt as _, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -59,7 +59,7 @@ fn watch_color(geometry: State<PreciseGeometry>, dark: bool, name: &'static str)
     })
 }
 
-#[tessera]
+#[compost]
 pub(super) fn sheet_colors(side: bool, modal: bool, notice: Option<State<String>>) {
     let notice = if let Some(notice) = notice {
         notice
@@ -70,7 +70,7 @@ pub(super) fn sheet_colors(side: bool, modal: bool, notice: Option<State<String>
     sheet_canvas(
         1024.0,
         half_height * 2.0,
-        tessera_ui::RenderSlot::new(move || {
+        compost_ui::RenderSlot::new(move || {
             boxed()
                 .modifier(Modifier::new().fill_max_size().clip_to_bounds())
                 .children(move || {
@@ -90,7 +90,7 @@ pub(super) fn sheet_colors(side: bool, modal: bool, notice: Option<State<String>
     }
 }
 
-#[tessera]
+#[compost]
 fn color_half(side: bool, modal: bool, dark: bool, notice: State<String>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let height: f64 = if side { 440.5 } else { 502.5 };
@@ -256,7 +256,7 @@ fn color_half(side: bool, modal: bool, dark: bool, notice: State<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn grid(height: f64, dark: bool) {
     let tone = if dark { "#79747e" } else { "#aea9b4" };
     let mut svg = String::new();
@@ -268,7 +268,7 @@ fn grid(height: f64, dark: bool) {
     annotations::lines(Dp(1024.0), Dp(height.ceil()), svg);
 }
 
-#[tessera]
+#[compost]
 fn color_annotations(side: bool, modal: bool, dark: bool, geometry: State<PreciseGeometry>) {
     annotation_content(
         side,
@@ -278,7 +278,7 @@ fn color_annotations(side: bool, modal: bool, dark: bool, geometry: State<Precis
     );
 }
 
-#[tessera]
+#[compost]
 fn annotation_content(side: bool, modal: bool, dark: bool, values: BTreeMap<&'static str, Rect>) {
     let Some(root) = values.get("figure") else {
         return;
@@ -408,7 +408,7 @@ fn outline(svg: &mut String, rect: Rect, stroke: &str) {
     }
 }
 
-#[tessera]
+#[compost]
 fn marker(number: usize, side: bool, dark: bool, x: f64, y: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()

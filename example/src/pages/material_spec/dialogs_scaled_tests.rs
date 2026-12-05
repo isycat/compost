@@ -1,18 +1,19 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
     md3::{modifier::ModifierExt as _, scrollable::ScrollableController, theme::material_theme},
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
     CursorEventContent, Dp, GestureState, MOUSE_POINTER_ID, Modifier, PlacementModifierNode,
     PointerChange, PressKeyEventType, PxPosition, ScrollDeltaUnit, ScrollEventContent,
     ScrollEventSource, State,
     accesskit::{Node, Role},
+    compost,
     modifier::ModifierCapabilityExt as _,
-    remember, tessera,
+    remember,
     testing::UiTest,
 };
 
@@ -27,10 +28,10 @@ impl PlacementModifierNode for FractionalOrigin {
     }
 }
 
-#[tessera]
+#[compost]
 fn fixture(
     scene: usize,
-    output: tessera_ui::testing::TestProbe<Option<State<ScrollableController>>>,
+    output: compost_ui::testing::TestProbe<Option<State<ScrollableController>>>,
 ) {
     let scroll = remember(ScrollableController::new);
     output.set(Some(scroll));
@@ -153,7 +154,7 @@ fn assert_geometry(renderer: &UiTest, scene: usize, scale: f32) {
 
 fn exercise(scenes: &[usize]) {
     for &scene in scenes {
-        let output = tessera_ui::testing::TestProbe::default();
+        let output = compost_ui::testing::TestProbe::default();
         let mut renderer = UiTest::new()
             .viewport(640, 800)
             .content(|| fixture(scene, output.clone()));

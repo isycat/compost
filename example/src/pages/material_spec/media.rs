@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -8,8 +8,8 @@ use tessera_components::{
     row::row,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{Dp, Modifier, accesskit::Role, tessera};
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{Dp, Modifier, accesskit::Role, compost};
 
 use crate::res::I18N;
 
@@ -67,8 +67,8 @@ pub(crate) const FONTS: Fonts = Fonts(&[
 
 #[cfg(test)]
 pub(super) fn load_fonts() {
-    use tessera_ui::TesseraPackage;
-    Fonts(FONTS.0).register(&mut tessera_ui::EntryRegistry::new());
+    use compost_ui::CompostPackage;
+    Fonts(FONTS.0).register(&mut compost_ui::EntryRegistry::new());
 }
 
 pub(super) fn page_media(title: &str) -> Option<PageMedia> {
@@ -411,7 +411,7 @@ pub(super) fn page_media(title: &str) -> Option<PageMedia> {
     })
 }
 
-#[tessera]
+#[compost]
 pub(super) fn picture(#[prop(into)] title: String, width: Dp, height: Dp, thumbnail: Option<bool>) {
     if let Some(media) = page_media(&title) {
         let thumbnail = thumbnail.unwrap_or(false);
@@ -449,7 +449,7 @@ pub(super) fn picture(#[prop(into)] title: String, width: Dp, height: Dp, thumbn
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn page_header(
     #[prop(into)] title: String,
     #[prop(into)] description: String,
@@ -484,7 +484,7 @@ pub(super) fn page_header(
                             compact,
                             true,
                         );
-                        tessera_components::spacer::spacer()
+                        compost_components::spacer::spacer()
                             .modifier(Modifier::new().width(Dp(8.0)));
                         picture(title.clone(), Dp(cell_width), Dp(544.0));
                     });
@@ -506,7 +506,7 @@ pub(super) fn page_header(
         });
 }
 
-#[tessera]
+#[compost]
 fn header_title(title: String, description: String, width: Dp, compact: bool, wide: bool) {
     let inset = if compact { Dp(32.0) } else { Dp(56.0) };
     let mut modifier = Modifier::new().width(width);

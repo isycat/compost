@@ -6,7 +6,7 @@
 //! Compare linear and circular progress, wavy expressive shapes and reporting
 //! states.
 
-use tessera_components::{
+use compost_components::{
     column::column,
     flow_row::flow_row,
     md3::{
@@ -16,8 +16,8 @@ use tessera_components::{
         wavy_progress::{circular_wavy_progress_indicator, linear_wavy_progress_indicator},
     },
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Dp, Modifier, RenderSlot, launch_once, remember, tessera, with_frame_time};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Dp, Modifier, RenderSlot, compost, launch_once, remember, with_frame_time};
 
 use crate::res::I18N;
 
@@ -27,7 +27,7 @@ use super::{
     gap, panel, scheme_panel, spec_table, subheading, type_style,
 };
 
-#[tessera]
+#[compost]
 pub(super) fn progress_indicators_spec(
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
 ) {
@@ -131,7 +131,7 @@ pub(super) fn progress_indicators_spec(
     });
 }
 
-#[tessera]
+#[compost]
 fn linear_sample(
     #[prop(into)] label: String,
     determinate: bool,
@@ -163,7 +163,7 @@ fn linear_sample(
     }
 }
 
-#[tessera]
+#[compost]
 fn circular_sample(
     #[prop(into)] label: String,
     determinate: bool,
@@ -202,7 +202,7 @@ fn circular_sample(
     }
 }
 
-#[tessera]
+#[compost]
 fn auto_determinate() {
     let progress = remember(|| 0.0_f32);
     let running = remember(|| true);
@@ -276,7 +276,7 @@ fn auto_determinate() {
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_intro() {
     prose(
         "ui-progress-indicators-express-an-unspecified-wait-time-or-display-the-length-of-a-process-us",
@@ -327,7 +327,7 @@ fn overview_intro() {
     }
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     prose(
         "ui-two-shapes-cover-four-combinations-a-linear-or-circular-track-each-with-a-determinate-or-i",
@@ -388,7 +388,7 @@ fn variants() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     let wavy = remember(|| false);
     let thick = remember(|| false);
@@ -469,7 +469,7 @@ fn configurations() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     spec_table(
         vec!["ui-element".into(), "ui-token".into(), "ui-value".into()],
@@ -528,7 +528,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     prose(
         "ui-a-linear-progress-indicator-contains-a-track-an-active-indicator-and-a-stop-indicator",
@@ -554,7 +554,7 @@ fn anatomy() {
     prose("ui-circular-1-track-2-active-indicator");
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     for dark in [false, true] {
         scheme_panel(
@@ -604,7 +604,7 @@ fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     panel(RenderSlot::new(|| {
         linear_sample("ui-measurement-linear".to_owned(), true, 0.5, false, false);
@@ -635,7 +635,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn baseline_tokens() {
     spec_table(
         vec!["ui-token".into(), "ui-baseline-value".into()],
@@ -676,7 +676,7 @@ fn baseline_tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-show-progress-as-soon-as-a-process-starts-and-keep-the-indicator-visible-until-it-finishes",
@@ -707,7 +707,7 @@ fn usage() {
     auto_determinate();
 }
 
-#[tessera]
+#[compost]
 fn placement() {
     prose(
         "ui-place-a-linear-indicator-along-the-edge-of-the-container-it-describes-and-center-a-circula",
@@ -735,7 +735,7 @@ fn placement() {
     );
 }
 
-#[tessera]
+#[compost]
 fn responsive_layout() {
     prose(
         "ui-let-a-linear-indicator-stretch-with-its-container-and-keep-a-circular-indicator-at-its-fix",
@@ -754,7 +754,7 @@ fn responsive_layout() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn accessibility_use_cases() {
     prose("ui-people-should-be-able-to-use-assistive-technology-to");
     gap(Dp(16.0));
@@ -777,7 +777,7 @@ fn accessibility_use_cases() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn accessibility_interaction() {
     prose(
         "ui-a-determinate-indicator-publishes-its-value-through-the-progress-indicator-role-so-assisti",
@@ -802,7 +802,7 @@ fn accessibility_interaction() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn accessibility_labeling() {
     prose(
         "ui-name-the-process-rather-than-the-shape-a-determinate-indicator-reports-its-percentage-auto",

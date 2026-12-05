@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
-use tessera_components::md3::theme::material_theme;
-use tessera_ui::{
+use compost_components::md3::theme::material_theme;
+use compost_ui::{
     MOUSE_POINTER_ID, PxPosition,
     accesskit::{Node, NodeId, Role},
-    tessera,
+    compost,
     testing::UiTest,
 };
 
-#[tessera]
+#[compost]
 fn fixture() {
     material_theme().child(super::figure);
 }

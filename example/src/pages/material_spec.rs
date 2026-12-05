@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -11,8 +11,8 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{Color, Dp, Modifier, RenderSlot, tessera, use_context};
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{Color, Dp, Modifier, RenderSlot, compost, use_context};
 
 use crate::res::I18N;
 
@@ -108,12 +108,12 @@ fn type_style(size: f64, line: f64) -> TextStyle {
         ..Default::default()
     }
 }
-#[tessera]
+#[compost]
 fn gap(height: Dp) {
     spacer().modifier(Modifier::new().height(height));
 }
 
-#[tessera]
+#[compost]
 fn heading(label: String, compact: Option<bool>, level: Option<u8>) {
     let level = level.unwrap_or(2).clamp(2, 4);
     text(I18N.text(label))
@@ -125,25 +125,25 @@ fn heading(label: String, compact: Option<bool>, level: Option<u8>) {
             type_style(45.0, 52.0)
         })
         .modifier(Modifier::new().semantics(SemanticsArgs {
-            role: Some(tessera_ui::accesskit::Role::Heading),
+            role: Some(compost_ui::accesskit::Role::Heading),
             heading_level: Some(u32::from(level)),
             ..Default::default()
         }))
         .color(INK);
 }
 
-#[tessera]
+#[compost]
 fn subheading(label: String, level: Option<u8>) {
     text(I18N.text(label))
         .style(type_style(24.0, 32.0))
         .modifier(Modifier::new().semantics(SemanticsArgs {
-            role: Some(tessera_ui::accesskit::Role::Heading),
+            role: Some(compost_ui::accesskit::Role::Heading),
             heading_level: Some(u32::from(level.unwrap_or(3).clamp(3, 4))),
             ..Default::default()
         }));
 }
 
-#[tessera]
+#[compost]
 fn panel(content: RenderSlot) {
     surface()
         .style(PANEL.into())
@@ -161,7 +161,7 @@ fn panel(content: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn scheme_panel(dark: bool, content: RenderSlot) {
     material_theme()
         .theme(move || MaterialTheme::from_seed(ACCENT, dark))
@@ -197,7 +197,7 @@ fn scheme_panel(dark: bool, content: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn spec_table(headers: Vec<String>, rows: Vec<Vec<String>>) {
     let cells = rows
         .into_iter()
@@ -217,7 +217,7 @@ fn spec_table(headers: Vec<String>, rows: Vec<Vec<String>>) {
     spec_table_cells(headers, cells);
 }
 
-#[tessera]
+#[compost]
 fn spec_table_cells(headers: Vec<String>, cells: Vec<TextTableCell>) {
     let columns = headers.len();
     let mut values = headers
@@ -244,7 +244,7 @@ fn spec_table_cells(headers: Vec<String>, cells: Vec<TextTableCell>) {
         .header_background(PANEL);
 }
 
-#[tessera]
+#[compost]
 fn slider_spec(route: Option<article::ArticleRoute>) {
     sliders::slider_spec().route_optional(route);
 }

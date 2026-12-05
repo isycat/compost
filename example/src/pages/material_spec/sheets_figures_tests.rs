@@ -1,5 +1,5 @@
-use tessera_components::md3::theme::material_theme;
-use tessera_ui::{
+use compost_components::md3::theme::material_theme;
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Node, Role, Toggled},
     testing::UiTest,
@@ -7,7 +7,7 @@ use tessera_ui::{
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn music_fixture() {
     material_theme().child(|| {
         column().children(|| {
@@ -16,7 +16,7 @@ fn music_fixture() {
     });
 }
 
-#[tessera]
+#[compost]
 fn filters_fixture() {
     material_theme().child(|| {
         column().children(|| {
@@ -25,7 +25,7 @@ fn filters_fixture() {
     });
 }
 
-#[tessera]
+#[compost]
 fn tokens_fixture() {
     material_theme().child(|| {
         column().children(|| {

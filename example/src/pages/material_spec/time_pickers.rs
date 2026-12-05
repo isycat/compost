@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -21,10 +21,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role, focus,
-    modifier::FocusModifierExt as _, remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role, compost, focus,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -44,7 +44,7 @@ struct Sample {
     status: State<String>,
 }
 
-#[tessera]
+#[compost]
 pub(super) fn time_pickers_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     let modal = remember(|| DialogController::new(false));
     let sample = Sample {
@@ -222,7 +222,7 @@ fn open_picker(modal: State<DialogController>, draft: Sample, committed: State<(
     modal.with_mut(DialogController::open);
 }
 
-#[tessera]
+#[compost]
 fn confirmed_time(committed: State<(u8, u8)>) {
     let (hour, minute) = committed.get();
     gap(Dp(16.0));
@@ -236,7 +236,7 @@ fn confirmed_time(committed: State<(u8, u8)>) {
     .style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn controls(sample: Sample, #[prop(into)] label: String) {
     flow_row()
         .item_spacing(Dp(8.0))
@@ -325,7 +325,7 @@ fn controls(sample: Sample, #[prop(into)] label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn visual(sample: Sample, #[prop(into)] label: String, modal: Option<State<DialogController>>) {
     let caption = label.clone();
     boxed()
@@ -352,7 +352,7 @@ fn visual(sample: Sample, #[prop(into)] label: String, modal: Option<State<Dialo
     text(I18N.text(sample.status.get())).style(type_style(14.0, 20.0));
 }
 
-#[tessera]
+#[compost]
 fn picker_surface(
     sample: Sample,
     #[prop(into)] label: String,
@@ -386,7 +386,7 @@ fn picker_surface(
         });
 }
 
-#[tessera]
+#[compost]
 fn picker_contents(
     sample: Sample,
     #[prop(into)] confirm_label: String,
@@ -444,7 +444,7 @@ fn picker_contents(
         });
 }
 
-#[tessera]
+#[compost]
 fn example(#[prop(into)] label: String, input: bool) {
     let sample = Sample {
         state: remember(|| {
@@ -467,7 +467,7 @@ fn example(#[prop(into)] label: String, input: bool) {
     visual(sample, label);
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     spec_table(
         vec!["ui-element".into(), "ui-token-value".into()],
@@ -491,7 +491,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     subheading("ui-time-picker-dial-color".into());
     gap(Dp(24.0));
@@ -532,7 +532,7 @@ fn time_color_labels(input: bool) -> Vec<&'static str> {
     labels
 }
 
-#[tessera]
+#[compost]
 fn time_color_pair(input: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -637,14 +637,14 @@ fn time_color_pair(input: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn states() {
     text(I18N.text("ui-hover-focus-with-tab-or-use-the-arrow-keys-on-the-dial-activate-a-value-with-enter-or-spac")).style(type_style(16.0, 24.0));
     gap(Dp(24.0));
     example("ui-states", false);
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     subheading("ui-time-picker-dial-vertical".into());
     time_figure(
@@ -694,7 +694,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     subheading("ui-vertical-orientation-and-horizontal-orientation".into());
     gap(Dp(24.0));
@@ -714,7 +714,7 @@ fn configurations() {
     example("ui-configurations", false);
 }
 
-#[tessera]
+#[compost]
 fn time_configuration_pair(input: bool, twenty_four: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let title = if input {
@@ -793,7 +793,7 @@ fn time_configuration_pair(input: bool, twenty_four: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn time_configuration_card(input: bool, horizontal: bool, twenty_four: bool, label: String) {
     let sample = Sample {
         state: remember(|| {
@@ -869,7 +869,7 @@ enum FigureKind {
     Colors,
 }
 
-#[tessera]
+#[compost]
 fn time_variants() {
     for item in [
         "ui-time-pickers-are-modal-and-cover-the-main-content",
@@ -900,7 +900,7 @@ fn time_variants() {
         });
 }
 
-#[tessera]
+#[compost]
 fn time_placement() {
     prose(
         "ui-center-a-modal-time-picker-above-a-scrim-the-main-content-remains-visible-for-context-but",
@@ -911,7 +911,7 @@ fn time_placement() {
     );
 }
 
-#[tessera]
+#[compost]
 fn time_accessibility_use_cases() {
     prose(
         "ui-offer-both-touch-and-keyboard-entry-people-using-a-screen-reader-a-physical-keyboard-or-an",
@@ -926,7 +926,7 @@ fn time_accessibility_use_cases() {
     );
 }
 
-#[tessera]
+#[compost]
 fn time_accessibility_interaction() {
     prose(
         "ui-always-expose-manual-time-entry-through-the-keyboard-icon-on-the-dial-a-clock-icon-returns",
@@ -945,7 +945,7 @@ fn time_accessibility_interaction() {
     );
 }
 
-#[tessera]
+#[compost]
 fn time_keyboard() {
     spec_table(
         vec!["ui-keys".into(), "ui-action".into()],
@@ -993,7 +993,7 @@ fn time_keyboard() {
     );
 }
 
-#[tessera]
+#[compost]
 fn time_figure(
     initial_input: bool,
     horizontal: bool,
@@ -1115,7 +1115,7 @@ fn time_figure(
     }
 }
 
-#[tessera]
+#[compost]
 fn time_anatomy_legend(input: bool, kind: FigureKind) {
     let labels: Vec<&str> = if kind == FigureKind::Guidelines {
         let mut labels = vec![
@@ -1187,7 +1187,7 @@ fn time_anatomy_legend(input: bool, kind: FigureKind) {
     });
 }
 
-#[tessera]
+#[compost]
 fn time_legend_item(number: usize, label: String) {
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -1198,7 +1198,7 @@ fn time_legend_item(number: usize, label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn time_figure_contents(
     sample: Sample,
     geometry: State<PreciseGeometry>,
@@ -1228,7 +1228,7 @@ fn time_figure_contents(
             .style(theme.typography.label_medium)
             .color(theme.color_scheme.on_surface_variant)
             .modifier(watch_precise(geometry, "headline").semantics(
-                tessera_foundation::modifier::SemanticsArgs {
+                compost_foundation::modifier::SemanticsArgs {
                     test_tag: Some("time-spec-headline".into()),
                     merge_descendants: true,
                     ..Default::default()
@@ -1417,7 +1417,7 @@ fn picker_regions(picker: Rect, input: bool, horizontal: bool, twenty_four: bool
     ]
 }
 
-#[tessera]
+#[compost]
 fn time_annotations(
     sample: Sample,
     geometry: State<PreciseGeometry>,
@@ -1428,7 +1428,7 @@ fn time_annotations(
     time_annotation_content(sample, values, horizontal, kind);
 }
 
-#[tessera]
+#[compost]
 fn time_annotation_content(
     sample: Sample,
     values: std::collections::BTreeMap<&'static str, Rect>,
@@ -1836,7 +1836,7 @@ fn time_annotation_content(
     annotations::lines(Dp(root.w), Dp(root.h), svg);
 }
 
-#[tessera]
+#[compost]
 fn time_color_marker(number: usize, label: String, x: Dp, y: Dp) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -1863,7 +1863,7 @@ fn time_color_marker(number: usize, label: String, x: Dp, y: Dp) {
         });
 }
 
-#[tessera]
+#[compost]
 fn time_usage() {
     prose(
         "ui-set-an-alarm-or-schedule-a-meeting-with-a-specific-hour-and-minute-time-pickers-appear-in",
@@ -1896,7 +1896,7 @@ fn time_usage() {
     );
 }
 
-#[tessera]
+#[compost]
 fn time_guideline_anatomy() {
     time_figure(
         false,
@@ -1946,7 +1946,7 @@ fn time_guideline_anatomy() {
     );
 }
 
-#[tessera]
+#[compost]
 fn time_adaptive() {
     prose(
         "ui-choose-orientation-or-input-mode-to-fit-the-viewport-prefer-manual-input-when-neither-dial",
@@ -1974,7 +1974,7 @@ fn time_adaptive() {
     );
 }
 
-#[tessera]
+#[compost]
 fn time_behavior(
     sample: Sample,
     modal: State<DialogController>,
@@ -2010,7 +2010,7 @@ fn time_behavior(
     );
 }
 
-#[tessera]
+#[compost]
 fn dial_target_figure() {
     let state = remember(|| TimePickerController::new(7, 0, false, TimePickerDisplayMode::Picker));
     let geometry = remember(PreciseGeometry::new);
@@ -2065,7 +2065,7 @@ fn dial_target_figure() {
         });
 }
 
-#[tessera]
+#[compost]
 fn dial_target_annotations(geometry: State<PreciseGeometry>, state: State<TimePickerController>) {
     let values = geometry.with(annotations::relative_precise_geometry);
     let (Some(root), Some(clock)) = (values.get("figure"), values.get("clock").copied()) else {
@@ -2087,7 +2087,7 @@ fn dial_target_annotations(geometry: State<PreciseGeometry>, state: State<TimePi
     annotations::lines(Dp(root.w), Dp(root.h), svg);
 }
 
-#[tessera]
+#[compost]
 fn time_labels() {
     prose(
         "ui-name-the-hour-and-minute-fields-separately-and-associate-each-label-with-its-control-assis",

@@ -1,5 +1,5 @@
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
     FocusDirection, MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Action, Node, NodeId, Rect, Role, Toggled},
     focus,
@@ -12,7 +12,7 @@ fn find(
     renderer: &UiTest,
     label: &str,
     role: Option<Role>,
-) -> Option<(tessera_ui::accesskit::NodeId, Node)> {
+) -> Option<(compost_ui::accesskit::NodeId, Node)> {
     renderer
         .inspect_accessibility()
         .expect("published accessibility")
@@ -31,7 +31,7 @@ fn reveal(
     label: &str,
     role: Option<Role>,
     direction: f32,
-) -> (tessera_ui::accesskit::NodeId, Node) {
+) -> (compost_ui::accesskit::NodeId, Node) {
     let scroll_x = (renderer.physical_size().width.min(907) as f32 - 37.0).max(1.0);
     reveal_with_scroll_x(renderer, label, role, direction, scroll_x)
 }
@@ -42,7 +42,7 @@ fn reveal_with_scroll_x(
     role: Option<Role>,
     direction: f32,
     scroll_x: f32,
-) -> (tessera_ui::accesskit::NodeId, Node) {
+) -> (compost_ui::accesskit::NodeId, Node) {
     for _ in 0..48 {
         if let Some(target) = find(renderer, label, role) {
             let bounds = target.1.bounds().unwrap();
@@ -374,7 +374,7 @@ fn real_buttons_route_retains_visited_native_state_reveals_cold_sections_and_pre
                 .expect("published chapter link"),
         "Article navigation must precede chapter links in assistive reading order"
     );
-    tessera_ui::focus::request_move_focus(tessera_ui::FocusDirection::Next);
+    compost_ui::focus::request_move_focus(compost_ui::FocusDirection::Next);
     renderer.frames(8);
     assert_eq!(
         renderer.accessibility_snapshot().unwrap().focus,
@@ -732,11 +732,11 @@ fn carousel_collection_page_keeps_return_visible_and_restores_article_position()
     }
 }
 
-#[tessera_ui::tessera]
+#[compost_ui::compost]
 fn responsive_article_fixture() {
-    use tessera_components::{boxed::boxed, md3::theme::material_theme};
-    use tessera_foundation::modifier::SemanticsArgs;
-    use tessera_ui::{Dp, Modifier, RenderSlot};
+    use compost_components::{boxed::boxed, md3::theme::material_theme};
+    use compost_foundation::modifier::SemanticsArgs;
+    use compost_ui::{Dp, Modifier, RenderSlot};
 
     material_theme().child(|| {
         super::super::article(
@@ -940,7 +940,7 @@ fn app_mail_destination(renderer: &UiTest, label: &str) -> (NodeId, Node) {
 fn actual_app_drawer_article(
     rendered: bool,
 ) -> (UiTest<'static>, crate::app::AppNavigationHandles) {
-    let navigation = tessera_ui::testing::TestProbe::default();
+    let navigation = compost_ui::testing::TestProbe::default();
     let observed = navigation.clone();
     let mut renderer = UiTest::new().viewport(907, 871);
     if rendered {
@@ -996,7 +996,7 @@ fn assert_app_mail_closed(renderer: &UiTest, opener: NodeId) {
 }
 
 fn initial_mail_focus_outline_pixels(renderer: &UiTest, bounds: Rect) -> usize {
-    let secondary = tessera_components::md3::theme::MaterialTheme::default()
+    let secondary = compost_components::md3::theme::MaterialTheme::default()
         .color_scheme
         .secondary;
     let expected = [secondary.r, secondary.g, secondary.b].map(|linear| {
@@ -1223,7 +1223,7 @@ fn live_drawer_route_exit_closes_without_unmounting_the_host_or_losing_session_s
 }
 
 fn actual_app_rail_article(rendered: bool) -> (UiTest<'static>, crate::app::AppNavigationHandles) {
-    let navigation = tessera_ui::testing::TestProbe::default();
+    let navigation = compost_ui::testing::TestProbe::default();
     let observed = navigation.clone();
     let mut renderer = UiTest::new().viewport(907, 871);
     if rendered {

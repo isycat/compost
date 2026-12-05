@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -14,10 +14,10 @@ use tessera_components::{
     shape_def::{RoundedCorner, Shape},
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, modifier::FocusModifierExt as _,
-    remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -75,7 +75,7 @@ enum Glyph {
     Drive,
 }
 
-#[tessera]
+#[compost]
 fn glyph(kind: Glyph, x: f64, y: f64, size: f64, tint: Color) {
     boxed().modifier(at(x, y)).children(move || {
         let builder = icon().size(Dp(size)).tint(tint);
@@ -100,7 +100,7 @@ fn glyph(kind: Glyph, x: f64, y: f64, size: f64, tint: Color) {
     });
 }
 
-#[tessera]
+#[compost]
 fn block(x: f64, y: f64, w: f64, h: f64, color: Color, shape: Option<Shape>) {
     spacer().modifier(
         at(x, y)
@@ -109,7 +109,7 @@ fn block(x: f64, y: f64, w: f64, h: f64, color: Color, shape: Option<Shape>) {
     );
 }
 
-#[tessera]
+#[compost]
 fn ring(x: f64, y: f64, w: f64, h: f64, stroke: f64, color: Color, fill: Option<Color>) {
     spacer().modifier(
         at(x, y)
@@ -119,7 +119,7 @@ fn ring(x: f64, y: f64, w: f64, h: f64, stroke: f64, color: Color, fill: Option<
     );
 }
 
-#[tessera]
+#[compost]
 fn label(#[prop(into)] content: String, x: f64, y: f64, size: f64, color: Color) {
     text(I18N.text(content))
         .style(type_style(size, (size * 1.4).round()))
@@ -127,7 +127,7 @@ fn label(#[prop(into)] content: String, x: f64, y: f64, size: f64, color: Color)
         .modifier(at(x, y));
 }
 
-#[tessera]
+#[compost]
 fn centered(#[prop(into)] content: String, center: f64, y: f64, size: f64, color: Color) {
     boxed()
         .alignment(Alignment::TopCenter)
@@ -140,7 +140,7 @@ fn centered(#[prop(into)] content: String, center: f64, y: f64, size: f64, color
 }
 
 /// Lavender figure stage with canonical coordinates scaled to the column width.
-#[tessera]
+#[compost]
 fn stage(
     width: f64,
     height: f64,
@@ -173,7 +173,7 @@ fn stage(
 }
 
 /// Phone frame whose screen hosts app content, an optional scrim and overlay.
-#[tessera]
+#[compost]
 fn phone(
     x: f64,
     y: f64,
@@ -229,7 +229,7 @@ fn phone(
 }
 
 /// Bottom sheet container with 28dp top corners and an optional drag handle.
-#[tessera]
+#[compost]
 fn sheet(
     x: f64,
     y: f64,
@@ -274,7 +274,7 @@ fn sheet(
 }
 
 /// Numbered annotation badge used in figures and legends.
-#[tessera]
+#[compost]
 fn badge(
     number: usize,
     x: f64,
@@ -317,14 +317,14 @@ fn badge(
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn badge_legend(items: Vec<String>) {
     gap(Dp(12.0));
     column().children(move || {
         for (index, item) in items.iter().enumerate() {
             let item = item.clone();
             row()
-                .cross_axis_alignment(tessera_components::alignment::CrossAxisAlignment::Center)
+                .cross_axis_alignment(compost_components::alignment::CrossAxisAlignment::Center)
                 .modifier(Modifier::new().fill_max_width().height(Dp(32.0)))
                 .children(move || {
                     boxed()
@@ -371,7 +371,7 @@ fn ruler(svg: &mut String, from: (f64, f64), to: (f64, f64)) {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn split(start: Option<RenderSlot>, end: Option<RenderSlot>, start_weight: Option<f32>) {
     let start = start.unwrap_or_else(RenderSlot::empty);
     let end = end.unwrap_or_else(RenderSlot::empty);
@@ -379,7 +379,7 @@ pub(super) fn split(start: Option<RenderSlot>, end: Option<RenderSlot>, start_we
     let wide = remember(|| true);
     column()
         .modifier(Modifier::new().fill_max_width().on_layout_coordinates(
-            move |coordinates: tessera_ui::LayoutCoordinates| {
+            move |coordinates: compost_ui::LayoutCoordinates| {
                 let next = Dp::from(coordinates.local_size.width).0 >= 720.0;
                 if wide.is_alive() && wide.get() != next {
                     wide.set(next);
@@ -407,7 +407,7 @@ pub(super) fn split(start: Option<RenderSlot>, end: Option<RenderSlot>, start_we
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn captioned(figure: RenderSlot, #[prop(into)] note: String) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -419,7 +419,7 @@ pub(super) fn captioned(figure: RenderSlot, #[prop(into)] note: String) {
     gap(Dp(32.0));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn figure_pair(
     first: RenderSlot,
     #[prop(into)] first_caption: String,
@@ -436,7 +436,7 @@ pub(super) fn figure_pair(
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn variants_figure() {
     stage(
         1024.0,
@@ -457,7 +457,7 @@ pub(super) fn variants_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn anatomy_figure(outlined: bool) {
     let geometry = remember(Geometry::new);
     stage(
@@ -488,7 +488,7 @@ pub(super) fn anatomy_figure(outlined: bool) {
     .geometry(geometry);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn measurements_figure() {
     let geometry = remember(Geometry::new);
     stage(
@@ -531,7 +531,7 @@ pub(super) fn measurements_figure() {
     .geometry(geometry);
 }
 
-#[tessera]
+#[compost]
 fn files_list(tablet: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let rows = [
@@ -583,7 +583,7 @@ fn files_list(tablet: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn filter_choices(second_icon: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     label("ui-filters", 22.0, 45.0, 14.0, scheme.on_surface);
@@ -626,7 +626,7 @@ fn filter_choices(second_icon: f64) {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn files_figure() {
     stage(
         600.0,
@@ -646,7 +646,7 @@ pub(super) fn files_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn tablet_figure() {
     stage(
         600.0,
@@ -666,7 +666,7 @@ pub(super) fn tablet_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn photo(index: usize, x: f64, y: f64, w: f64, h: f64, radius: Option<f64>) {
     image().painter(ALBUMS[index]).modifier(
         at(x, y)
@@ -675,7 +675,7 @@ fn photo(index: usize, x: f64, y: f64, w: f64, h: f64, radius: Option<f64>) {
     );
 }
 
-#[tessera]
+#[compost]
 fn chip(kind: Glyph, #[prop(into)] name: String, x: f64, w: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -691,7 +691,7 @@ fn chip(kind: Glyph, #[prop(into)] name: String, x: f64, w: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn avatar(#[prop(into)] initial: String, center: f64, y: f64, diameter: f64, color: Color) {
     boxed()
         .alignment(Alignment::Center)
@@ -717,7 +717,7 @@ fn avatar_color(index: usize) -> Color {
     ][index % 5]
 }
 
-#[tessera]
+#[compost]
 pub(super) fn share_figure() {
     stage(
         600.0,
@@ -765,7 +765,7 @@ pub(super) fn share_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn menu_stage() {
     stage(
         600.0,
@@ -799,7 +799,7 @@ fn menu_stage() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn menu_figure(dark: bool) {
     if dark {
         material_theme()
@@ -812,7 +812,7 @@ pub(super) fn menu_figure(dark: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn photo_actions_figure(sheet_top: f64) {
     stage(
         600.0,
@@ -878,7 +878,7 @@ fn touch_color() -> Color {
     srgb(128, 64, 140)
 }
 
-#[tessera]
+#[compost]
 pub(super) fn dismiss_scrim_figure() {
     stage(
         300.0,
@@ -925,7 +925,7 @@ pub(super) fn dismiss_scrim_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn dismiss_swipe_figure() {
     stage(
         300.0,
@@ -958,7 +958,7 @@ pub(super) fn dismiss_swipe_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn touch_area_figure() {
     stage(
         600.0,
@@ -986,7 +986,7 @@ pub(super) fn touch_area_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn focus_figure() {
     stage(
         600.0,
@@ -1017,7 +1017,7 @@ pub(super) fn focus_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn map_background() {
     block(0.0, 0.0, 400.0, 300.0, srgb(242, 242, 240));
     block(0.0, 95.0, 104.0, 100.0, srgb(206, 234, 214));
@@ -1031,7 +1031,7 @@ fn map_background() {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn drag_figure(raised: bool) {
     stage(
         300.0,
@@ -1066,7 +1066,7 @@ pub(super) fn drag_figure(raised: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn label_figure() {
     stage(
         600.0,

@@ -1,4 +1,4 @@
-# Releasing Tessera
+# Releasing Compost
 
 [简体中文](RELEASE_RULE_zh-CN.md)
 

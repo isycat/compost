@@ -306,17 +306,15 @@ fn collect_rs_files(paths: &[PathBuf]) -> Vec<PathBuf> {
                 .filter_map(Result::ok)
                 .filter(|e| e.file_type().map_or(false, |ft| ft.is_file()))
                 .filter(|e| e.path().extension().map_or(false, |ext| ext == "rs"))
-                .filter(|e| !is_in_nested_repo(e.path(), path))
+                .filter(|e| !is_in_imported_source(e.path(), path))
                 .map(|e| e.into_path())
                 .collect::<Vec<_>>()
         })
         .collect()
 }
 
-/// Returns `true` when `file` lives inside a repository nested under `root`
-/// (e.g. a git submodule). Those repositories are owned by other projects, so
-/// this check must not lint or rewrite their files.
-fn is_in_nested_repo(file: &Path, root: &Path) -> bool {
+/// Skip vendored source and separate checkouts during framework-wide checks.
+fn is_in_imported_source(file: &Path, root: &Path) -> bool {
     let root = if root.is_file() {
         root.parent().unwrap_or(root)
     } else {
@@ -326,7 +324,23 @@ fn is_in_nested_repo(file: &Path, root: &Path) -> bool {
         .into_iter()
         .flat_map(Path::ancestors)
         .take_while(|dir| *dir != root)
-        .any(|dir| dir.join(".git").exists())
+        .any(|dir| {
+            dir.join(".git").exists()
+                || (dir
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|name| name == "crates")
+                    && matches!(
+                        dir.file_name().and_then(|name| name.to_str()),
+                        Some(
+                            "compost-accesskit"
+                                | "compost-android-activity"
+                                | "compost-cosmic-text"
+                                | "compost-glyphon"
+                                | "compost-winit"
+                        )
+                    ))
+        })
 }
 
 fn import_blocks(ast: &File) -> impl DoubleEndedIterator<Item = &[Item]> {
@@ -617,7 +631,7 @@ fn check_file(path: &Path) -> Result<()> {
 /// design system.
 fn check_design_system_layering(path: &Path) -> Result<()> {
     let path = path.to_string_lossy().replace('\\', "/");
-    let Some((_, relative)) = path.split_once("crates/tessera-components/src/") else {
+    let Some((_, relative)) = path.split_once("crates/compost-components/src/") else {
         return Ok(());
     };
     let stem = relative

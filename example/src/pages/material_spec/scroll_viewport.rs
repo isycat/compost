@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -8,12 +8,12 @@ use tessera_components::{
     },
     row::row,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Dp, Modifier, RenderSlot, State, tessera};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Dp, Modifier, RenderSlot, State, compost};
 
 const TRACK_WIDTH: Dp = Dp(15.0);
 
-#[tessera]
+#[compost]
 pub(super) fn spec_scroll_viewport(
     controller: State<ScrollableController>,
     viewport_modifier: Option<Modifier>,

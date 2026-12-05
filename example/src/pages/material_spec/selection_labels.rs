@@ -4,7 +4,7 @@
 //!
 //! Compare setting labels and supporting text beside independent controls.
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -19,10 +19,10 @@ use tessera_components::{
     },
     modifier::ModifierExt as _,
 };
-use tessera_foundation::modifier::{ClickableArgs, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Callback, Dp, FocusRequester, LayoutCoordinates, Modifier, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{ClickableArgs, ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Callback, Dp, FocusRequester, LayoutCoordinates, Modifier, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -37,7 +37,7 @@ fn style(size: f64, height: f64, weight: u16, tracking: f64) -> TextStyle {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn figure(is_switch: bool) {
     let width = remember(|| Dp(676.0));
     boxed()
@@ -56,7 +56,7 @@ pub(super) fn figure(is_switch: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn canvas(is_switch: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -162,7 +162,7 @@ fn label_modifier(modifier: Modifier, on_click: Callback) -> Modifier {
         })
 }
 
-#[tessera]
+#[compost]
 fn extra(index: usize) {
     let checked = remember(|| index < 2);
     let focus = remember(FocusRequester::new).get();
@@ -192,7 +192,7 @@ fn extra(index: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn setting(index: usize) {
     let checked = remember(|| index < 2);
     let focus = remember(FocusRequester::new).get();
@@ -214,7 +214,7 @@ fn setting(index: usize) {
         .accessibility_label(I18N.text(label))
         .on_toggle(move |value| checked.set(value))
         .child_optional(if checked.get() {
-            Some(tessera_ui::RenderSlot::new(|| {
+            Some(compost_ui::RenderSlot::new(|| {
                 icon().painter(filled::CHECK_SVG).size(Dp(16.0));
             }))
         } else {

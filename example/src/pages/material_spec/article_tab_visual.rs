@@ -1,10 +1,10 @@
-use tessera_components::{
+use compost_components::{
     md3::material_icons::{filled, outlined},
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Asset, Color, Dp, Modifier, time::Instant};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Asset, Color, Dp, Modifier, time::Instant};
 
 use super::srgb;
 

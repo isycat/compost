@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -8,8 +8,8 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding};
-use tessera_ui::{Color, Dp, Modifier, tessera, use_context};
+use compost_foundation::modifier::{ModifierExt as _, Padding};
+use compost_ui::{Color, Dp, Modifier, compost, use_context};
 
 use crate::res::I18N;
 
@@ -18,12 +18,12 @@ use super::{INK, gap, type_style};
 const DO_COLOR: Color = Color::from_rgb(0.121, 0.478, 0.196);
 const DONT_COLOR: Color = Color::from_rgb(0.741, 0.161, 0.161);
 
-#[tessera]
+#[compost]
 pub(super) fn prose(#[prop(into)] value: String) {
     text(I18N.text(value)).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn caption(#[prop(into)] value: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text(value))
@@ -31,7 +31,7 @@ pub(super) fn caption(#[prop(into)] value: String) {
         .style(type_style(14.0, 20.0));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn spaced_caption(#[prop(into)] value: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     gap(Dp(16.0));
@@ -40,7 +40,7 @@ pub(super) fn spaced_caption(#[prop(into)] value: String) {
         .style(type_style(14.0, 20.0));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn bullets(items: Vec<String>) {
     column().children(move || {
         for item in items.clone() {
@@ -50,7 +50,7 @@ pub(super) fn bullets(items: Vec<String>) {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn dot_bullets(items: Vec<String>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -76,7 +76,7 @@ pub(super) fn dot_bullets(items: Vec<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn badge(number: usize) {
     boxed()
         .alignment(Alignment::Center)
@@ -92,7 +92,7 @@ pub(super) fn badge(number: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn legend(number: usize, #[prop(into)] label: String) {
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -104,7 +104,7 @@ pub(super) fn legend(number: usize, #[prop(into)] label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn guidance_line(#[prop(into)] mark: String, #[prop(into)] note: String, color: Color) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -131,7 +131,7 @@ pub(super) fn guidance_line(#[prop(into)] mark: String, #[prop(into)] note: Stri
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn do_dont(#[prop(into)] good: String, #[prop(into)] bad: String) {
     column().children(move || {
         guidance_line("Do", good.clone(), DO_COLOR);

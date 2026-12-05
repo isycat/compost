@@ -1,0 +1,25 @@
+*.iml
+.gradle
+.kotlin
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+build
+/captures
+.externalNativeBuild
+jniLibs
+.cxx
+local.properties
+
+# Maintained by cargo-compost on every Android command.
+/compost.properties
+/compost.settings.gradle
+/compost.build.gradle.kts
+/buildSrc/
+/compost-plugins/
+/app/src/main/assets/compost/
+/app/src/main/compost-res/

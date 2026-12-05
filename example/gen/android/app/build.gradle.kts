@@ -6,22 +6,22 @@ plugins {
 }
 
 // Application identity, version, and Rust project location, maintained by
-// cargo-tessera from tessera.toml and Cargo.toml.
-val tessera = Properties().apply {
-    rootProject.file("tessera.properties").reader().use(::load)
+// cargo-compost from compost.toml and Cargo.toml.
+val compost = Properties().apply {
+    rootProject.file("compost.properties").reader().use(::load)
 }
 
 android {
-    namespace = "com.tessera.example"
-    sourceSets.getByName("main").res.srcDir("src/main/tessera-res")
+    namespace = "com.compost.example"
+    sourceSets.getByName("main").res.srcDir("src/main/compost-res")
     compileSdk = 35
     defaultConfig {
-        applicationId = tessera.getProperty("applicationId")
+        applicationId = compost.getProperty("applicationId")
         minSdk = 24
         targetSdk = 34
-        versionCode = tessera.getProperty("versionCode").toInt()
-        versionName = tessera.getProperty("versionName")
-        manifestPlaceholders["tesseraLibName"] = tessera.getProperty("libName")
+        versionCode = compost.getProperty("versionCode").toInt()
+        versionName = compost.getProperty("versionName")
+        manifestPlaceholders["compostLibName"] = compost.getProperty("libName")
     }
     buildTypes {
         getByName("debug") {
@@ -47,9 +47,9 @@ android {
 }
 
 rust {
-    rootDirRel = tessera.getProperty("rustRoot")
-    profilingOutput = System.getenv("TESSERA_PROFILING_OUTPUT")
-    debugDirtyOverlay = System.getenv("TESSERA_DEBUG_DIRTY_OVERLAY") == "1"
+    rootDirRel = compost.getProperty("rustRoot")
+    profilingOutput = System.getenv("COMPOST_PROFILING_OUTPUT")
+    debugDirtyOverlay = System.getenv("COMPOST_DEBUG_DIRTY_OVERLAY") == "1"
 }
 
 dependencies {
@@ -58,5 +58,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.6.1")
 }
 
-// Plugin module dependencies, maintained by cargo-tessera.
-apply(from = rootProject.file("tessera.build.gradle.kts"))
+// Plugin module dependencies, maintained by cargo-compost.
+apply(from = rootProject.file("compost.build.gradle.kts"))

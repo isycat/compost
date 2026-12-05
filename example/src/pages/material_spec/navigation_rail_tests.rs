@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use tessera_ui::{
+use compost_ui::{
     Color,
     accesskit::{Action, Node, NodeId, Rect},
     testing::UiTest,
@@ -8,7 +8,7 @@ use tessera_ui::{
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn unmodified_dark_surface_fixture() {
     material_theme()
         .theme(|| MaterialTheme::from_seed(ACCENT, true))
@@ -45,7 +45,7 @@ fn unmodified_dark_surface_fixture() {
         });
 }
 
-#[tessera]
+#[compost]
 fn color_reference_fixture() {
     material_theme().child(|| {
         column()

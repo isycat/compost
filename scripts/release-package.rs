@@ -46,8 +46,6 @@ struct Cli {
     execute: bool,
 }
 
-const REPOSITORY: &str = "https://github.com/tessera-ui/tessera";
-
 #[derive(Clone)]
 struct Release {
     version: Version,
@@ -105,9 +103,9 @@ fn latest(names: &[&str], root: &std::path::Path) -> Result<Option<(String, Vers
 }
 
 /// Names under which a package was released before, from
-/// `package.metadata.tessera.release.previous-names`.
+/// `package.metadata.compost.release.previous-names`.
 fn previous_names(package: &cargo_metadata::Package) -> Vec<&str> {
-    package.metadata["tessera"]["release"]["previous-names"]
+    package.metadata["compost"]["release"]["previous-names"]
         .as_array()
         .into_iter()
         .flatten()
@@ -338,8 +336,8 @@ fn prepare(metadata: &Metadata, releases: &BTreeMap<String, Release>) -> Result<
         if let Some(scaffold) = doc
             .get_mut("package")
             .and_then(|package| package.get_mut("metadata"))
-            .and_then(|metadata| metadata.get_mut("tessera"))
-            .and_then(|tessera| tessera.get_mut("scaffold"))
+            .and_then(|metadata| metadata.get_mut("compost"))
+            .and_then(|compost| compost.get_mut("scaffold"))
             .and_then(Item::as_table_like_mut)
         {
             for (name, requirement) in scaffold.iter_mut() {
@@ -373,10 +371,10 @@ fn has_notes(changelog: &str, release: &Release) -> bool {
 }
 
 /// Link comparing a release with the release it follows.
-fn comparison(name: &str, release: &Release) -> Option<String> {
+fn comparison(repository: &str, name: &str, release: &Release) -> Option<String> {
     release.previous.as_ref().map(|previous| {
         format!(
-            "{REPOSITORY}/compare/{previous}...{name}-v{}",
+            "{repository}/compare/{previous}...{name}-v{}",
             release.version
         )
     })
@@ -395,7 +393,7 @@ fn publish(releases: &BTreeMap<String, Release>, dry_run: bool) -> Result<()> {
 }
 
 fn rendered_label(value: &Value) -> bool {
-    value["accessibility"]["label"] == "Hello Tessera!"
+    value["accessibility"]["label"] == "Hello Compost!"
         && value["bounds"]["width"]
             .as_f64()
             .is_some_and(|width| width > 0.0)
@@ -409,7 +407,7 @@ fn rendered_label(value: &Value) -> bool {
 
 fn render_check(command: &mut Command, requests: &[Value]) -> Result<()> {
     let mut child = command
-        .env("TESSERA_HEADLESS", "1")
+        .env("COMPOST_HEADLESS", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -557,7 +555,7 @@ fn verify(metadata: &Metadata) -> Result<()> {
     let cli_root = staging.path().join("installed");
     run(Command::new("cargo")
         .args(["install", "--debug", "--path"])
-        .arg(&sources["cargo-tessera"])
+        .arg(&sources["cargo-compost"])
         .arg("--root")
         .arg(&cli_root)
         .env("CARGO_TARGET_DIR", metadata.target_directory.as_str())
@@ -566,7 +564,7 @@ fn verify(metadata: &Metadata) -> Result<()> {
         .env("CARGO_PROFILE_DEV_OPT_LEVEL", "1"))?;
     let cli = cli_root
         .join("bin")
-        .join(format!("cargo-tessera{}", std::env::consts::EXE_SUFFIX));
+        .join(format!("cargo-compost{}", std::env::consts::EXE_SUFFIX));
     for (kind, templates) in [
         ("app", ["basic", "blank"]),
         ("plugin", ["basic", "android"]),
@@ -574,7 +572,7 @@ fn verify(metadata: &Metadata) -> Result<()> {
         for template in templates {
             let project = staging.path().join(format!("{kind}-{template}"));
             let mut command = Command::new(&cli);
-            command.arg("tessera");
+            command.arg("compost");
             if kind == "plugin" {
                 command.arg("plugin");
             }
@@ -587,18 +585,18 @@ fn verify(metadata: &Metadata) -> Result<()> {
             let mut document = fs::read_to_string(&path)?.parse::<DocumentMut>()?;
             wire(&mut document)?;
             if kind == "app" {
-                document["dependencies"]["tessera-ui"]["features"] =
+                document["dependencies"]["compost-ui"]["features"] =
                     value(["headless"].into_iter().collect::<toml_edit::Array>());
             }
             fs::write(path, document.to_string())?;
             if kind == "app" && template == "basic" {
-                fs::write(project.join("assets/acceptance.txt"), "Hello Tessera!")?;
+                fs::write(project.join("assets/acceptance.txt"), "Hello Compost!")?;
                 let source = project.join("src/app.rs");
                 fs::write(&source, fs::read_to_string(&source)?.replace(
-                    "text(\"Hello Tessera!\");",
-                    r#"let resource = tessera_ui::remember(|| tessera_ui::Resource::load(crate::res::ACCEPTANCE_TXT, Ok)).get();
+                    "text(\"Hello Compost!\");",
+                    r#"let resource = compost_ui::remember(|| compost_ui::Resource::load(crate::res::ACCEPTANCE_TXT, Ok)).get();
                     text(match resource.get() {
-                        tessera_ui::LoadState::Ready(bytes) => String::from_utf8(bytes.to_vec()).expect("UTF-8 asset"),
+                        compost_ui::LoadState::Ready(bytes) => String::from_utf8(bytes.to_vec()).expect("UTF-8 asset"),
                         _ => "Loading asset".to_owned(),
                     });"#,
                 ))?;
@@ -611,14 +609,14 @@ fn verify(metadata: &Metadata) -> Result<()> {
     }
     fs::write(&manifest, workspace.to_string())?;
     run(Command::new(&cli)
-        .args(["tessera", "check", "--workspace", "--all-targets"])
+        .args(["compost", "check", "--workspace", "--all-targets"])
         .current_dir(staging.path())
         .env("CARGO_TARGET_DIR", metadata.target_directory.as_str())
         .env("CARGO_INCREMENTAL", "0")
         .env("CARGO_PROFILE_DEV_DEBUG", "0"))?;
     render_check(
         Command::new(&cli)
-            .args(["tessera", "headless", "-p", "app-basic"])
+            .args(["compost", "headless", "-p", "app-basic"])
             .current_dir(staging.path())
             .env("CARGO_TARGET_DIR", metadata.target_directory.as_str())
             .env("CARGO_INCREMENTAL", "0")
@@ -638,7 +636,7 @@ fn verify(metadata: &Metadata) -> Result<()> {
         "deb"
     };
     run(Command::new(&cli)
-        .args(["tessera", "package", "-p", "app-basic", "--formats", format])
+        .args(["compost", "package", "-p", "app-basic", "--formats", format])
         .current_dir(staging.path())
         .env("CARGO_TARGET_DIR", metadata.target_directory.as_str())
         .env("CARGO_INCREMENTAL", "0")
@@ -701,10 +699,14 @@ fn main() -> Result<()> {
         return verify(&metadata);
     }
     let releases = plan(&metadata, &cli.major)?;
+    let repository = std::env::var("COMPOST_REPOSITORY_URL").ok();
     for (name, release) in &releases {
-        match comparison(name, release) {
+        match repository
+            .as_deref()
+            .and_then(|url| comparison(url.trim_end_matches('/'), name, release))
+        {
             Some(link) => println!("{name}: {} ({link})", release.version),
-            None => println!("{name}: {} (initial release)", release.version),
+            None => println!("{name}: {}", release.version),
         }
     }
     if releases.is_empty() {
@@ -737,9 +739,9 @@ fn main() -> Result<()> {
     run(Command::new("cargo").args([
         "run",
         "--package",
-        "cargo-tessera",
+        "cargo-compost",
         "--",
-        "tessera",
+        "compost",
         "check",
         "--workspace",
         "--all-targets",
@@ -837,7 +839,7 @@ mod tests {
             (
                 "moved",
                 "2.0.0",
-                "[package.metadata.tessera.release]\nprevious-names=['old-moved']\n",
+                "[package.metadata.compost.release]\nprevious-names=['old-moved']\n",
             ),
         ] {
             let package = root.join(name);
@@ -909,10 +911,13 @@ mod tests {
         }
         prepare(&metadata, &releases).unwrap();
         assert_eq!(
-            comparison("moved", &releases["moved"]).as_deref(),
-            Some("https://github.com/tessera-ui/tessera/compare/old-moved-v2.0.0...moved-v3.0.0")
+            comparison("https://example.com/compost", "moved", &releases["moved"]).as_deref(),
+            Some("https://example.com/compost/compare/old-moved-v2.0.0...moved-v3.0.0")
         );
-        assert_eq!(comparison("new", &releases["new"]), None);
+        assert_eq!(
+            comparison("https://example.com/compost", "new", &releases["new"]),
+            None
+        );
         assert!(!root.join("vendor/CHANGELOG.md").exists());
         let read = |name| {
             fs::read_to_string(root.join(name))

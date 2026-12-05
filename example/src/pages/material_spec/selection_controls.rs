@@ -4,7 +4,7 @@
 //!
 //! Compare independent selection controls and their optional icons.
 
-use tessera_components::{
+use compost_components::{
     alignment::CrossAxisAlignment,
     column::column,
     flow_row::flow_row,
@@ -21,9 +21,9 @@ use tessera_components::{
     row::row,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Callback, Dp, FocusRequester, Modifier, RenderSlot, State, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Callback, Dp, FocusRequester, Modifier, RenderSlot, State, compost, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -45,7 +45,7 @@ mod checkbox_states;
 #[path = "selection_pointer.rs"]
 mod pointer;
 
-#[tessera]
+#[compost]
 pub(super) fn checkbox_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     selection_article(
         Kind::Checkbox,
@@ -87,7 +87,7 @@ pub(super) fn checkbox_spec(route: Option<crate::pages::material_spec::article::
     .route_optional(route);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn switch_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     selection_article(
         Kind::Switch,
@@ -129,7 +129,7 @@ pub(super) fn switch_spec(route: Option<crate::pages::material_spec::article::Ar
     .route_optional(route);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn selection_control(
     is_switch: bool,
     initial: bool,
@@ -177,7 +177,7 @@ pub(super) fn selection_control(
     }
 }
 
-#[tessera]
+#[compost]
 fn setting_row(is_switch: bool, initial: bool, #[prop(into)] label: String) {
     let checked = remember(|| initial);
     let focus = remember(FocusRequester::new).get();
@@ -210,7 +210,7 @@ fn setting_row(is_switch: bool, initial: bool, #[prop(into)] label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn settings(is_switch: bool) {
     panel(RenderSlot::new(move || {
         column()
@@ -255,13 +255,13 @@ fn set_group_value(items: State<[bool; 3]>, index: Option<usize>, value: bool) {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn checkbox_group() {
     let items = remember(|| [true, false, false]);
     panel(RenderSlot::new(move || {
         column()
             .modifier(Modifier::new().width(Dp(400.0)).semantics(SemanticsArgs {
-                role: Some(tessera_ui::accesskit::Role::Group),
+                role: Some(compost_ui::accesskit::Role::Group),
                 label: Some(I18N.text("ui-related-checkbox-choices")),
                 merge_descendants: true,
                 ..Default::default()
@@ -295,7 +295,7 @@ pub(super) fn checkbox_group() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn checkbox_group_row(items: State<[bool; 3]>, index: Option<usize>, label: String) {
     let focus = remember(FocusRequester::new).get();
     let checked = group_checked(items, index);
@@ -320,7 +320,7 @@ fn checkbox_group_row(items: State<[bool; 3]>, index: Option<usize>, label: Stri
         });
 }
 
-#[tessera]
+#[compost]
 fn tokens(is_switch: bool) {
     let dimensions = remember(|| false);
     flow_row().item_spacing(Dp(16.0)).children(move || {
@@ -451,7 +451,7 @@ fn tokens(is_switch: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn checkbox_anatomy() {
     panel(RenderSlot::new(move || {
         column().children(move || {
@@ -470,7 +470,7 @@ fn checkbox_anatomy() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn color_scheme(is_switch: bool, dark: bool) {
     scheme_panel(
         dark,
@@ -481,7 +481,7 @@ fn color_scheme(is_switch: bool, dark: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors(is_switch: bool) {
     color_scheme(is_switch, false);
     gap(Dp(24.0));
@@ -500,7 +500,7 @@ fn colors(is_switch: bool) {
     selection_labels::figure(is_switch);
 }
 
-#[tessera]
+#[compost]
 fn states(is_switch: bool) {
     if is_switch {
         switch_states::states();
@@ -509,7 +509,7 @@ fn states(is_switch: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn measurement_table(is_switch: bool) {
     if is_switch {
         let rows = [
@@ -541,7 +541,7 @@ fn measurement_table(is_switch: bool) {
                     .enumerate()
                     .filter(|(column, text)| *column != 0 || !text.is_empty())
                     .map(
-                        move |(column, text)| tessera_components::md3::text_table::TextTableCell {
+                        move |(column, text)| compost_components::md3::text_table::TextTableCell {
                             text: text.into(),
                             row: index + 1,
                             column,
@@ -571,7 +571,7 @@ fn measurement_table(is_switch: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn measurements(is_switch: bool) {
     panel(RenderSlot::new(move || {
         column().children(move || {

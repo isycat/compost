@@ -4,10 +4,8 @@ publish = false
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-repository.workspace = true
-homepage.workspace = true
 build = "build.rs"
-metadata = { tessera = {} }
+metadata = { compost = {} }
 
 [lib]
 crate-type = ["rlib", "cdylib"]
@@ -22,18 +20,18 @@ path = "src/main.rs"
 md3-diagnostics = []
 
 [dependencies]
-tessera-components.workspace = true
-tessera-foundation.workspace = true
-tessera-i18n.workspace = true
-tessera-platform.workspace = true
-tessera-shard.workspace = true
-tessera-ui = { workspace = true, features = ["headless"] }
+compost-components.workspace = true
+compost-foundation.workspace = true
+compost-i18n.workspace = true
+compost-platform.workspace = true
+compost-shard.workspace = true
+compost-ui = { workspace = true, features = ["headless"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen.workspace = true
 
 [build-dependencies]
-tessera-build.workspace = true
+compost-build.workspace = true
 
 [dev-dependencies]
-tessera-ui = { workspace = true, features = ["testing"] }
+compost-ui = { workspace = true, features = ["testing"] }

@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -22,12 +22,12 @@ use tessera_components::{
     shape_def::{RoundedCorner, Shape},
     spacer::spacer,
 };
-use tessera_foundation::modifier::{
+use compost_foundation::modifier::{
     InteractionVisualState, ModifierExt as _, Padding, SemanticsArgs,
 };
-use tessera_ui::{
+use compost_ui::{
     Color, Dp, FocusState, LayoutCoordinates, Modifier, PxPosition, PxSize, RenderSlot, State,
-    accesskit::Role, modifier::FocusModifierExt as _, remember, scaled_box, tessera, use_context,
+    accesskit::Role, compost, modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -40,7 +40,7 @@ use super::{
     gap, panel, spec_table, srgb, subheading, type_style,
 };
 
-#[tessera]
+#[compost]
 pub(super) fn text_fields_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-text-fields",
@@ -80,7 +80,7 @@ pub(super) fn text_fields_spec(route: Option<crate::pages::material_spec::articl
     ]);
 }
 
-#[tessera]
+#[compost]
 fn sample(
     #[prop(into)] name: String,
     outlined: bool,
@@ -425,7 +425,7 @@ fn sample(
         });
 }
 
-#[tessera]
+#[compost]
 fn detail(outlined: bool) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -619,7 +619,7 @@ fn detail(outlined: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn anatomy_legend(items: Vec<&'static str>) {
     let items = remember(|| items);
     column().children(move || {
@@ -656,7 +656,7 @@ mod guidance;
 #[path = "text_fields_tokens.rs"]
 mod token_sets;
 
-#[tessera]
+#[compost]
 fn tokens() {
     token_sets::token_sets();
     spec_table(
@@ -681,7 +681,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn field_figure(outlined: bool, error: bool, multiline: bool, measurements: bool) {
     field_canvas(
         676.0,
@@ -796,12 +796,12 @@ fn field_figure(outlined: bool, error: bool, multiline: bool, measurements: bool
     );
 }
 
-#[tessera]
+#[compost]
 fn field_annotations(geometry: State<SpaceGeometry>, measurements: bool) {
     field_annotation_geometry(geometry.with(annotations::space_geometry), measurements);
 }
 
-#[tessera]
+#[compost]
 fn field_annotation_geometry(
     values: std::collections::BTreeMap<&'static str, Rect>,
     measurements: bool,
@@ -852,7 +852,7 @@ fn field_annotation_geometry(
     annotations::lines(Dp(root.w), Dp(root.h), svg);
 }
 
-#[tessera]
+#[compost]
 fn bullets(items: Vec<String>) {
     for item in items {
         row().children(move || {
@@ -867,7 +867,7 @@ fn bullets(items: Vec<String>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn overview_variants() {
     bullets(vec![
         "ui-make-sure-text-fields-look-interactive".into(),
@@ -882,7 +882,7 @@ fn overview_variants() {
     anatomy_legend(vec!["ui-filled-text-field", "ui-outlined-text-field"]);
 }
 
-#[tessera]
+#[compost]
 fn field_variant_hero(numbered: bool) {
     field_canvas(
         if numbered { 1025.0 } else { 1024.0 },
@@ -925,7 +925,7 @@ fn field_variant_hero(numbered: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn overview_variant(outlined: bool, scale: f64, numbered: bool) {
     let title = if outlined { "ui-outlined" } else { "ui-filled" };
     let x = if outlined { 552.0 } else { 192.0 };
@@ -1002,7 +1002,7 @@ fn overview_variant(outlined: bool, scale: f64, numbered: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn field_variants() {
     prose(
         "ui-text-fields-let-people-enter-and-edit-text-choose-filled-or-outlined-fields-consistently-w",
@@ -1011,7 +1011,7 @@ fn field_variants() {
     field_variant_hero(false);
 }
 
-#[tessera]
+#[compost]
 fn contact_form(outlined: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -1040,7 +1040,7 @@ fn contact_form(outlined: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn form_field(label: String, outlined: bool, mode: u8) {
     let label = I18N.text(label);
     let label = if mode == 2 {
@@ -1211,7 +1211,7 @@ fn form_field(label: String, outlined: bool, mode: u8) {
         });
 }
 
-#[tessera]
+#[compost]
 fn field_guideline_anatomy() {
     subheading("ui-filled-text-field".into());
     field_anatomy_pair(false);
@@ -1318,7 +1318,7 @@ fn field_guideline_anatomy() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn field_diagram_theme(scale: f64, child: RenderSlot) {
     let theme = use_context::<MaterialTheme>().unwrap().get();
     material_theme()
@@ -1337,7 +1337,7 @@ fn field_diagram_theme(scale: f64, child: RenderSlot) {
         .child_shared(child);
 }
 
-#[tessera]
+#[compost]
 fn field_container_diagram() {
     field_canvas(
         676.0,
@@ -1405,7 +1405,7 @@ fn field_container_diagram() {
     );
 }
 
-#[tessera]
+#[compost]
 fn field_error_icon_diagram() {
     field_canvas(
         676.0,
@@ -1453,7 +1453,7 @@ fn field_error_icon_diagram() {
     );
 }
 
-#[tessera]
+#[compost]
 fn field_error_icon_example(password: bool, scale: f64) {
     let controller = remember(|| {
         let mut controller = TextInputController::new(Dp(16.0 * scale), Some(Dp(24.0 * scale)));
@@ -1541,7 +1541,7 @@ fn field_error_icon_example(password: bool, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn field_icons_diagram() {
     field_canvas(
         676.0,
@@ -1577,7 +1577,7 @@ fn field_icons_diagram() {
     );
 }
 
-#[tessera]
+#[compost]
 fn field_icon_example(kind: usize, scale: f64) {
     let column = if kind <= 3 { 0.0 } else { 1.0 };
     let row = (kind - 1) % 3;
@@ -1661,7 +1661,7 @@ fn field_icon_example(kind: usize, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn field_icon_input(
     kind: usize,
     scale: f64,
@@ -1746,7 +1746,7 @@ fn field_icon_input(
     }
 }
 
-#[tessera]
+#[compost]
 fn field_payment_image(scale: f64) {
     boxed()
         .modifier(
@@ -1779,12 +1779,12 @@ fn field_payment_image(scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn field_accessibility_labels() {
     super::text_fields_accessibility::labeling();
 }
 
-#[tessera]
+#[compost]
 fn field_anatomy_pair(outlined: bool) {
     field_canvas(
         1024.0,
@@ -1855,7 +1855,7 @@ fn field_anatomy_pair(outlined: bool) {
     });
 }
 
-#[tessera]
+#[compost]
 fn field_anatomy_item(populated: bool, outlined: bool, geometry: State<SpaceGeometry>) {
     let controller = remember(|| {
         let mut value = TextInputController::new(Dp(16.0), Some(Dp(24.0)));
@@ -1905,12 +1905,12 @@ fn field_anatomy_item(populated: bool, outlined: bool, geometry: State<SpaceGeom
         });
 }
 
-#[tessera]
+#[compost]
 fn field_pair_annotations(geometry: State<SpaceGeometry>, outlined: bool) {
     field_pair_annotation_geometry(geometry.with(annotations::space_geometry), outlined);
 }
 
-#[tessera]
+#[compost]
 fn field_pair_annotation_geometry(
     values: std::collections::BTreeMap<&'static str, Rect>,
     outlined: bool,
@@ -2110,7 +2110,7 @@ fn field_pair_annotation_geometry(
     annotations::lines(Dp(root.w), Dp(root.h), svg);
 }
 
-#[tessera]
+#[compost]
 fn specs_anatomy(outlined: bool) {
     let dark = use_context::<MaterialTheme>()
         .unwrap()
@@ -2134,7 +2134,7 @@ fn specs_anatomy(outlined: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn specs_anatomy_panel(outlined: bool, dark: bool) {
     field_canvas(
         1024.0,
@@ -2241,7 +2241,7 @@ fn specs_anatomy_panel(outlined: bool, dark: bool) {
 #[path = "text_fields_tests.rs"]
 mod tests;
 
-#[tessera]
+#[compost]
 fn field_color_scheme(outlined: bool, dark: bool) {
     field_canvas(
         1024.0,
@@ -2357,7 +2357,7 @@ fn field_color_scheme(outlined: bool, dark: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn field_color_callouts(outlined: bool, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let roles = if outlined {
@@ -2470,7 +2470,7 @@ fn field_color_callouts(outlined: bool, scale: f64) {
     annotations::lines(Dp(1024.0 * scale), Dp(240.0 * scale), svg);
 }
 
-#[tessera]
+#[compost]
 fn field_state_matrix(outlined: bool, error: bool, dark: bool) {
     field_canvas(
         1024.0,
@@ -2589,7 +2589,7 @@ fn field_state_matrix(outlined: bool, error: bool, dark: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn field_state_item(
     outlined: bool,
     populated: bool,
@@ -2682,7 +2682,7 @@ fn field_state_item(
         });
 }
 
-#[tessera]
+#[compost]
 fn field_configurations(outlined: bool) {
     field_canvas(
         1024.0,
@@ -2751,7 +2751,7 @@ fn field_configurations(outlined: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn field_configuration_item(outlined: bool, row: usize, populated: bool, scale: f64) {
     let initial = if !populated {
         ""
@@ -2907,7 +2907,7 @@ struct MeasurementDisplay {
     focused: [bool; 2],
 }
 
-#[tessera]
+#[compost]
 fn field_measurements(outlined: bool, variant: usize) {
     field_canvas(
         1024.0,
@@ -2980,7 +2980,7 @@ fn field_measurements(outlined: bool, variant: usize) {
     );
 }
 
-#[tessera]
+#[compost]
 fn field_measurement_item(
     outlined: bool,
     variant: usize,
@@ -3183,7 +3183,7 @@ fn measurement_band(svg: &mut String, rect: Rect) {
     ));
 }
 
-#[tessera]
+#[compost]
 fn measurement_axis(
     x: f64,
     y: f64,
@@ -3244,7 +3244,7 @@ fn measurement_axis(
     }
 }
 
-#[tessera]
+#[compost]
 fn field_measurement_annotations(
     geometry: State<SpaceGeometry>,
     outlined: bool,
@@ -3270,7 +3270,7 @@ fn field_measurement_annotations(
     );
 }
 
-#[tessera]
+#[compost]
 fn field_measurement_annotation_geometry(
     values: std::collections::BTreeMap<&'static str, Rect>,
     outlined: bool,
@@ -3488,7 +3488,7 @@ fn field_measurement_annotation_geometry(
     annotations::lines(Dp(root.w), Dp(root.h), svg);
 }
 
-#[tessera]
+#[compost]
 fn field_measurement_native_annotations(
     values: std::collections::BTreeMap<&'static str, Rect>,
     outlined: bool,
@@ -3581,7 +3581,7 @@ fn field_measurement_native_annotations(
     }
 }
 
-#[tessera]
+#[compost]
 fn measurement_status_note(enabled: bool, x: f64, y: f64, width: f64, height: f64, label: String) {
     if enabled {
         spacer().modifier(
@@ -3597,7 +3597,7 @@ fn measurement_status_note(enabled: bool, x: f64, y: f64, width: f64, height: f6
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn field_canvas(canonical_width: f64, canonical_height: f64, child: RenderSlot) {
     let available_width = remember(move || Dp(canonical_width));
     let scale = (available_width.get().0 / canonical_width) as f32;
@@ -3638,7 +3638,7 @@ fn field_svg_color(color: Color) -> String {
     )
 }
 
-#[tessera]
+#[compost]
 fn field_dot_grid(width: f64, height: f64, origin_y: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let mut path = String::new();
@@ -3663,7 +3663,7 @@ fn field_dot_grid(width: f64, height: f64, origin_y: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn field_anatomy_marker(number: usize, x: Dp, y: Dp) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()

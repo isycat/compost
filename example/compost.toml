@@ -1,0 +1,13 @@
+#:schema ../docs/schemas/compost.schema.json
+
+[app]
+name = "Compost Example"
+identifier = "com.compost.example"
+icon = "../assets/logo.svg"
+
+[assets]
+dir = "assets"
+keep = ["material_spec/SOURCES.md", "material_spec/GoogleSans-OFL.txt"]
+
+[i18n]
+fallback = "en"

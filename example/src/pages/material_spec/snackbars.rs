@@ -4,7 +4,7 @@ mod tests;
 
 use std::fmt::Write as _;
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -26,9 +26,9 @@ use tessera_components::{
     shape_def::{RoundedCorner, Shape},
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, compost, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -102,7 +102,7 @@ const SLATE: Color = Color::from_rgb(0.0703601, 0.0666259, 0.0953075);
 const DOT_STAGE: Color = Color::from_rgb(0.9911021, 0.9646862, 1.0);
 const DARK_STAGE: Color = Color::from_rgb(0.0080003, 0.0071827, 0.0103978);
 
-#[tessera]
+#[compost]
 pub(super) fn snackbars_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-snackbar",
@@ -196,7 +196,7 @@ pub(super) fn snackbars_spec(route: Option<crate::pages::material_spec::article:
     ]);
 }
 
-#[tessera]
+#[compost]
 fn caption(#[prop(into)] value: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text(value))
@@ -205,7 +205,7 @@ fn caption(#[prop(into)] value: String) {
         .modifier(Modifier::new().padding_symmetric(Dp(8.0), Dp::ZERO));
 }
 
-#[tessera]
+#[compost]
 fn bullets(items: Vec<&'static str>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -224,7 +224,7 @@ fn bullets(items: Vec<&'static str>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn numbered(items: Vec<&'static str>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -279,7 +279,7 @@ fn bottom_rounded() -> Shape {
 }
 
 /// Draws a tinted figure area; static figures merge into one image description.
-#[tessera]
+#[compost]
 fn stage(
     height: f64,
     tint: Color,
@@ -325,7 +325,7 @@ fn stage(
 }
 
 /// Shows a figure with an optional Do, Caution or Don't strip and its note.
-#[tessera]
+#[compost]
 fn guide(
     tone: u8,
     height: f64,
@@ -350,7 +350,7 @@ fn guide(
         });
 }
 
-#[tessera]
+#[compost]
 fn advice(tone: u8) {
     let (background, ink, label) = match tone {
         DO => (srgb(52, 190, 82), srgb(0, 33, 10), "Do"),
@@ -389,7 +389,7 @@ fn advice(tone: u8) {
 }
 
 /// Places two guidance figures side by side, wrapping on narrow layouts.
-#[tessera]
+#[compost]
 fn pair(first: Option<RenderSlot>, second: Option<RenderSlot>) {
     flow_row()
         .item_spacing(Dp(24.0))
@@ -705,7 +705,7 @@ fn phone_spec(scene: u8) -> Phone {
 }
 
 /// Renders a snackbar guideline scene inside a phone or tablet frame.
-#[tessera]
+#[compost]
 fn phone_guide(scene: u8, tone: u8, #[prop(into)] note: String) {
     let spec = phone_spec(scene);
     let height = if spec.wide { 360.0 } else { 480.0 };
@@ -720,7 +720,7 @@ fn phone_guide(scene: u8, tone: u8, #[prop(into)] note: String) {
     });
 }
 
-#[tessera]
+#[compost]
 fn phone(scene: u8) {
     if phone_spec(scene).dark {
         material_theme()
@@ -733,7 +733,7 @@ fn phone(scene: u8) {
     }
 }
 
-#[tessera]
+#[compost]
 fn phone_body(scene: u8) {
     let spec = phone_spec(scene);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -810,7 +810,7 @@ fn phone_body(scene: u8) {
         });
 }
 
-#[tessera]
+#[compost]
 fn message_list() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -869,7 +869,7 @@ fn message_list() {
         });
 }
 
-#[tessera]
+#[compost]
 fn photo_grid(wide: bool) {
     let columns = if wide { 6 } else { 3 };
     column()
@@ -905,7 +905,7 @@ fn photo_grid(wide: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn nav_bar() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -961,7 +961,7 @@ fn nav_bar() {
         });
 }
 
-#[tessera]
+#[compost]
 fn photo_toolbar() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -1010,7 +1010,7 @@ fn photo_toolbar() {
         });
 }
 
-#[tessera]
+#[compost]
 fn fab(position: (f64, f64)) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     surface()
@@ -1031,7 +1031,7 @@ fn fab(position: (f64, f64)) {
         });
 }
 
-#[tessera]
+#[compost]
 fn ring(rect: (f64, f64, f64, f64)) {
     boxed().modifier(
         Modifier::new()
@@ -1045,7 +1045,7 @@ fn ring(rect: (f64, f64, f64, f64)) {
     );
 }
 
-#[tessera]
+#[compost]
 fn pin(number: usize, position: (f64, f64)) {
     boxed()
         .alignment(Alignment::Center)
@@ -1062,7 +1062,7 @@ fn pin(number: usize, position: (f64, f64)) {
         });
 }
 
-#[tessera]
+#[compost]
 fn dialog_mock() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed().modifier(
@@ -1112,7 +1112,7 @@ fn dialog_mock() {
 }
 
 /// Draws a static snackbar without focusable controls for guideline scenes.
-#[tessera]
+#[compost]
 fn mock_bar(placed: Bar) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let shape = if placed.capsule {
@@ -1195,7 +1195,7 @@ fn mock_bar(placed: Bar) {
         });
 }
 
-#[tessera]
+#[compost]
 fn bar_text(placed: Bar) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let ink = scheme.inverse_on_surface;
@@ -1227,7 +1227,7 @@ fn bar_text(placed: Bar) {
         });
 }
 
-#[tessera]
+#[compost]
 fn bar_action(#[prop(into)] label: String, color: Color, elevated: bool) {
     if elevated {
         let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -1253,7 +1253,7 @@ fn bar_action(#[prop(into)] label: String, color: Color, elevated: bool) {
 }
 
 /// Shows a live snackbar on a dot grid, annotated from its measured geometry.
-#[tessera]
+#[compost]
 fn annotated(kind: u8, #[prop(into)] label: String, dark: Option<bool>, shape: Option<Shape>) {
     let dark = dark.unwrap_or(false);
     let geometry = remember(Geometry::new);
@@ -1329,7 +1329,7 @@ fn annotated(kind: u8, #[prop(into)] label: String, dark: Option<bool>, shape: O
         });
 }
 
-#[tessera]
+#[compost]
 fn dots(geometry: State<Geometry>, dark: bool) {
     let values = geometry.get();
     let Some(root) = values.get("figure") else {
@@ -1389,7 +1389,7 @@ fn frame(svg: &mut String, rect: Rect, color: &str) {
     annotations::dotted(svg, rect.x + rect.w, rect.y, rect.h, true, color);
 }
 
-#[tessera]
+#[compost]
 fn figure_annotations(geometry: State<Geometry>, kind: u8, dark: bool) {
     let values = geometry.get();
     let (Some(root), Some(bar)) = (values.get("figure"), relative(&values, "bar")) else {
@@ -1571,7 +1571,7 @@ fn figure_annotations(geometry: State<Geometry>, kind: u8, dark: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -1682,7 +1682,7 @@ const TOKENS: [(&str, &str, &str); 28] = [
     ),
 ];
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose(
         "ui-browse-the-component-elements-attributes-tokens-and-their-values-values-shown-are-for-the",
@@ -1701,7 +1701,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-color-values-are-implemented-through-design-tokens-for-design-this-means-working-with-colo",
@@ -1726,7 +1726,7 @@ fn colors() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     annotated(MEASURE, "ui-snackbar-measurements");
     gap(Dp(16.0));
@@ -1742,16 +1742,16 @@ fn measurements() {
             vec!["ui-close-icon-size".into(), "24dp".into()],
             vec!["ui-close-icon-padding".into(), "12dp".into()],
             vec!["ui-supporting-text-vertical-padding".into(), "14dp".into()],
-            vec!["ui-maximum-width-tessera-default".into(), "600dp".into()],
+            vec!["ui-maximum-width-compost-default".into(), "600dp".into()],
         ],
     );
     gap(Dp(16.0));
     caption(
-        "ui-the-two-line-height-follows-the-68dp-token-used-by-the-native-tessera-snackbar-the-compact",
+        "ui-the-two-line-height-follows-the-68dp-token-used-by-the-native-compost-snackbar-the-compact",
     );
 }
 
-#[tessera]
+#[compost]
 fn sample(
     #[prop(into)] name: String,
     #[prop(into)] message: String,
@@ -1789,7 +1789,7 @@ fn sample(
         });
 }
 
-#[tessera]
+#[compost]
 fn config_badge(number: usize) {
     boxed()
         .alignment(Alignment::Center)
@@ -1805,7 +1805,7 @@ fn config_badge(number: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -1882,7 +1882,7 @@ fn configurations() {
             subheading("ui-queued-notifications".to_owned());
             gap(Dp(16.0));
             prose(
-                "ui-this-live-tessera-example-shows-queued-notifications-one-at-a-time-the-next-message-appear",
+                "ui-this-live-compost-example-shows-queued-notifications-one-at-a-time-the-next-message-appear",
             );
             gap(Dp(24.0));
             panel(RenderSlot::new(queued));
@@ -1902,7 +1902,7 @@ fn request(two_lines: bool, action: bool, dismiss: bool) -> SnackbarRequest {
     }
 }
 
-#[tessera]
+#[compost]
 fn queued() {
     let state = remember(|| {
         let mut state = SnackbarHostController::new();
@@ -2028,7 +2028,7 @@ fn queued() {
         });
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     bullets(vec![
         "ui-snackbars-shouldn-t-interrupt-the-user-s-experience",
@@ -2039,7 +2039,7 @@ fn overview() {
     annotated(PLAIN, "ui-diagram-of-snackbar-placement");
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-snackbars-inform-users-of-a-process-that-an-app-has-performed-or-will-perform-they-appear",
@@ -2111,7 +2111,7 @@ fn usage() {
     caption("ui-also-communicate-snackbar-information-near-the-action-that-triggered-the-snackbar");
 }
 
-#[tessera]
+#[compost]
 fn web_feedback_figure() {
     stage(
         300.0,
@@ -2137,7 +2137,7 @@ fn web_feedback_figure() {
     });
 }
 
-#[tessera]
+#[compost]
 fn web_row(saved: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -2207,7 +2207,7 @@ fn web_row(saved: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn guideline_anatomy() {
     annotated(GUIDE, "ui-4-elements-of-a-snackbar");
     gap(Dp(24.0));
@@ -2346,7 +2346,7 @@ fn guideline_anatomy() {
     });
 }
 
-#[tessera]
+#[compost]
 fn placement() {
     subheading("ui-at-the-bottom-of-a-ui".into());
     prose(
@@ -2419,7 +2419,7 @@ fn placement() {
         });
 }
 
-#[tessera]
+#[compost]
 fn responsive() {
     subheading("ui-compact-breakpoint".into());
     prose(
@@ -2468,7 +2468,7 @@ fn responsive() {
     );
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     subheading("ui-appearing-and-disappearing".into());
     prose(
@@ -2486,7 +2486,7 @@ fn behavior() {
     panel(RenderSlot::new(timing_demo));
     gap(Dp(12.0));
     caption(
-        "ui-live-tessera-example-the-message-only-snackbar-closes-after-4-seconds-the-snackbar-with-an",
+        "ui-live-compost-example-the-message-only-snackbar-closes-after-4-seconds-the-snackbar-with-an",
     );
     gap(Dp(40.0));
     subheading("ui-consecutive-snackbars".into());
@@ -2511,7 +2511,7 @@ fn behavior() {
         });
 }
 
-#[tessera]
+#[compost]
 fn timing_demo() {
     let host = remember(SnackbarHostController::new);
     column()
@@ -2566,7 +2566,7 @@ fn timing_demo() {
         });
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-users-should-be-able-to");
     gap(Dp(12.0));
@@ -2577,7 +2577,7 @@ fn use_cases() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose(
         "ui-snackbars-with-actions-shouldn-t-auto-dismiss-this-way-users-can-read-and-interact-with-it",
@@ -2604,7 +2604,7 @@ fn interaction_style() {
     phone_guide(ARCHIVED, NOTE, "ui-snackbar-should-visually-stand-out");
 }
 
-#[tessera]
+#[compost]
 fn web_requirements() {
     prose(
         "ui-on-web-auto-dismissing-snackbars-can-be-difficult-to-navigate-for-people-with-low-vision-o",
@@ -2626,7 +2626,7 @@ fn web_requirements() {
     panel(RenderSlot::new(inline_feedback));
     gap(Dp(12.0));
     caption(
-        "ui-live-tessera-example-save-changes-its-own-label-to-saved-before-the-4-second-snackbar-clos",
+        "ui-live-compost-example-save-changes-its-own-label-to-saved-before-the-4-second-snackbar-clos",
     );
     gap(Dp(32.0));
     subheading("ui-2-make-the-snackbar-actionable".into()).level(4);
@@ -2637,7 +2637,7 @@ fn web_requirements() {
     panel(RenderSlot::new(actionable_demo));
 }
 
-#[tessera]
+#[compost]
 fn inline_feedback() {
     let saved = remember(|| false);
     let host = remember(SnackbarHostController::new);
@@ -2685,7 +2685,7 @@ fn inline_feedback() {
         });
 }
 
-#[tessera]
+#[compost]
 fn actionable_demo() {
     let kept = remember(|| true);
     let host = remember(SnackbarHostController::new);
@@ -2742,7 +2742,7 @@ fn actionable_demo() {
         });
 }
 
-#[tessera]
+#[compost]
 fn focus() {
     prose("ui-snackbars-have-the-following-focus-requirements");
     gap(Dp(12.0));
@@ -2772,11 +2772,11 @@ fn focus() {
     );
     gap(Dp(24.0));
     prose(
-        "ui-in-tessera-snackbar-host-keeps-the-current-focus-when-a-notification-appears-and-rest",
+        "ui-in-compost-snackbar-host-keeps-the-current-focus-when-a-notification-appears-and-rest",
     );
 }
 
-#[tessera]
+#[compost]
 fn keyboard_navigation() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -2793,7 +2793,7 @@ fn keyboard_navigation() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-snackbars-should-be-announced-once-they-appear-on-the-screen-but-shouldn-t-grab-focus-or-p",
@@ -2842,7 +2842,7 @@ fn labeling() {
     spec_table(
         vec![
             "ui-element".into(),
-            "ui-accessible-information-in-tessera".into(),
+            "ui-accessible-information-in-compost".into(),
         ],
         vec![
             vec![
@@ -2861,7 +2861,7 @@ fn labeling() {
     );
 }
 
-#[tessera]
+#[compost]
 fn callout(#[prop(into)] name: String, #[prop(into)] role: String) {
     let accent = srgb(232, 140, 230);
     column()
@@ -2895,7 +2895,7 @@ fn callout(#[prop(into)] name: String, #[prop(into)] role: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn connector() {
     boxed().modifier(
         Modifier::new()
@@ -2907,11 +2907,11 @@ fn connector() {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod anatomy_tests {
     use super::*;
-    use tessera_ui::{
+    use compost_ui::{
         accesskit::{Node, NodeId},
         testing::UiTest,
     };
-    #[tessera]
+    #[compost]
     fn fixture() {
         material_theme().child(|| {
             column().children(|| {

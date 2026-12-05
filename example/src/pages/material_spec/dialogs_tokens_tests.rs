@@ -1,17 +1,17 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment, boxed::boxed, column::column, md3::theme::material_theme,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
     Dp, Modifier,
     accesskit::{Action, Node, NodeId, Role, Toggled},
-    tessera,
+    compost,
     testing::UiTest,
 };
 
 use super::tokens;
 
-#[tessera]
+#[compost]
 fn fixture() {
     material_theme().child(|| {
         boxed()

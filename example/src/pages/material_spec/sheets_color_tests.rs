@@ -1,8 +1,8 @@
-use tessera_components::{
+use compost_components::{
     column::column,
     md3::{modifier::ModifierExt as _, scrollable::ScrollableController},
 };
-use tessera_ui::{
+use compost_ui::{
     Color, CursorEventContent, GestureState, MOUSE_POINTER_ID, PointerChange, PressKeyEventType,
     ScrollDeltaUnit, ScrollEventContent, ScrollEventSource,
     accesskit::{Node, Role},
@@ -41,7 +41,7 @@ fn geometry(renderer: &UiTest, dark: bool) -> PreciseGeometry {
     .collect()
 }
 
-#[tessera]
+#[compost]
 fn close_calibration_fixture(scale: f32, modal: bool) {
     boxed()
         .alignment(Alignment::TopStart)
@@ -153,7 +153,7 @@ fn calibrate_close(modal: bool, width: u32, scale: f32) -> CloseReference {
     CloseReference { width, ink }
 }
 
-#[tessera]
+#[compost]
 fn fixture(side: bool, modal: bool, probe: TestProbe<FixtureHandles>) {
     let scroll = remember(ScrollableController::new);
     let notice = remember(String::new);

@@ -1,8 +1,8 @@
 /target
 .gradle/
 example/gen/web/pkg-web/
-example/gen/web/tessera/
+example/gen/web/compost/
 example/gen/web/app/
 __pycache__/
-tessera-profiler.jsonl
+compost-profiler.jsonl
 /.baseline-metadata.json

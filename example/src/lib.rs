@@ -6,7 +6,7 @@ mod pages;
 mod render_precision_tests;
 pub mod res;
 
-use tessera_ui::EntryPoint;
+use compost_ui::EntryPoint;
 
 use pages::custom_shader::CustomShaderPackage;
 
@@ -14,11 +14,11 @@ use pages::custom_shader::CustomShaderPackage;
 use app::app;
 
 #[cfg(target_family = "wasm")]
-use tessera_ui::renderer::WebConfig;
+use compost_ui::renderer::WebConfig;
 #[cfg(target_family = "wasm")]
 use wasm_bindgen::{JsValue, prelude::wasm_bindgen};
 
-#[tessera_ui::entry]
+#[compost_ui::entry]
 pub fn run() -> EntryPoint {
     #[cfg(all(target_family = "wasm", feature = "md3-diagnostics"))]
     let entry = md3_diagnostics::entry();
@@ -33,7 +33,7 @@ pub fn run() -> EntryPoint {
     }
     entry
         .config(config)
-        .package(tessera_components::ComponentsPackage)
+        .package(compost_components::ComponentsPackage)
         .package(res::i18n())
         .package(pages::FONTS)
         .package(CustomShaderPackage)
@@ -63,16 +63,16 @@ pub fn md3_start_diagnostics() -> Result<md3_diagnostics::Md3Diagnostics, JsValu
 struct TestPipelines;
 
 #[cfg(test)]
-impl tessera_ui::render::RenderModule for TestPipelines {
-    fn register_pipelines(&self, context: &mut tessera_ui::render::PipelineContext<'_>) {
-        tessera_components::pipelines::register_pipelines(context);
+impl compost_ui::render::RenderModule for TestPipelines {
+    fn register_pipelines(&self, context: &mut compost_ui::render::PipelineContext<'_>) {
+        compost_components::pipelines::register_pipelines(context);
     }
 }
 
 #[cfg(test)]
-use tessera_ui::testing::{text_matches, visible_text};
+use compost_ui::testing::{text_matches, visible_text};
 
 #[cfg(test)]
-fn has_label(node: &tessera_ui::accesskit::Node, expected: &str) -> bool {
-    tessera_ui::testing::text_matches(node.label(), &res::I18N.text(expected))
+fn has_label(node: &compost_ui::accesskit::Node, expected: &str) -> bool {
+    compost_ui::testing::text_matches(node.label(), &res::I18N.text(expected))
 }

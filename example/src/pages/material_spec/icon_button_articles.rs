@@ -4,7 +4,7 @@
 //!
 //! Explore action hierarchy, contextual commands and accessible icon contrast.
 
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     column::column,
     flow_row::flow_row,
@@ -18,12 +18,13 @@ use tessera_components::{
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
     Color, Dp, Modifier,
     accesskit::{HasPopup, Role},
+    compost,
     modifier::FocusModifierExt as _,
-    remember, tessera, use_context,
+    remember, use_context,
 };
 
 use crate::{
@@ -31,7 +32,7 @@ use crate::{
     res::I18N,
 };
 
-#[tessera]
+#[compost]
 pub(super) fn overview() {
     paragraph("ui-icon-buttons-represent-common-actions-with-a-recognizable-icon-use-them-when-the-action-is".into());
     gap(Dp(16.0));
@@ -40,7 +41,7 @@ pub(super) fn overview() {
     super::overview_art();
 }
 
-#[tessera]
+#[compost]
 pub(in crate::pages::material_spec) fn guidance(title: String) {
     match title.as_str() {
         "ui-usage" => {
@@ -158,7 +159,7 @@ pub(in crate::pages::material_spec) fn guidance(title: String) {
     }
 }
 
-#[tessera]
+#[compost]
 pub(in crate::pages::material_spec) fn contrast() {
     paragraph("ui-enabled-icon-buttons-need-at-least-3-1-contrast-between-the-icon-and-its-adjacent-backgrou".into());
     gap(Dp(16.0));
@@ -173,12 +174,12 @@ pub(in crate::pages::material_spec) fn contrast() {
         });
 }
 
-#[tessera]
+#[compost]
 fn paragraph(value: String) {
     text(I18N.text(value)).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn demo(size: IconButtonSize, width: IconButtonWidth, play: bool, label: String) {
     let selected = remember(|| false);
     icon_button()
@@ -200,7 +201,7 @@ fn demo(size: IconButtonSize, width: IconButtonWidth, play: bool, label: String)
         .on_click(move || selected.set(!selected.get()));
 }
 
-#[tessera]
+#[compost]
 fn contrast_example(good: bool) {
     let favorite = remember(|| false);
     column()
@@ -248,14 +249,14 @@ fn contrast_example(good: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mail_scene() {
     let favorite = remember(|| false);
     let archived = remember(|| false);
     let read = remember(|| false);
     let deleted = remember(|| false);
     let menu = remember(MenuController::new);
-    let anchor = remember(tessera_ui::LayoutCoordinates::default);
+    let anchor = remember(compost_ui::LayoutCoordinates::default);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
         .modifier(Modifier::new().fill_max_width().height(Dp(320.0)))

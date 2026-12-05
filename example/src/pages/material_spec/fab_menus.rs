@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -14,9 +14,9 @@ use tessera_components::{
         theme::{MaterialTheme, material_theme},
     },
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
-use tessera_ui::{
-    Callback, Dp, Modifier, RenderSlot, accesskit::Role, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
+use compost_ui::{
+    Callback, Dp, Modifier, RenderSlot, accesskit::Role, compost, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -34,7 +34,7 @@ const ITEMS: [(&str, &str); 3] = [
     ("ui-upload-file", "ui-file"),
 ];
 
-#[tessera]
+#[compost]
 pub(super) fn fab_menu_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-fab-menu",
@@ -132,7 +132,7 @@ pub(super) fn fab_menu_spec(route: Option<crate::pages::material_spec::article::
     ]);
 }
 
-#[tessera]
+#[compost]
 fn menu_demo(
     #[prop(into)] label: String,
     color: FloatingActionButtonMenuColor,
@@ -235,7 +235,7 @@ fn menu_demo(
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_intro() {
     bullets(vec![
         "ui-opens-from-a-fab-to-show-2-6-related-actions-floating-on-screen".into(),
@@ -256,7 +256,7 @@ fn overview_intro() {
     caption("ui-the-fab-menu-comes-in-three-color-sets-primary-secondary-tertiary");
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     panel(RenderSlot::new(|| {
         menu_demo(
@@ -270,7 +270,7 @@ fn variants() {
     caption("ui-there-s-one-variant-of-fab-menu");
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     subheading("ui-color-set".into());
     prose(
@@ -321,7 +321,7 @@ fn configurations() {
     caption("ui-trailing-alignment-by-default-leading-alignment-mirrors-the-layout-for-rtl");
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose(
         "ui-the-fab-menu-has-a-common-token-set-and-six-color-sets-three-for-each-element-close-button",
@@ -379,7 +379,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     panel(RenderSlot::new(|| {
         menu_demo(
@@ -402,7 +402,7 @@ fn anatomy() {
     caption("ui-the-fab-menu-can-have-up-to-six-items");
 }
 
-#[tessera]
+#[compost]
 fn six_items() {
     let state = remember(|| {
         let mut state = FloatingActionButtonMenuController::new();
@@ -477,7 +477,7 @@ fn six_items() {
         });
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-fab-menu-colors-come-from-the-active-color-set-primary-secondary-or-tertiary-the-close-but",
@@ -568,7 +568,7 @@ fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn states() {
     prose(
         "ui-states-are-visual-representations-used-to-communicate-the-status-of-a-component-or-interac",
@@ -607,7 +607,7 @@ fn states() {
     caption("ui-menu-item-states-enabled-hovered-focused-pressed");
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     prose(
         "ui-fab-menu-items-share-the-same-measurements-as-the-medium-button-specs-the-close-button-sho",
@@ -674,7 +674,7 @@ fn measurements() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-a-fab-menu-opens-from-a-fab-to-show-multiple-related-actions-it-should-always-appear-in-th",
@@ -727,7 +727,7 @@ fn usage() {
     );
 }
 
-#[tessera]
+#[compost]
 fn guide_anatomy() {
     prose("ui-the-fab-menu-has-two-elements-the-close-button-and-the-menu-items");
     gap(Dp(24.0));
@@ -750,7 +750,7 @@ fn guide_anatomy() {
     );
 }
 
-#[tessera]
+#[compost]
 fn guide_color() {
     prose(
         "ui-fab-menus-have-three-color-sets-primary-secondary-and-tertiary-use-the-color-set-that-best",
@@ -783,7 +783,7 @@ fn guide_color() {
     caption("ui-a-tertiary-fab-is-paired-with-a-tertiary-fab-menu");
 }
 
-#[tessera]
+#[compost]
 fn adaptive_layout() {
     prose(
         "ui-the-fab-menu-can-scroll-when-there-are-more-actions-than-fit-on-screen-make-sure-the-items",
@@ -808,7 +808,7 @@ fn adaptive_layout() {
     );
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     prose(
         "ui-the-fab-menu-animates-from-the-top-trailing-edge-of-the-fab-items-expand-upward-in-order-a",
@@ -832,7 +832,7 @@ fn behavior() {
     );
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-using-assistive-technology");
     gap(Dp(16.0));
@@ -851,7 +851,7 @@ fn use_cases() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose("ui-fab-menu-elements-meet-the-minimum-target-size-of-48dp");
     gap(Dp(16.0));
@@ -867,7 +867,7 @@ fn interaction_style() {
     );
 }
 
-#[tessera]
+#[compost]
 fn initial_focus() {
     prose(
         "ui-when-the-fab-is-selected-the-fab-menu-opens-and-initial-focus-remains-on-the-close-button",
@@ -887,7 +887,7 @@ fn initial_focus() {
     caption("ui-focus-lands-on-the-close-button-people-can-then-navigate-through-all-the-items");
 }
 
-#[tessera]
+#[compost]
 fn keyboard() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -921,7 +921,7 @@ fn keyboard() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-on-android-a-fab-menu-s-close-button-should-include-a-state-to-tell-screen-readers-what-ac",

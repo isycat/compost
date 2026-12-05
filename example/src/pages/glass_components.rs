@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -22,11 +22,11 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{DragDelta, DraggableArgs, ModifierExt as _};
-use tessera_shard::shard;
-use tessera_ui::{
+use compost_foundation::modifier::{DragDelta, DraggableArgs, ModifierExt as _};
+use compost_shard::shard;
+use compost_ui::{
     Callback, CallbackWith, Color, Dp, LayoutCoordinates, Modifier, Px, RenderSlotWith, State,
-    accesskit::Role, modifier::FocusModifierExt as _, remember, tessera, use_context,
+    accesskit::Role, compost, modifier::FocusModifierExt as _, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -512,7 +512,7 @@ pub fn glass_components_page() {
         });
 }
 
-#[tessera]
+#[compost]
 fn glass_preview(
     settings: State<LensSettings>,
     position: State<[Dp; 2]>,
@@ -552,7 +552,7 @@ fn glass_preview(
         });
 }
 
-#[tessera]
+#[compost]
 fn glass_lens(
     settings: State<LensSettings>,
     position: State<[Dp; 2]>,
@@ -655,13 +655,13 @@ fn labels<T>(choices: &[(&'static str, T)]) -> Vec<&'static str> {
     choices.iter().map(|(label, _)| *label).collect()
 }
 
-#[tessera]
+#[compost]
 fn section_title(#[prop(into)] label: String) {
     let theme = use_context::<MaterialTheme>().unwrap();
     text(I18N.text(&label)).style(theme.with(|t| t.typography.title_medium));
 }
 
-#[tessera]
+#[compost]
 fn choices(
     #[prop(into)] label: String,
     options: Vec<&'static str>,
@@ -690,7 +690,7 @@ fn choices(
     });
 }
 
-#[tessera]
+#[compost]
 fn number_control(settings: State<LensSettings>, parameter: Number, enabled: Option<bool>) {
     let enabled = enabled.unwrap_or(true);
     let (label, min, max, unit) = parameter.spec();
@@ -730,7 +730,7 @@ fn number_control(settings: State<LensSettings>, parameter: Number, enabled: Opt
         });
 }
 
-#[tessera]
+#[compost]
 fn toggle(#[prop(into)] label: String, checked: bool, on_toggle: Option<CallbackWith<bool>>) {
     row()
         .modifier(Modifier::new().fill_max_width())
@@ -744,7 +744,7 @@ fn toggle(#[prop(into)] label: String, checked: bool, on_toggle: Option<Callback
         });
 }
 
-#[tessera]
+#[compost]
 fn editor_field(
     #[prop(into)] label: String,
     controller: State<TextInputController>,
@@ -758,7 +758,7 @@ fn editor_field(
         .enabled(enabled.unwrap_or(true));
 }
 
-#[tessera]
+#[compost]
 fn glass_backdrop() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let palette: [Color; 6] = [

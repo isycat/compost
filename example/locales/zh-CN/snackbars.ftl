@@ -139,7 +139,7 @@ ui-snackbar-pressed-label-text-color = 消息条按下时的标签文本颜色
 
 ui-snackbar-pressed-state-layer-opacity = 消息条按下状态层不透明度
 
-ui-browse-the-component-elements-attributes-tokens-and-their-values-values-shown-are-for-the = 浏览组件的元素、属性、令牌及其值。所示值基于默认浅色方案；Tessera 会从当前主题中解析相同的颜色角色。
+ui-browse-the-component-elements-attributes-tokens-and-their-values-values-shown-are-for-the = 浏览组件的元素、属性、令牌及其值。所示值基于默认浅色方案；Compost 会从当前主题中解析相同的颜色角色。
 
 ui-icon-state-layers-use-inverse-on-surface-with-the-same-hover-focus-and-pressed-opacities = 图标状态层使用 Inverse On Surface，并采用相同的悬停、聚焦和按下不透明度。
 
@@ -165,9 +165,9 @@ ui-close-icon-padding = 关闭图标内边距
 
 ui-supporting-text-vertical-padding = 辅助文本垂直内边距
 
-ui-maximum-width-tessera-default = 最大宽度（Tessera 默认值）
+ui-maximum-width-compost-default = 最大宽度（Compost 默认值）
 
-ui-the-two-line-height-follows-the-68dp-token-used-by-the-native-tessera-snackbar-the-compact = 两行高度遵循原生 Tessera 消息条使用的 68dp 令牌。“响应式布局”中的紧凑型指南将同样的增高描述为从 48dp 增至 64dp。
+ui-the-two-line-height-follows-the-68dp-token-used-by-the-native-compost-snackbar-the-compact = 两行高度遵循原生 Compost 消息条使用的 68dp 令牌。“响应式布局”中的紧凑型指南将同样的增高描述为从 48dp 增至 64dp。
 
 ui-show-snackbar = 显示消息条
 
@@ -194,7 +194,7 @@ ui-longer-action = 较长的操作
 
 ui-queued-notifications = 排队的通知
 
-ui-this-live-tessera-example-shows-queued-notifications-one-at-a-time-the-next-message-appear = 这个实时 Tessera 示例会逐条显示排队的通知。只有在当前消息被执行操作、关闭或超时后，下一条消息才会出现。
+ui-this-live-compost-example-shows-queued-notifications-one-at-a-time-the-next-message-appear = 这个实时 Compost 示例会逐条显示排队的通知。只有在当前消息被执行操作、关闭或超时后，下一条消息才会出现。
 
 ui-your-photo-was-saved-it-is-ready-to-share = 您的照片已保存。
     可以分享了。
@@ -377,7 +377,7 @@ ui-snackbars-without-actions-can-auto-dismiss-after-4-10-seconds-depending-on-pl
 
 ui-snackbars-with-actions-should-remain-on-the-screen-until-the-user-takes-an-action-on-the-s = 含操作的消息条应一直显示在屏幕上，直到用户对其执行操作或将其关闭。
 
-ui-live-tessera-example-the-message-only-snackbar-closes-after-4-seconds-the-snackbar-with-an = 实时 Tessera 示例：仅含消息的消息条会在 4 秒后关闭；含操作的消息条会一直显示，直到用户使用“撤消”或关闭按钮。
+ui-live-compost-example-the-message-only-snackbar-closes-after-4-seconds-the-snackbar-with-an = 实时 Compost 示例：仅含消息的消息条会在 4 秒后关闭；含操作的消息条会一直显示，直到用户使用“撤消”或关闭按钮。
 
 ui-consecutive-snackbars = 连续的消息条
 
@@ -423,7 +423,7 @@ ui-information-in-auto-dismissing-snackbars-must-also-be-communicated-inline-or-
 
 ui-communicate-snackbar-information-near-the-action-that-triggered-the-snackbar = 在触发消息条的操作附近传达消息条信息
 
-ui-live-tessera-example-save-changes-its-own-label-to-saved-before-the-4-second-snackbar-clos = 实时 Tessera 示例：在 4 秒的消息条关闭之前，“保存”按钮会将自身标签改为“已保存”。
+ui-live-compost-example-save-changes-its-own-label-to-saved-before-the-4-second-snackbar-clos = 实时 Compost 示例：在 4 秒的消息条关闭之前，“保存”按钮会将自身标签改为“已保存”。
 
 ui-alternatively-add-actions-to-the-snackbar-so-it-doesn-t-dismiss-until-acted-on-actionable = 或者，为消息条添加操作，使其在用户执行操作前不会消失。可操作的消息条不应自动关闭。
 
@@ -469,7 +469,7 @@ ui-snackbar-labeled-photo-deleted-with-role-status-and-an-undo-action-with-role-
 
 ui-snackbars-are-announced-when-they-appear-but-don-t-trap-focus = 消息条出现时会被播报，但不会困住焦点
 
-ui-accessible-information-in-tessera = Tessera 中的无障碍信息
+ui-accessible-information-in-compost = Compost 中的无障碍信息
 
 ui-status-role-with-a-polite-live-region-the-message-is-the-label = “状态”角色，配合礼貌实时区域；消息即为标签
 
@@ -485,4 +485,4 @@ ui-snackbar-result-value = 消息条结果：{ $v0 }
 
 ui-snackbar-visible-value = 消息条可见：{ $v0 }
 
-ui-in-tessera-snackbar-host-keeps-the-current-focus-when-a-notification-appears-and-rest = 在 Tessera 中，snackbar_host 会在通知出现时保留当前焦点；当最后一条通知关闭且焦点位于其控件上时，会恢复之前的焦点目标。将焦点移至可操作消息条的快捷键由应用自行定义；本示例未注册此类快捷键。
+ui-in-compost-snackbar-host-keeps-the-current-focus-when-a-notification-appears-and-rest = 在 Compost 中，snackbar_host 会在通知出现时保留当前焦点；当最后一条通知关闭且焦点位于其控件上时，会恢复之前的焦点目标。将焦点移至可操作消息条的快捷键由应用自行定义；本示例未注册此类快捷键。

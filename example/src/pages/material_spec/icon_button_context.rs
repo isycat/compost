@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -18,10 +18,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::{I18N, material_spec as assets};
@@ -31,7 +31,7 @@ use super::super::{
     gap, srgb, subheading, type_style,
 };
 
-#[tessera]
+#[compost]
 pub(in crate::pages::material_spec) fn placement() {
     context_row(
         RenderSlot::new(|| {
@@ -64,7 +64,7 @@ pub(in crate::pages::material_spec) fn placement() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(in crate::pages::material_spec) fn labeling() {
     context_row(
         RenderSlot::new(|| {
@@ -81,7 +81,7 @@ pub(in crate::pages::material_spec) fn labeling() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(in crate::pages::material_spec) fn density() {
     context_row(
         RenderSlot::new(|| {
@@ -110,12 +110,12 @@ pub(in crate::pages::material_spec) fn density() {
     );
 }
 
-#[tessera]
+#[compost]
 fn paragraph(#[prop(into)] value: String) {
     text(I18N.text(value)).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn caption(#[prop(into)] value: String) {
     gap(Dp(24.0));
     text(I18N.text(value))
@@ -123,7 +123,7 @@ fn caption(#[prop(into)] value: String) {
         .modifier(Modifier::new().padding_symmetric(Dp(8.0), Dp::ZERO));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn context_row(prose: RenderSlot, figure: RenderSlot) {
     let width = remember(|| Dp(1024.0));
     boxed()
@@ -161,7 +161,7 @@ pub(super) fn context_row(prose: RenderSlot, figure: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn canvas(height: f64, geometry: State<SpaceGeometry>, child: RenderSlot) {
     let width = remember(|| Dp(676.0));
     let scale = (width.get().0 / 676.0) as f32;
@@ -192,7 +192,7 @@ fn canvas(height: f64, geometry: State<SpaceGeometry>, child: RenderSlot) {
         });
 }
 
-#[tessera]
+#[compost]
 fn placed_text(#[prop(into)] value: String, x: f64, y: f64, width: f64, size: f64, line: f64) {
     text(I18N.text(value))
         .style(type_style(size, line))
@@ -212,7 +212,7 @@ fn action_icon(index: usize) -> Asset {
     }
 }
 
-#[tessera]
+#[compost]
 fn action(#[prop(into)] label: String, index: usize) {
     let activations = remember(|| 0_u32);
     icon_button()
@@ -226,7 +226,7 @@ fn action(#[prop(into)] label: String, index: usize) {
         .on_click(move || activations.set(activations.get() + 1));
 }
 
-#[tessera]
+#[compost]
 fn placed_action(#[prop(into)] label: String, index: usize, x: f64, y: f64) {
     boxed()
         .modifier(Modifier::new().offset(Dp(x), Dp(y)))
@@ -235,13 +235,13 @@ fn placed_action(#[prop(into)] label: String, index: usize, x: f64, y: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn favorite(selected: State<bool>, tonal: bool) {
     icon_button()
         .variant(if tonal {
-            tessera_components::md3::icon_button::IconButtonVariant::FilledTonal
+            compost_components::md3::icon_button::IconButtonVariant::FilledTonal
         } else {
-            tessera_components::md3::icon_button::IconButtonVariant::Standard
+            compost_components::md3::icon_button::IconButtonVariant::Standard
         })
         .width(if tonal {
             IconButtonWidth::Uniform
@@ -263,7 +263,7 @@ fn favorite(selected: State<bool>, tonal: bool) {
         .on_click(move || selected.set(!selected.get()));
 }
 
-#[tessera]
+#[compost]
 fn device(x: f64, y: f64, height: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -283,7 +283,7 @@ fn device(x: f64, y: f64, height: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn photo_region(source: usize, x: f64, y: f64, width: f64, height: f64) {
     let asset = match source {
         0 => assets::ICON_CONTEXT_APPBAR_PNG,
@@ -316,7 +316,7 @@ fn photo_region(source: usize, x: f64, y: f64, width: f64, height: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn app_bar_figure() {
     let geometry = remember(SpaceGeometry::new);
     let selected = remember(|| false);
@@ -383,7 +383,7 @@ fn app_bar_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn toolbar_figure() {
     let geometry = remember(SpaceGeometry::new);
     let undo = remember(|| 0_u32);
@@ -431,7 +431,7 @@ fn toolbar_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling_figure() {
     let geometry = remember(SpaceGeometry::new);
     let selected = remember(|| false);
@@ -486,7 +486,7 @@ fn labeling_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling_annotation(geometry: State<SpaceGeometry>, selected: State<bool>) {
     let rects = geometry.with(space_geometry);
     let Some(target) = rects.get("favorite").copied() else {
@@ -536,14 +536,14 @@ fn labeling_annotation(geometry: State<SpaceGeometry>, selected: State<bool>) {
                     "ui-add-to-favorites"
                 }))
                 .color(tint)
-                .style(tessera_components::md3::theme::TextStyle {
+                .style(compost_components::md3::theme::TextStyle {
                     font_weight: 700,
                     ..type_style(16.0, 20.0)
                 });
                 gap(Dp(8.0));
                 text(I18N.text("ui-role")).style(type_style(14.0, 20.0));
                 text(I18N.text("ui-button")).color(tint).style(
-                    tessera_components::md3::theme::TextStyle {
+                    compost_components::md3::theme::TextStyle {
                         font_weight: 700,
                         ..type_style(16.0, 20.0)
                     },
@@ -552,7 +552,7 @@ fn labeling_annotation(geometry: State<SpaceGeometry>, selected: State<bool>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn density_figure() {
     let geometry = remember(SpaceGeometry::new);
     let starred = remember(|| false);
@@ -647,7 +647,7 @@ fn density_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn density_annotation(geometry: State<SpaceGeometry>) {
     let rects = geometry.with(space_geometry);
     let Some(target) = rects.get("delete").copied() else {

@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use tessera_ui::{
+use compost_ui::{
     accesskit::{Action, Node, NodeId, Role},
     testing::UiTest,
 };
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn fixture() {
     material_theme().child(|| {
         queued();
@@ -87,14 +87,14 @@ fn queued_article_message_only_timeout_advances_to_persistent_action_without_mov
     );
 }
 
-#[tessera]
+#[compost]
 fn configurations_fixture() {
     material_theme().child(|| {
         configurations();
     });
 }
 
-#[tessera]
+#[compost]
 fn inline_feedback_fixture() {
     material_theme().child(|| {
         inline_feedback();

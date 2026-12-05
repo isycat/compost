@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use tessera_components::md3::theme::material_theme;
-use tessera_ui::{
+use compost_components::md3::theme::material_theme;
+use compost_ui::{
     CursorEventContent, FocusDirection, GestureState, MOUSE_POINTER_ID, PointerChange,
     PressKeyEventType, PxPosition,
     accesskit::{Action, Node, NodeId, Role},
@@ -10,7 +10,7 @@ use tessera_ui::{
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn fixture(kind: Illustration) {
     super::super::super::media::load_fonts();
     material_theme().child(move || {
@@ -99,7 +99,7 @@ fn renderer(kind: Illustration) -> UiTest<'static> {
             pixel(notch.0, notch.1),
         );
     }
-    if let Some(directory) = std::env::var_os("TESSERA_MENU_QA_DIR") {
+    if let Some(directory) = std::env::var_os("COMPOST_MENU_QA_DIR") {
         let path = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&path).unwrap();
         let name = match kind {
@@ -119,7 +119,7 @@ fn renderer(kind: Illustration) -> UiTest<'static> {
         )
         .unwrap();
         let pixels = renderer.read_pixels();
-        tessera_ui::headless::write_png_file(
+        compost_ui::headless::write_png_file(
             path.join(name),
             width,
             600,
@@ -200,7 +200,7 @@ fn value(renderer: &UiTest, label: &str) -> String {
         .to_owned()
 }
 
-fn field_bounds(renderer: &UiTest, name: &str) -> tessera_ui::FloatRect {
+fn field_bounds(renderer: &UiTest, name: &str) -> compost_ui::FloatRect {
     renderer
         .inspect_components()
         .tagged(&format!("date-instruction-{name}"))
@@ -692,13 +692,13 @@ fn assert_article_modal(
         .iter()
         .find(|(_, node)| node.role() == Role::Dialog && crate::has_label(&node, label))
         .unwrap_or_else(|| {
-            if let Some(directory) = std::env::var_os("TESSERA_MENU_QA_DIR") {
+            if let Some(directory) = std::env::var_os("COMPOST_MENU_QA_DIR") {
                 std::fs::write(
                     std::path::PathBuf::from(&directory).join(format!("missing-{screenshot}.json")),
                     renderer.snapshot().to_string(),
                 )
                 .unwrap();
-                tessera_ui::headless::write_png_file(
+                compost_ui::headless::write_png_file(
                     std::path::PathBuf::from(directory).join(format!("missing-{screenshot}")),
                     renderer.physical_size().width,
                     renderer.physical_size().height,
@@ -774,8 +774,8 @@ fn assert_article_modal(
     );
     assert!(!exists(renderer, "Entry methods date", Role::TextInput));
     assert!(!exists(renderer, "Event date", Role::TextInput));
-    if let Some(directory) = std::env::var_os("TESSERA_MENU_QA_DIR") {
-        tessera_ui::headless::write_png_file(
+    if let Some(directory) = std::env::var_os("COMPOST_MENU_QA_DIR") {
+        compost_ui::headless::write_png_file(
             std::path::PathBuf::from(directory).join(screenshot),
             viewport.width,
             viewport.height,

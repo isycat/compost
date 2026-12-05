@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -16,8 +16,8 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Color, Dp, Modifier, RenderSlot, State, remember, tessera, use_context};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Color, Dp, Modifier, RenderSlot, State, compost, remember, use_context};
 
 use crate::res::I18N;
 
@@ -89,7 +89,7 @@ fn baseline_mark(geometry: Option<State<Geometry>>, slot: Option<usize>, part: u
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn bullets(items: Vec<String>) {
     column().children(move || {
         for item in items.clone() {
@@ -101,7 +101,7 @@ pub(super) fn bullets(items: Vec<String>) {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn badge(number: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let fill = scheme.on_surface;
@@ -120,7 +120,7 @@ pub(super) fn badge(number: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn legend(items: Vec<String>) {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -140,7 +140,7 @@ pub(super) fn legend(items: Vec<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn verdict(good: bool, #[prop(into)] note: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let tone = scheme.on_surface_variant;
@@ -167,7 +167,7 @@ fn verdict(good: bool, #[prop(into)] note: String) {
     });
 }
 
-#[tessera]
+#[compost]
 fn state_item(
     label: String,
     container: Color,
@@ -213,7 +213,7 @@ fn state_item(
 }
 
 /// Static rendering of one interaction state with real menu items.
-#[tessera]
+#[compost]
 fn state_menu(state: usize, baseline: bool, selected: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     if state == 5 && !baseline {
@@ -318,7 +318,7 @@ fn state_menu(state: usize, baseline: bool, selected: bool) {
     });
 }
 
-#[tessera]
+#[compost]
 fn active_menus() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let on_surface = scheme.on_surface;
@@ -368,7 +368,7 @@ fn active_menus() {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn states_figure(baseline: bool, selected: bool) {
     let count = if baseline { 5 } else { 6 };
     for dark in [false, true] {
@@ -387,7 +387,7 @@ pub(super) fn states_figure(baseline: bool, selected: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn state_panel(baseline: bool, selected: bool, count: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -426,7 +426,7 @@ fn watched(geometry: Option<State<Geometry>>, name: &'static str) -> Modifier {
 
 /// Icon used by the static baseline figures, always drawn at the baseline 24dp
 /// size.
-#[tessera]
+#[compost]
 fn baseline_icon(code: u8, tint: Color) {
     let vector = match code {
         1 => filled::VISIBILITY_SVG,
@@ -448,7 +448,7 @@ fn baseline_icon(code: u8, tint: Color) {
 }
 
 /// Static baseline menu row: 48dp tall, 12dp padding and gaps, 24dp icons.
-#[tessera]
+#[compost]
 fn baseline_row(
     label: String,
     leading: u8,
@@ -516,7 +516,7 @@ fn baseline_row(
         });
 }
 
-#[tessera]
+#[compost]
 fn baseline_divider(geometry: Option<State<Geometry>>) {
     boxed()
         .modifier(
@@ -529,7 +529,7 @@ fn baseline_divider(geometry: Option<State<Geometry>>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn baseline_sample(geometry: Option<State<Geometry>>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let content = scheme.on_surface;
@@ -562,7 +562,7 @@ fn baseline_sample(geometry: Option<State<Geometry>>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn baseline_anatomy() {
     let geometry = remember(Geometry::new);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -600,7 +600,7 @@ fn baseline_anatomy() {
     );
 }
 
-#[tessera]
+#[compost]
 fn baseline_annotations(values: Geometry) {
     let (
         Some(root),
@@ -667,7 +667,7 @@ fn baseline_annotations(values: Geometry) {
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn baseline_colors() {
     row()
         .modifier(Modifier::new().fill_max_width())
@@ -690,7 +690,7 @@ fn baseline_colors() {
     legend(BASELINE_ROLES.map(String::from).to_vec());
 }
 
-#[tessera]
+#[compost]
 fn baseline_color_tile() {
     let geometry = remember(Geometry::new);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -713,7 +713,7 @@ fn baseline_color_tile() {
         });
 }
 
-#[tessera]
+#[compost]
 fn baseline_color_annotations(values: Geometry, dark: bool) {
     let (
         Some(root),
@@ -800,7 +800,7 @@ fn baseline_color_annotations(values: Geometry, dark: bool) {
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn baseline_variant() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let content = scheme.on_surface;
@@ -857,7 +857,7 @@ pub(super) fn baseline_variant() {
     );
 }
 
-#[tessera]
+#[compost]
 fn trigger_tile(kind: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let accent = scheme.secondary_container;
@@ -967,7 +967,7 @@ fn trigger_tile(kind: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn baseline_section() {
     super::prose(
         "ui-the-baseline-menu-variant-is-available-and-continues-to-work-in-existing-products-however",
@@ -1059,7 +1059,7 @@ pub(super) fn baseline_section() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn baseline_measurements() {
     let geometry = remember(Geometry::new);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -1113,7 +1113,7 @@ fn baseline_measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn baseline_measure_menu(geometry: State<Geometry>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let content = scheme.on_surface;
@@ -1159,7 +1159,7 @@ fn baseline_measure_menu(geometry: State<Geometry>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn baseline_measure_annotations(values: Geometry) {
     let (
         Some(root),
@@ -1247,7 +1247,7 @@ fn baseline_measure_annotations(values: Geometry) {
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn submenu_pair(#[prop(into)] parent: String, options: Vec<String>, selected: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let hover = Color::TRANSPARENT.blend_over(scheme.on_surface, 0.10);
@@ -1306,14 +1306,14 @@ fn line_spacing() -> Vec<String> {
         .to_vec()
 }
 
-#[tessera]
+#[compost]
 pub(super) fn line_spacing_figure() {
     panel(RenderSlot::new(|| {
         submenu_pair("ui-line-spacing", line_spacing(), 3);
     }));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn opening_figure() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let highlight = Color::TRANSPARENT.blend_over(scheme.primary, 0.24);
@@ -1337,7 +1337,7 @@ pub(super) fn opening_figure() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn edit_menu() {
     column()
         .modifier(Modifier::new().width(Dp(200.0)))
@@ -1376,14 +1376,14 @@ fn edit_menu() {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn disabled_figure() {
     panel(RenderSlot::new(|| {
         edit_menu();
     }));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn context_figure() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let link = scheme.primary;
@@ -1416,7 +1416,7 @@ pub(super) fn context_figure() {
     }));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn density_figure() {
     panel(RenderSlot::new(move || {
         flow_row()
@@ -1454,7 +1454,7 @@ pub(super) fn density_figure() {
     }));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn focus_examples() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let ring = scheme.secondary;
@@ -1540,7 +1540,7 @@ pub(super) fn focus_examples() {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn placement_figure() {
     panel(RenderSlot::new(|| {
         flow_row()
@@ -1557,7 +1557,7 @@ pub(super) fn placement_figure() {
     legend(PLACEMENTS.map(String::from).to_vec());
 }
 
-#[tessera]
+#[compost]
 fn placement_tile(kind: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let frame = scheme.surface;
@@ -1621,7 +1621,7 @@ fn placement_tile(kind: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn adaptive_figure(compact: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let frame = scheme.surface;
@@ -1748,7 +1748,7 @@ pub(super) fn adaptive_figure(compact: bool) {
     }));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn slots_figure() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let outline = scheme.outline;
@@ -1836,7 +1836,7 @@ pub(super) fn slots_figure() {
     );
 }
 
-#[tessera]
+#[compost]
 fn slot_image_row(image: Color, on_image: Color, ink: Color) {
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -1864,7 +1864,7 @@ fn slot_image_row(image: Color, on_image: Color, ink: Color) {
         });
 }
 
-#[tessera]
+#[compost]
 fn slot_progress_row(muted: Color, ink: Color, track: Color, bar: Color) {
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -1903,7 +1903,7 @@ fn slot_progress_row(muted: Color, ink: Color, track: Color, bar: Color) {
         });
 }
 
-#[tessera]
+#[compost]
 fn slot_swatch_row(ink: Color, swatches: Vec<Color>) {
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)

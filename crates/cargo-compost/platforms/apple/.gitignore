@@ -1,0 +1,5 @@
+# Maintained by cargo-compost on every Apple command.
+/compost.xcconfig
+/Compost.xcassets/
+xcuserdata/
+/build/

@@ -4,7 +4,7 @@
 //!
 //! Compare a main action with its related menu actions across sizes and styles.
 
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     column::column,
     flow_row::flow_row,
@@ -22,10 +22,10 @@ use tessera_components::{
     },
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, RenderSlot, State, modifier::FocusModifierExt as _, remember,
-    tessera, use_context,
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, RenderSlot, State, compost, modifier::FocusModifierExt as _,
+    remember, use_context,
 };
 
 use crate::res::I18N;
@@ -80,7 +80,7 @@ struct Menu {
     theme: State<MaterialTheme>,
 }
 
-#[tessera]
+#[compost]
 pub(super) fn split_buttons_spec(
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
 ) {
@@ -240,7 +240,7 @@ pub(super) fn split_buttons_spec(
         });
 }
 
-#[tessera]
+#[compost]
 fn demo(
     menu: Menu,
     #[prop(into)] label: String,
@@ -341,7 +341,7 @@ fn demo(
         });
 }
 
-#[tessera]
+#[compost]
 fn overview(menu: Menu) {
     bullets(vec![
         "ui-use-to-show-an-action-with-a-menu-of-related-actions".into(),
@@ -361,7 +361,7 @@ fn overview(menu: Menu) {
     caption("ui-split-buttons-are-made-of-a-common-button-and-a-menu-icon-button");
 }
 
-#[tessera]
+#[compost]
 fn variants(menu: Menu) {
     panel(RenderSlot::new(move || {
         demo(
@@ -376,7 +376,7 @@ fn variants(menu: Menu) {
     caption("ui-a-split-button-pairs-a-leading-action-with-a-trailing-menu-segment");
 }
 
-#[tessera]
+#[compost]
 fn configurations(menu: Menu) {
     subheading("ui-color".into());
     prose("ui-split-buttons-come-in-four-color-configurations");
@@ -447,7 +447,7 @@ fn configurations(menu: Menu) {
     }));
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose(
         "ui-split-button-token-sets-are-organized-by-size-each-size-defines-the-container-height-the-i",
@@ -486,7 +486,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn size_token_table(size: SplitButtonSize) {
     let leading = SplitButtonDefaults::leading_content_padding(size);
     let trailing = SplitButtonDefaults::trailing_content_padding(size);
@@ -521,7 +521,7 @@ fn size_token_table(size: SplitButtonSize) {
     gap(Dp(16.0));
 }
 
-#[tessera]
+#[compost]
 fn anatomy(menu: Menu) {
     panel(RenderSlot::new(move || {
         demo(
@@ -545,7 +545,7 @@ fn anatomy(menu: Menu) {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors(menu: Menu) {
     prose(
         "ui-split-buttons-use-the-same-color-schemes-as-standard-buttons-unlike-toggle-buttons-the-spl",
@@ -622,7 +622,7 @@ fn colors(menu: Menu) {
     );
 }
 
-#[tessera]
+#[compost]
 fn states(menu: Menu) {
     let enabled = remember(|| true);
     prose(
@@ -662,7 +662,7 @@ fn states(menu: Menu) {
     caption("ui-enabled-hovered-focused-pressed-and-disabled-states-keep-the-same-color-roles");
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     prose(
         "ui-text-and-icons-are-optically-centered-when-the-segments-are-asymmetrical-they-re-centered",
@@ -725,7 +725,7 @@ fn measurements() {
     caption("ui-the-trailing-segment-keeps-a-48dp-target-even-when-the-container-is-40dp-tall");
 }
 
-#[tessera]
+#[compost]
 fn measurements_figure() {
     let controller = remember(MenuController::new);
     column()
@@ -760,7 +760,7 @@ fn measurements_figure() {
         });
 }
 
-#[tessera]
+#[compost]
 fn usage(menu: Menu) {
     prose(
         "ui-split-buttons-are-used-to-add-a-menu-of-actions-alongside-a-main-action-this-reduces-visua",
@@ -801,7 +801,7 @@ fn usage(menu: Menu) {
     );
 }
 
-#[tessera]
+#[compost]
 fn guide_anatomy(menu: Menu) {
     prose(
         "ui-the-split-button-has-a-leading-button-and-a-trailing-button-separated-by-a-small-gap",
@@ -827,7 +827,7 @@ fn guide_anatomy(menu: Menu) {
     caption("ui-the-trailing-button-contains-the-menu-icon-the-leading-button-carries-the-label");
 }
 
-#[tessera]
+#[compost]
 fn guide_color(menu: Menu) {
     prose(
         "ui-use-the-split-button-color-that-matches-the-page-emphasis-filled-for-the-highest-emphasis",
@@ -853,7 +853,7 @@ fn guide_color(menu: Menu) {
     caption("ui-filled-tonal-elevated-and-outlined-split-buttons-share-the-button-color-roles");
 }
 
-#[tessera]
+#[compost]
 fn adaptive_design(menu: Menu) {
     prose(
         "ui-split-buttons-scale-with-the-layout-keep-the-leading-and-trailing-segments-together-and-le",
@@ -886,7 +886,7 @@ fn adaptive_design(menu: Menu) {
     );
 }
 
-#[tessera]
+#[compost]
 fn behavior(menu: Menu) {
     prose(
         "ui-activating-the-leading-segment-runs-the-main-action-immediately-and-leaves-the-menu-untouc",
@@ -909,7 +909,7 @@ fn behavior(menu: Menu) {
     caption("ui-run-the-main-action-on-the-left-then-open-the-menu-to-choose-a-related-action");
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-using-assistive-technology");
     gap(Dp(16.0));
@@ -920,7 +920,7 @@ fn use_cases() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose(
         "ui-each-button-in-the-split-button-needs-a-minimum-target-area-of-48-48dp-extra-small-and-sma",
@@ -934,7 +934,7 @@ fn interaction_style() {
     });
 }
 
-#[tessera]
+#[compost]
 fn initial_focus() {
     prose(
         "ui-focus-should-land-on-the-leading-button-then-move-to-the-trailing-button-this-can-depend-o",
@@ -947,7 +947,7 @@ fn initial_focus() {
     caption("ui-left-to-right-leading-then-trailing-right-to-left-mirrored");
 }
 
-#[tessera]
+#[compost]
 fn keyboard() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -973,7 +973,7 @@ fn keyboard() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-the-accessibility-label-for-the-leading-button-is-the-same-as-buttons-it-should-describe-t",

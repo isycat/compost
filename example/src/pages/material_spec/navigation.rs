@@ -1,7 +1,7 @@
 #[path = "destination_articles.rs"]
 pub(super) mod article_pages;
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -25,12 +25,12 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{
+use compost_foundation::modifier::{
     InteractionState, ModifierExt as _, Padding, SelectableArgs, SemanticsArgs,
 };
-use tessera_ui::{
+use compost_ui::{
     Callback, Color, Dp, FocusTraversalPolicy, Modifier, RenderSlot, State, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, tessera, use_context,
+    compost, modifier::FocusModifierExt as _, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -47,7 +47,7 @@ mod tests;
 
 pub(super) const NAMES: [&str; 5] = ["ui-home", "ui-inbox", "ui-saved", "ui-media", "ui-settings"];
 
-#[tessera]
+#[compost]
 fn sample(
     #[prop(into)] label: String,
     rail: bool,
@@ -221,7 +221,7 @@ fn sample(
         });
 }
 
-#[tessera]
+#[compost]
 fn rail_header(
     #[prop(into)] label: String,
     expanded: State<bool>,
@@ -261,7 +261,7 @@ fn rail_header(
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn destination_icon(index: usize, selected: bool) {
     icon()
         .painter(if selected {
@@ -284,7 +284,7 @@ pub(super) fn destination_icon(index: usize, selected: bool) {
         .size(Dp(24.0));
 }
 
-#[tessera]
+#[compost]
 fn variants(rail: bool) {
     panel(RenderSlot::new(move || {
         if rail {
@@ -301,7 +301,7 @@ fn variants(rail: bool) {
     }));
 }
 
-#[tessera]
+#[compost]
 fn configurations(rail: bool) {
     panel(RenderSlot::new(move || {
         sample("ui-configured", rail, false)
@@ -311,7 +311,7 @@ fn configurations(rail: bool) {
     }));
 }
 
-#[tessera]
+#[compost]
 fn tokens(rail: bool) {
     spec_table(
         vec!["ui-element".into(), "ui-token-value".into()],
@@ -342,7 +342,7 @@ fn tokens(rail: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy(rail: bool) {
     native_figure(rail, false, 1, false);
     gap(Dp(24.0));
@@ -354,7 +354,7 @@ fn anatomy(rail: bool) {
     .style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn colors(rail: bool) {
     for dark in [false, true] {
         color_figure(rail, dark);
@@ -363,7 +363,7 @@ fn colors(rail: bool) {
     color_legend(rail, false);
 }
 
-#[tessera]
+#[compost]
 fn color_figure(rail: bool, dark: bool) {
     let mut theme = MaterialTheme::from_seed(ACCENT, dark);
     let backdrop = theme.color_scheme.surface;
@@ -391,7 +391,7 @@ fn color_figure(rail: bool, dark: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn color_specimen(rail: bool, initially_expanded: bool, dark: bool, backdrop: Color) {
     let geometry = remember(Geometry::new);
     let selected = remember(|| 0_usize);
@@ -568,12 +568,12 @@ fn color_specimen(rail: bool, initially_expanded: bool, dark: bool, backdrop: Co
         });
 }
 
-#[tessera]
+#[compost]
 fn navigation_grid(geometry: State<Geometry>, dark: bool) {
     navigation_grid_content(geometry.with(annotations::relative_geometry), dark);
 }
 
-#[tessera]
+#[compost]
 fn navigation_grid_content(values: Geometry, dark: bool) {
     let Some(root) = values.get("figure") else {
         return;
@@ -634,7 +634,7 @@ pub(super) fn navigation_color_roles(rail: bool, baseline: bool) -> Vec<&'static
     }
 }
 
-#[tessera]
+#[compost]
 fn color_legend(rail: bool, baseline: bool) {
     spec_table(
         vec!["ui-element".into(), "ui-color-role".into()],
@@ -646,7 +646,7 @@ fn color_legend(rail: bool, baseline: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn navigation_color_annotations(
     rail: bool,
     expanded: bool,
@@ -665,7 +665,7 @@ fn navigation_color_annotations(
     );
 }
 
-#[tessera]
+#[compost]
 fn navigation_color_annotation_content(
     rail: bool,
     expanded: bool,
@@ -792,7 +792,7 @@ fn navigation_color_annotation_content(
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn navigation_color_marker(number: usize, role: String, x: Dp, y: Dp) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -819,7 +819,7 @@ fn navigation_color_marker(number: usize, role: String, x: Dp, y: Dp) {
         });
 }
 
-#[tessera]
+#[compost]
 fn baseline(rail: bool) {
     text(I18N.text(if rail { "ui-the-baseline-rail-is-retained-for-comparison-use-a-collapsed-or-expanded-navigation-rail-f" } else { "ui-the-baseline-bar-is-retained-for-comparison-use-the-flexible-navigation-bar-for-new-design" })).style(type_style(16.0, 24.0));
     gap(Dp(24.0));
@@ -865,7 +865,7 @@ fn baseline(rail: bool) {
     }
 }
 
-#[tessera]
+#[compost]
 fn baseline_measurements(rail: bool) {
     spec_table(
         vec!["ui-attribute".into(), "ui-value".into()],
@@ -902,7 +902,7 @@ fn baseline_measurements(rail: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn baseline_figure(
     rail: bool,
     measurements: bool,
@@ -1003,7 +1003,7 @@ fn baseline_figure(
         });
 }
 
-#[tessera]
+#[compost]
 fn baseline_destination(
     rail: bool,
     index: usize,
@@ -1129,7 +1129,7 @@ fn baseline_destination(
         });
 }
 
-#[tessera]
+#[compost]
 fn states(rail: bool) {
     text(I18N.text("ui-select-a-destination-move-focus-with-tab-and-arrow-keys-and-activate-it-with-enter-or-spac")).style(type_style(16.0,24.0));
     gap(Dp(24.0));
@@ -1138,7 +1138,7 @@ fn states(rail: bool) {
     }));
 }
 
-#[tessera]
+#[compost]
 fn measurements(rail: bool) {
     spec_table(
         vec!["ui-attribute".into(), "ui-value".into()],
@@ -1171,7 +1171,7 @@ fn measurements(rail: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn layouts() {
     for (label, menu, fab) in [
         ("ui-destinations", false, false),
@@ -1188,7 +1188,7 @@ fn layouts() {
     }
 }
 
-#[tessera]
+#[compost]
 fn native_figure(rail: bool, expanded: bool, annotation: usize, badges: bool) {
     let geometry = remember(Geometry::new);
     let selected = remember(|| 0usize);
@@ -1397,7 +1397,7 @@ fn native_figure(rail: bool, expanded: bool, annotation: usize, badges: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn figure_icon(selected: bool) {
     icon()
         .painter(if selected {
@@ -1408,7 +1408,7 @@ fn figure_icon(selected: bool) {
         .size(Dp(24.0));
 }
 
-#[tessera]
+#[compost]
 fn navigation_badge(index: usize, geometry: State<Geometry>) {
     boxed()
         .modifier(watch(
@@ -1430,7 +1430,7 @@ fn navigation_badge(index: usize, geometry: State<Geometry>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn figure_annotations(rail: bool, expanded: bool, measurements: bool, geometry: State<Geometry>) {
     figure_annotation_content(
         rail,
@@ -1440,7 +1440,7 @@ fn figure_annotations(rail: bool, expanded: bool, measurements: bool, geometry: 
     );
 }
 
-#[tessera]
+#[compost]
 fn figure_annotation_content(rail: bool, expanded: bool, measurements: bool, values: Geometry) {
     let (Some(root), Some(container), Some(icon)) = (
         values.get("figure"),
@@ -1609,7 +1609,7 @@ fn figure_annotation_content(rail: bool, expanded: bool, measurements: bool, val
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn placement(rail: bool) {
     let selected = remember(|| 0usize);
     let count = remember(|| 0u32);
@@ -1688,7 +1688,7 @@ fn placement(rail: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn modal_rail() {
     let open = remember(|| SideSheetController::new(false));
     let selected = remember(|| 0usize);

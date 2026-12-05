@@ -290,7 +290,7 @@ fn ios_with(
             .arg(format!("--stdout={}", stdout.display()))
             .arg(format!("--stderr={}", stderr.display()))
             .args([udid, identifier])
-            .env("SIMCTL_CHILD_TESSERA_PROFILING_OUTPUT", &trace);
+            .env("SIMCTL_CHILD_COMPOST_PROFILING_OUTPUT", &trace);
         command
     };
     let read = || {
@@ -381,7 +381,7 @@ mod tests {
         let bundle = directory.path().join("Example.app");
         fs::create_dir(&bundle)?;
         let mut info = plist::Dictionary::new();
-        info.insert("CFBundleIdentifier".into(), "dev.tessera.example".into());
+        info.insert("CFBundleIdentifier".into(), "dev.compost.example".into());
         plist::Value::Dictionary(info).to_file_xml(bundle.join("Info.plist"))?;
         let container = directory.path().join("container");
         fs::create_dir_all(container.join("Documents"))?;
@@ -457,7 +457,7 @@ mod tests {
                 launches += 1;
                 assert_eq!(timeout.as_secs(), if launches == 1 { 300 } else { 120 });
                 assert!(command.get_envs().any(|(key, value)| key
-                    == "SIMCTL_CHILD_TESSERA_PROFILING_OUTPUT"
+                    == "SIMCTL_CHILD_COMPOST_PROFILING_OUTPUT"
                     && value == Some(trace.as_os_str())));
                 writeln!(file, "{}", json!({"type":"runtime", "kind":"resumed"}))?;
                 for (offset, reason) in [(0, "window_event"), (1, "runtime_invalidation")] {

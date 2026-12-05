@@ -1,0 +1,15 @@
+[package]
+name = "compost-i18n"
+version = "0.1.1"
+description = "Reactive Fluent localization for Compost applications"
+edition.workspace = true
+license.workspace = true
+metadata = { compost = {} }
+
+[dependencies]
+fluent-bundle.workspace = true
+fluent-templates = { workspace = true, features = ["macros", "walkdir"] }
+compost-ui.workspace = true
+
+[dev-dependencies]
+compost-ui = { workspace = true, features = ["testing"] }

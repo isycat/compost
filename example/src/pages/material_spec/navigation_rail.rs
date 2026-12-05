@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -18,10 +18,10 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_shard::RouterController;
-use tessera_ui::{
-    Dp, Modifier, RenderSlot, State, accesskit::Role, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_shard::RouterController;
+use compost_ui::{
+    Dp, Modifier, RenderSlot, State, accesskit::Role, compost, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -58,11 +58,11 @@ impl LiveRailSession {
     }
 }
 
-#[tessera]
+#[compost]
 pub(crate) fn live_rail_host(
     directory: State<SideSheetController>,
     router: State<RouterController>,
-    main_content: tessera_ui::RenderSlotWith<LiveRailSession>,
+    main_content: compost_ui::RenderSlotWith<LiveRailSession>,
 ) {
     let open = remember(|| false);
     let selected = remember(|| 0usize);
@@ -79,7 +79,7 @@ pub(crate) fn live_rail_host(
     live_rail_modal(open, selected);
 }
 
-#[tessera]
+#[compost]
 fn live_rail_modal(modal_open: State<bool>, modal_selected: State<usize>) {
     modal_navigation_rail(modal_open.get())
         .accessibility_label(I18N.text("ui-mail-rail-navigation"))
@@ -107,7 +107,7 @@ fn live_rail_modal(modal_open: State<bool>, modal_selected: State<usize>) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn navigation_rail_spec(
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
 
@@ -241,7 +241,7 @@ pub(super) fn navigation_rail_spec(
     }
 }
 
-#[tessera]
+#[compost]
 fn legend(number: usize, #[prop(into)] label: String) {
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -253,7 +253,7 @@ fn legend(number: usize, #[prop(into)] label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn legend_list(items: Vec<String>) {
     column().children(move || {
         for (index, item) in items.iter().enumerate() {
@@ -273,7 +273,7 @@ fn format_rail_status(label: &str, selected: usize) -> String {
     )
 }
 
-#[tessera]
+#[compost]
 fn timer_screen(
     #[prop(into)] label: String,
     width: Dp,
@@ -302,7 +302,7 @@ fn timer_screen(
         });
 }
 
-#[tessera]
+#[compost]
 fn card(
     #[prop(into)] label: String,
     tone: usize,
@@ -352,7 +352,7 @@ fn card(
     .height(Dp(380.0));
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     bullets(vec![
         "ui-use-navigation-rails-in-medium-expanded-large-or-extra-large-window-sizes".into(),
@@ -387,7 +387,7 @@ fn overview() {
     );
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     figures::canvas(
         "ui-collapsed-and-expanded-navigation-rail-variants",
@@ -465,7 +465,7 @@ fn variants() {
     );
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     prose(
         "ui-in-compact-windows-use-a-navigation-bar-instead-of-a-rail-from-the-medium-breakpoint-up-th",
@@ -520,7 +520,7 @@ fn configurations() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose(
         "ui-browse-the-component-elements-attributes-tokens-and-their-values-color-values-below-are-th",
@@ -606,7 +606,7 @@ fn anatomy_callouts() -> Vec<figures::Callout> {
     ]
 }
 
-#[tessera]
+#[compost]
 fn anatomy_figure(
     collapsed: Vec<figures::Callout>,
     expanded: Vec<figures::Callout>,
@@ -644,7 +644,7 @@ fn anatomy_figure(
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     anatomy_figure(anatomy_callouts(), anatomy_callouts(), 3, false);
     gap(Dp(24.0));
@@ -691,7 +691,7 @@ fn color_callouts(expanded: bool) -> Vec<figures::Callout> {
     }
 }
 
-#[tessera]
+#[compost]
 fn rail_color_half(dark: bool) {
     material_theme()
         .theme(move || MaterialTheme::from_seed(ACCENT, dark))
@@ -700,7 +700,7 @@ fn rail_color_half(dark: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn rail_color_half_content(dark: bool) {
     let mode = if dark { "ui-dark" } else { "ui-light" };
     // The published dark diagram uses the baseline surface pair; light keeps
@@ -764,7 +764,7 @@ fn rail_color_half_content(dark: bool) {
     .background_optional(background);
 }
 
-#[tessera]
+#[compost]
 fn rail_color_pair() {
     column()
         .modifier(Modifier::new().fill_max_width())
@@ -775,7 +775,7 @@ fn rail_color_pair() {
         });
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-color-values-are-implemented-through-design-tokens-for-design-this-means-working-with-colo",
@@ -797,7 +797,7 @@ fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn state_grid(expanded: bool) {
     figures::canvas(
         if expanded {
@@ -850,7 +850,7 @@ fn state_grid(expanded: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn states() {
     prose(
         "ui-states-are-visual-representations-used-to-communicate-the-status-of-a-component-or-an-inte",
@@ -876,7 +876,7 @@ fn states() {
     );
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     figures::canvas(
         "ui-navigation-rail-padding-and-size-measurements",
@@ -913,7 +913,7 @@ fn measurements() {
         vec![
             "ui-element".into(),
             "ui-attribute".into(),
-            "ui-tessera-native".into(),
+            "ui-compost-native".into(),
             "ui-m3-reference".into(),
         ],
         vec![
@@ -999,7 +999,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn layout_figure(expanded: bool) {
     figures::canvas(
         if expanded {
@@ -1059,7 +1059,7 @@ fn layout_figure(expanded: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn layouts() {
     layout_figure(false);
     gap(Dp(32.0));
@@ -1099,12 +1099,12 @@ fn baseline_callouts(color: bool) -> Vec<figures::Callout> {
     }
 }
 
-#[tessera]
+#[compost]
 fn baseline_rail(callouts: Vec<figures::Callout>, marks: usize, filled: bool) {
     figures::annotated_mock(
         Dp(240.0),
         Dp(420.0),
-        tessera_ui::RenderSlotWith::new(move |geometry| {
+        compost_ui::RenderSlotWith::new(move |geometry| {
             boxed()
                 .modifier(Modifier::new().size(Dp(80.0), Dp(400.0)))
                 .children(move || {
@@ -1125,7 +1125,7 @@ fn baseline_rail(callouts: Vec<figures::Callout>, marks: usize, filled: bool) {
     .filled(filled);
 }
 
-#[tessera]
+#[compost]
 fn baseline_canvas(#[prop(into)] label: String, callouts: Vec<figures::Callout>, filled: bool) {
     figures::canvas(
         label,
@@ -1136,7 +1136,7 @@ fn baseline_canvas(#[prop(into)] label: String, callouts: Vec<figures::Callout>,
     );
 }
 
-#[tessera]
+#[compost]
 fn baseline_measurement(#[prop(into)] label: String, marks: usize) {
     let note = label.clone();
     column()
@@ -1156,7 +1156,7 @@ fn baseline_measurement(#[prop(into)] label: String, marks: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn baseline_states(dark: bool) {
     figures::canvas(
         if dark {
@@ -1203,7 +1203,7 @@ fn baseline_states(dark: bool) {
     .dark(dark);
 }
 
-#[tessera]
+#[compost]
 fn baseline() {
     prose(
         "ui-the-baseline-navigation-rail-is-no-longer-recommended-use-the-collapsed-navigation-rail-do",
@@ -1368,7 +1368,7 @@ fn baseline() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     figures::scene(
         "ui-navigation-rail-shown-collapsed-and-expanded",
@@ -1508,7 +1508,7 @@ fn guide_callouts(expanded: bool) -> Vec<figures::Callout> {
     ]
 }
 
-#[tessera]
+#[compost]
 fn guide_anatomy() {
     anatomy_figure(guide_callouts(false), guide_callouts(true), 4, true);
     gap(Dp(24.0));
@@ -1931,7 +1931,7 @@ fn guide_anatomy() {
     );
 }
 
-#[tessera]
+#[compost]
 fn placement() {
     prose(
         "ui-in-adaptive-layouts-the-navigation-rail-should-be-placed-outside-any-panes-always-along-th",
@@ -1987,7 +1987,7 @@ fn placement() {
     caption("ui-expanded-navigation-rails-can-open-from-menu-buttons-on-mobile");
 }
 
-#[tessera]
+#[compost]
 fn adaptive_design() {
     prose("ui-for-more-see-adaptive-design");
     gap(Dp(24.0));
@@ -2045,7 +2045,7 @@ fn adaptive_design() {
     );
 }
 
-#[tessera]
+#[compost]
 fn behavior(
     modal_open: State<bool>,
     modal_selected: State<usize>,
@@ -2170,7 +2170,7 @@ fn behavior(
     caption("ui-the-nav-rail-pops-off-the-edge-of-the-window-during-the-predictive-back-gesture");
 }
 
-#[tessera]
+#[compost]
 fn behavior_rail() {
     let expanded = remember(|| false);
     let selected = remember(|| 0usize);
@@ -2244,7 +2244,7 @@ fn behavior_rail() {
         });
 }
 
-#[tessera]
+#[compost]
 fn scrolling_rail() {
     let expanded = remember(|| false);
     let selected = remember(|| 0usize);
@@ -2252,7 +2252,7 @@ fn scrolling_rail() {
     scrolling_rail_view(expanded, selected, scroll);
 }
 
-#[tessera]
+#[compost]
 fn scrolling_rail_view(
     expanded: State<bool>,
     selected: State<usize>,
@@ -2370,7 +2370,7 @@ fn scrolling_rail_view(
     });
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-using-the-assistive-technology");
     gap(Dp(16.0));
@@ -2381,7 +2381,7 @@ fn use_cases() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     prose(
         "ui-when-a-navigation-item-is-tapped-the-active-indicator-appears-providing-the-following-feed",
@@ -2491,7 +2491,7 @@ fn interaction_style() {
     caption("ui-an-icon-with-no-filled-option-should-use-the-semibold-weight-when-active");
 }
 
-#[tessera]
+#[compost]
 fn voicemail_weights() {
     let theme = use_context::<MaterialTheme>().unwrap().get();
     let scheme = theme.color_scheme;
@@ -2540,7 +2540,7 @@ fn voicemail_weights() {
         });
 }
 
-#[tessera]
+#[compost]
 fn text_scaling() {
     prose(
         "ui-when-someone-sets-their-device-to-show-a-larger-text-size-the-navigation-rail-items-should",
@@ -2578,7 +2578,7 @@ fn text_scaling() {
     );
 }
 
-#[tessera]
+#[compost]
 fn focus_example(#[prop(into)] key: String, target: usize, selected: usize, state: usize) {
     column()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -2598,7 +2598,7 @@ fn focus_example(#[prop(into)] key: String, target: usize, selected: usize, stat
         });
 }
 
-#[tessera]
+#[compost]
 fn initial_focus() {
     prose(
         "ui-initial-focus-lands-directly-on-the-first-interactive-item-whether-it-s-the-menu-the-fab-o",
@@ -2642,7 +2642,7 @@ fn initial_focus() {
     );
 }
 
-#[tessera]
+#[compost]
 fn visual_indicators() {
     prose(
         "ui-icons-give-the-dominant-cue-of-the-navigation-state-use-a-filled-icon-for-the-selected-des",
@@ -2675,7 +2675,7 @@ fn visual_indicators() {
     );
 }
 
-#[tessera]
+#[compost]
 fn keyboard() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -2704,7 +2704,7 @@ fn keyboard() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose(
         "ui-the-accessibility-label-for-a-navigation-item-is-typically-the-same-as-the-adjacent-text-l",
@@ -2751,11 +2751,11 @@ mod reference_tests;
 mod tests {
     use std::time::Duration;
 
-    use tessera_ui::{PxPosition, testing::UiTest};
+    use compost_ui::{PxPosition, testing::UiTest};
 
     use super::*;
 
-    #[tessera]
+    #[compost]
     fn fixture() {
         material_theme().child(behavior_rail);
     }
@@ -2780,9 +2780,9 @@ mod tests {
         snapshot.node("behavior-rail-destination-1").exists();
     }
 
-    #[tessera]
+    #[compost]
     fn scrolling_fixture(
-        output: tessera_ui::testing::TestProbe<Option<(State<ScrollableController>, State<bool>)>>,
+        output: compost_ui::testing::TestProbe<Option<(State<ScrollableController>, State<bool>)>>,
     ) {
         let expanded = remember(|| false);
         let selected = remember(|| 0usize);
@@ -2795,7 +2795,7 @@ mod tests {
 
     #[test]
     fn scrolling_body_keeps_menu_and_destinations_fixed_and_selectable_in_both_variants() {
-        let output = tessera_ui::testing::TestProbe::default();
+        let output = compost_ui::testing::TestProbe::default();
         let mut session = UiTest::new()
             .content(|| scrolling_fixture(output.clone()))
             .viewport(600, 600);
@@ -2831,7 +2831,7 @@ mod tests {
         }
     }
 
-    #[tessera]
+    #[compost]
     fn gallery_fixture() {
         material_theme().child(|| {
             figures::canvas(
@@ -2849,7 +2849,7 @@ mod tests {
 
     #[test]
     fn gallery_and_behavior_wrappers_keep_destinations_visible_and_focus_separate_from_selection() {
-        use tessera_ui::{accesskit::Action, testing::UiTest};
+        use compost_ui::{accesskit::Action, testing::UiTest};
 
         for (variant, menu) in [
             None,
@@ -2869,7 +2869,7 @@ mod tests {
                         fixture();
                     }
                     _ => {
-                        scrolling_fixture(tessera_ui::testing::TestProbe::default());
+                        scrolling_fixture(compost_ui::testing::TestProbe::default());
                     }
                 });
             renderer.frames(6);

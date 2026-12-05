@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use tessera_components::md3::{modifier::ModifierExt as _, scrollable::ScrollableController};
-use tessera_ui::{
+use compost_components::md3::{modifier::ModifierExt as _, scrollable::ScrollableController};
+use compost_ui::{
     CursorEventContent, GestureState, MOUSE_POINTER_ID, PointerChange, PressKeyEventType,
     PxPosition,
     accesskit::{Action, Node, NodeId, Role},
@@ -11,10 +11,10 @@ use tessera_ui::{
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn fixture(
     kind: usize,
-    scroll: tessera_ui::testing::TestProbe<Option<State<ScrollableController>>>,
+    scroll: compost_ui::testing::TestProbe<Option<State<ScrollableController>>>,
 ) {
     material_theme().child(move || {
         let scroll = scroll.clone();
@@ -75,9 +75,9 @@ fn renderer_with_scroll(
     kind: usize,
 ) -> (
     UiTest<'static>,
-    tessera_ui::testing::TestProbe<Option<State<ScrollableController>>>,
+    compost_ui::testing::TestProbe<Option<State<ScrollableController>>>,
 ) {
-    let scroll = tessera_ui::testing::TestProbe::default();
+    let scroll = compost_ui::testing::TestProbe::default();
     let output = scroll.clone();
     let mut renderer = UiTest::new()
         .viewport(
@@ -385,7 +385,7 @@ fn counter_overflow_and_password_visibility_keep_real_editor_values() {
         );
         renderer.pointer_move(MOUSE_POINTER_ID, position);
         renderer.frames(1);
-        let base = tessera_ui::time::Instant::now();
+        let base = compost_ui::time::Instant::now();
         for (milliseconds, content) in [
             (0, CursorEventContent::Pressed(PressKeyEventType::Left)),
             (10, CursorEventContent::Released(PressKeyEventType::Left)),
@@ -1277,10 +1277,10 @@ fn translated_measurement_figures_retain_callouts_and_scale_without_reflow_after
     }
 }
 
-#[tessera]
+#[compost]
 fn pointer_clear_fixture(
     outlined: bool,
-    output: tessera_ui::testing::TestProbe<Option<State<ScrollableController>>>,
+    output: compost_ui::testing::TestProbe<Option<State<ScrollableController>>>,
 ) {
     let scroll = remember(ScrollableController::default);
     output.set(Some(scroll));

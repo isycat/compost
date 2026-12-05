@@ -1,11 +1,11 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
     md3::{modifier::ModifierExt as _, scrollable::ScrollableController, theme::material_theme},
     spacer::spacer,
 };
-use tessera_ui::{
+use compost_ui::{
     CursorEventContent, GestureState, MOUSE_POINTER_ID, PlacementModifierNode, PointerChange,
     PressKeyEventType, PxPosition, ScrollDeltaUnit, ScrollEventContent, ScrollEventSource,
     accesskit::{Node, Role, Toggled},
@@ -23,7 +23,7 @@ impl PlacementModifierNode for FractionalOrigin {
     }
 }
 
-#[tessera]
+#[compost]
 fn fixture(scene: usize, probe: TestProbe<Option<State<ScrollableController>>>) {
     let scroll = remember(ScrollableController::new);
     probe.set(Some(scroll));

@@ -1,4 +1,4 @@
 {
   "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
-  "paths": ["./crates/cargo-tessera/skills"]
+  "paths": ["./crates/cargo-compost/skills"]
 }

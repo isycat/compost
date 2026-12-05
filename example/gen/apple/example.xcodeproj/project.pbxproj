@@ -7,15 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		6E9D623D23CD360A2A736ED6 /* Tessera.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4C370CAF43B5F0B98FEE92C4 /* Tessera.xcassets */; };
-		C35F9BDCF64866D3EB3138C3 /* Tessera.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4C370CAF43B5F0B98FEE92C4 /* Tessera.xcassets */; };
+		6E9D623D23CD360A2A736ED6 /* Compost.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4C370CAF43B5F0B98FEE92C4 /* Compost.xcassets */; };
+		C35F9BDCF64866D3EB3138C3 /* Compost.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4C370CAF43B5F0B98FEE92C4 /* Compost.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		0196A4702C3BCCC0F70AEDF7 /* example-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "example-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		4C370CAF43B5F0B98FEE92C4 /* Tessera.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Tessera.xcassets; sourceTree = "<group>"; };
+		4C370CAF43B5F0B98FEE92C4 /* Compost.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Compost.xcassets; sourceTree = "<group>"; };
 		9A1B59E69524FC6065578ED6 /* example-iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "example-iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		"TEMP_F7A3333E-AA0A-423E-AAB1-71AB10588046" /* tessera.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = tessera.xcconfig; sourceTree = "<group>"; };
+		"TEMP_F7A3333E-AA0A-423E-AAB1-71AB10588046" /* compost.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = compost.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -31,7 +31,7 @@
 		E995B1F1A824D5CD2DA738C3 = {
 			isa = PBXGroup;
 			children = (
-				4C370CAF43B5F0B98FEE92C4 /* Tessera.xcassets */,
+				4C370CAF43B5F0B98FEE92C4 /* Compost.xcassets */,
 				45D40F277D8B2D1F4B4CB074 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -39,7 +39,7 @@
 		"TEMP_6F0B93E8-2E5E-4A35-9751-D79D7B350FA4" /* apple */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_F7A3333E-AA0A-423E-AAB1-71AB10588046" /* tessera.xcconfig */,
+				"TEMP_F7A3333E-AA0A-423E-AAB1-71AB10588046" /* compost.xcconfig */,
 			);
 			path = apple;
 			sourceTree = "<group>";
@@ -127,7 +127,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C35F9BDCF64866D3EB3138C3 /* Tessera.xcassets in Resources */,
+				C35F9BDCF64866D3EB3138C3 /* Compost.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -135,7 +135,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				6E9D623D23CD360A2A736ED6 /* Tessera.xcassets in Resources */,
+				6E9D623D23CD360A2A736ED6 /* Compost.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -159,7 +159,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "export PATH=\"$HOME/.cargo/bin:$PATH\"\ncd \"$SRCROOT/../..\" && cargo tessera apple rust-build\n";
+			shellScript = "export PATH=\"$HOME/.cargo/bin:$PATH\"\ncd \"$SRCROOT/../..\" && cargo compost apple rust-build\n";
 		};
 		CACF330DD7CD0D2FE4DAC4E1 /* Build Rust */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -178,7 +178,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "export PATH=\"$HOME/.cargo/bin:$PATH\"\ncd \"$SRCROOT/../..\" && cargo tessera apple rust-build\n";
+			shellScript = "export PATH=\"$HOME/.cargo/bin:$PATH\"\ncd \"$SRCROOT/../..\" && cargo compost apple rust-build\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -216,7 +216,7 @@
 		};
 		7F40FE01FCE516584F132742 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_F7A3333E-AA0A-423E-AAB1-71AB10588046" /* tessera.xcconfig */;
+			baseConfigurationReference = "TEMP_F7A3333E-AA0A-423E-AAB1-71AB10588046" /* compost.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -306,7 +306,7 @@
 		};
 		DF2EA98562F81F306962B733 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_F7A3333E-AA0A-423E-AAB1-71AB10588046" /* tessera.xcconfig */;
+			baseConfigurationReference = "TEMP_F7A3333E-AA0A-423E-AAB1-71AB10588046" /* compost.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;

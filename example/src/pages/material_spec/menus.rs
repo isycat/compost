@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -21,10 +21,10 @@ use tessera_components::{
     row::row,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, Modifier, RenderSlot, State, accesskit::Role, modifier::FocusModifierExt as _, remember,
-    tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, Modifier, RenderSlot, State, accesskit::Role, compost, modifier::FocusModifierExt as _,
+    remember, use_context,
 };
 
 use crate::res::I18N;
@@ -45,7 +45,7 @@ mod selection_figures;
 #[path = "menus_guides.rs"]
 mod guides;
 
-#[tessera]
+#[compost]
 pub(super) fn menus_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-menus",
@@ -181,7 +181,7 @@ fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
 }
 
-#[tessera]
+#[compost]
 fn overview_intro() {
     prose(
         "ui-use-a-menu-to-show-a-temporary-set-of-actions-to-show-actions-on-screen-at-all-times-use-a",
@@ -216,7 +216,7 @@ fn overview_intro() {
     guides::caption("ui-open-the-live-menu-then-hover-or-focus-share-to-reveal-its-submenu");
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     prose(
         "ui-use-a-menu-to-show-a-temporary-set-of-actions-to-show-actions-on-screen-at-all-times-use-a",
@@ -287,7 +287,7 @@ fn usage() {
     );
 }
 
-#[tessera]
+#[compost]
 fn guideline_anatomy() {
     menu_figure(true, false, MenuColorStyle::Standard);
     gap(Dp(32.0));
@@ -343,7 +343,7 @@ fn guideline_anatomy() {
     guides::caption("ui-dividers-separate-menu-items-in-baseline-menus-and-on-web");
 }
 
-#[tessera]
+#[compost]
 fn slots(guidelines: bool) {
     if guidelines {
         prose("ui-menus-have-custom-slots-that-support-more-flexible-item-layouts");
@@ -388,7 +388,7 @@ fn slots(guidelines: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn placement() {
     prose(
         "ui-a-menu-is-positioned-relative-to-the-window-edge-it-typically-appears-below-next-to-or-in",
@@ -419,7 +419,7 @@ fn placement() {
     guides::caption("ui-position-submenus-to-the-side-of-the-parent-item");
 }
 
-#[tessera]
+#[compost]
 fn adaptive() {
     subheading("ui-compact-breakpoints".into());
     gap(Dp(8.0));
@@ -442,7 +442,7 @@ fn adaptive() {
     guides::caption("ui-on-large-screens-a-menu-is-often-more-appropriate-than-a-bottom-sheet");
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     subheading("ui-appearing".into());
     gap(Dp(8.0));
@@ -512,7 +512,7 @@ fn behavior() {
     guides::caption("ui-menus-can-be-single-or-multi-select");
 }
 
-#[tessera]
+#[compost]
 fn guideline_focus() {
     prose(
         "ui-when-a-menu-has-multiple-submenus-focus-follows-the-current-hovered-or-focused-submenu",
@@ -531,7 +531,7 @@ fn guideline_focus() {
     );
 }
 
-#[tessera]
+#[compost]
 fn density() {
     prose(
         "ui-on-web-only-density-levels-control-the-spacing-between-elements-increasing-density-decreas",
@@ -542,7 +542,7 @@ fn density() {
     guides::caption("ui-density-of-menus-from-0-to-3");
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     prose("ui-people-should-be-able-to-do-the-following-using-assistive-technology");
     gap(Dp(8.0));
@@ -554,7 +554,7 @@ fn use_cases() {
     launch();
 }
 
-#[tessera]
+#[compost]
 fn interaction() {
     prose("ui-menu-items-need-certain-cues-to-clearly-show-when-they-re-selected");
     gap(Dp(8.0));
@@ -571,7 +571,7 @@ fn interaction() {
     );
 }
 
-#[tessera]
+#[compost]
 fn accessible_focus() {
     subheading("ui-initial-focus".into()).level(4);
     gap(Dp(8.0));
@@ -604,7 +604,7 @@ fn accessible_focus() {
     launch();
 }
 
-#[tessera]
+#[compost]
 fn interactability() {
     prose("ui-disabled-menu-items-can-receive-focus-but-aren-t-selectable");
     gap(Dp(8.0));
@@ -613,7 +613,7 @@ fn interactability() {
     guides::focus_examples();
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     prose("ui-accessibility-labels-are-used-with-assistive-technology-devices-like-screen-readers");
     gap(Dp(8.0));
@@ -632,14 +632,14 @@ fn labeling() {
     );
 }
 
-#[tessera]
+#[compost]
 fn prose(#[prop(into)] value: String) {
     text(I18N.text(value))
         .style(type_style(16.0, 24.0))
         .color(INK);
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     subheading("ui-vertical-menus".into());
     gap(Dp(16.0));
@@ -672,7 +672,7 @@ fn variants() {
     guides::baseline_variant();
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     subheading("ui-vertical-menus-layout".into());
     gap(Dp(24.0));
@@ -681,7 +681,7 @@ fn configurations() {
     guides::legend(strings(&["ui-standard", "ui-grouped"]));
 }
 
-#[tessera]
+#[compost]
 fn configurations_figure() {
     panel(RenderSlot::new(|| {
         flow_row()
@@ -702,7 +702,7 @@ fn configurations_figure() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn configuration(grouped: bool, style: MenuColorStyle) {
     let selected = remember(|| 2_usize);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -838,7 +838,7 @@ fn configuration(grouped: bool, style: MenuColorStyle) {
         });
 }
 
-#[tessera]
+#[compost]
 fn menu_tile(grouped: bool, style: MenuColorStyle, number: usize) {
     column()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -849,7 +849,7 @@ fn menu_tile(grouped: bool, style: MenuColorStyle, number: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn menu_sample(grouped: bool, style: MenuColorStyle) {
     let selected = remember(|| 2_usize);
     column()
@@ -906,10 +906,10 @@ fn menu_sample(grouped: bool, style: MenuColorStyle) {
         });
 }
 
-#[tessera]
+#[compost]
 fn launch() {
     let menu = remember(MenuController::new);
-    let anchor = remember(tessera_ui::LayoutCoordinates::default);
+    let anchor = remember(compost_ui::LayoutCoordinates::default);
     let notice = remember(|| "ui-choose-an-action".to_owned());
     boxed()
         .modifier(Modifier::new().fill_max_width().height(Dp(280.0)))
@@ -974,7 +974,7 @@ fn launch() {
         });
 }
 
-#[tessera]
+#[compost]
 fn menu_figure(anatomy: bool, measurements: bool, style: MenuColorStyle) {
     let geometry = remember(Geometry::new);
     let selected = remember(|| 0_usize);
@@ -1103,7 +1103,7 @@ fn menu_figure(anatomy: bool, measurements: bool, style: MenuColorStyle) {
     }
 }
 
-#[tessera]
+#[compost]
 fn menu_annotations(geometry: State<Geometry>, anatomy: bool, measurements: bool) {
     let values = geometry.get();
     let (Some(root), Some(c), Some(first), Some(second), Some(third), Some(last), Some(label)) = (
@@ -1195,7 +1195,7 @@ fn menu_annotations(geometry: State<Geometry>, anatomy: bool, measurements: bool
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-color-values-are-implemented-through-design-tokens-for-designers-this-means-working-with-c",
@@ -1305,7 +1305,7 @@ fn menu_color_roles(style: MenuColorStyle) -> [&'static str; 11] {
     }
 }
 
-#[tessera]
+#[compost]
 fn menu_color_figure(style: MenuColorStyle, dark: bool) {
     let geometry = remember(Geometry::new);
     let selected = remember(|| 3_usize);
@@ -1425,7 +1425,7 @@ fn menu_color_figure(style: MenuColorStyle, dark: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn menu_color_annotations(style: MenuColorStyle, dark: bool, selected: usize, values: Geometry) {
     let (
         Some(root),
@@ -1547,7 +1547,7 @@ fn menu_color_annotations(style: MenuColorStyle, dark: bool, selected: usize, va
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn menu_color_marker(number: usize, role: String, x: Dp, y: Dp) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -1573,7 +1573,7 @@ fn menu_color_marker(number: usize, role: String, x: Dp, y: Dp) {
         });
 }
 
-#[tessera]
+#[compost]
 fn states() {
     prose(
         "ui-states-are-visual-representations-used-to-communicate-the-status-of-a-component-or-an-inte",
@@ -1586,7 +1586,7 @@ fn states() {
     guides::states_figure(false, false);
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose("ui-browse-the-component-elements-attributes-tokens-and-their-values");
     gap(Dp(16.0));
@@ -1608,7 +1608,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn keyboard() {
     spec_table(
         strings(&["ui-keys", "ui-actions"]),
@@ -1635,12 +1635,12 @@ fn keyboard() {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
 
-    use tessera_components::md3::theme::material_theme;
-    use tessera_ui::{MOUSE_POINTER_ID, PressKeyEventType, PxPosition, testing::UiTest};
+    use compost_components::md3::theme::material_theme;
+    use compost_ui::{MOUSE_POINTER_ID, PressKeyEventType, PxPosition, testing::UiTest};
 
     use super::*;
 
-    #[tessera]
+    #[compost]
     fn fixture() {
         material_theme().child(|| {
             launch();
@@ -1679,7 +1679,7 @@ mod tests {
                 .nodes
                 .iter()
                 .any(|(_, node)| crate::has_label(&node, "Preview")
-                    && node.role() == tessera_ui::accesskit::Role::MenuItem)
+                    && node.role() == compost_ui::accesskit::Role::MenuItem)
         );
         click(&mut renderer, "Preview");
         let snapshot = renderer.accessibility_snapshot().unwrap();
@@ -1694,7 +1694,7 @@ mod tests {
                 .nodes
                 .iter()
                 .any(|(_, node)| crate::has_label(&node, "Preview")
-                    && node.role() == tessera_ui::accesskit::Role::MenuItem)
+                    && node.role() == compost_ui::accesskit::Role::MenuItem)
         );
         click(&mut renderer, "Open menu");
         click(&mut renderer, "Share");
@@ -1707,7 +1707,7 @@ mod tests {
                 .any(|(_, node)| crate::has_label(&node, "Link copied"))
         );
         assert!(!snapshot.nodes.iter().any(|(_, node)| {
-            node.role() == tessera_ui::accesskit::Role::MenuItem
+            node.role() == compost_ui::accesskit::Role::MenuItem
                 && matches!(
                     node.label(),
                     Some("Preview" | "Share" | "Copy link" | "Email")

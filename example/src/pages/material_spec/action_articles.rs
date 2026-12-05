@@ -4,14 +4,14 @@
 //!
 //! Explore action hierarchy, selection, menu behavior and keyboard access.
 
-use tessera_components::{
+use compost_components::{
     column::column,
     md3::{button::button, text::text, theme::MaterialTheme},
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{Callback, Dp, Modifier, RenderSlot, accesskit::Role, tessera, use_context};
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{Callback, Dp, Modifier, RenderSlot, accesskit::Role, compost, use_context};
 
 use crate::res::I18N;
 
@@ -467,7 +467,7 @@ fn detail(kind: Kind, title: &str) -> &'static str {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn action_article(
     kind: Kind,
     sections: Vec<SpecSection>,
@@ -566,7 +566,7 @@ pub(super) fn action_article(
     }
 }
 
-#[tessera]
+#[compost]
 fn segmented_access_chapter(
     chapter: Chapter,
     show_heading: bool,
@@ -581,14 +581,14 @@ fn segmented_access_chapter(
     chapter_content(Kind::Segmented, chapter, example, anatomy, behavior);
 }
 
-#[tessera]
+#[compost]
 fn paragraph(#[prop(into)] value: String) {
     text(I18N.text(value))
         .style(type_style(16.0, 24.0))
         .color(INK);
 }
 
-#[tessera]
+#[compost]
 fn chapter_content(
     kind: Kind,
     chapter: Chapter,
@@ -657,7 +657,7 @@ fn chapter_content(
         });
 }
 
-#[tessera]
+#[compost]
 fn recommendation(kind: Kind, on_recommended: Option<Callback>) {
     if kind != Kind::Segmented {
         return;

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -23,9 +23,9 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{InteractionState, ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, remember, tessera, use_context,
+use compost_foundation::modifier::{InteractionState, ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, compost, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -63,7 +63,7 @@ fn name(variant: CarouselVariant) -> &'static str {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn carousel_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     let mut sections = vec![
         SpecSection {
@@ -157,7 +157,7 @@ pub(super) fn carousel_spec(route: Option<crate::pages::material_spec::article::
     ]);
 }
 
-#[tessera]
+#[compost]
 fn layout_spec(variant: CarouselVariant) {
     paragraph(description(variant).into());
     gap(Dp(32.0));
@@ -294,12 +294,12 @@ fn usage_caption(variant: CarouselVariant) -> &'static str {
     }
 }
 
-#[tessera]
+#[compost]
 fn paragraph(content: String) {
     text(I18N.text(content)).style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn caption(#[prop(into)] content: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text(content))
@@ -307,7 +307,7 @@ fn caption(#[prop(into)] content: String) {
         .style(type_style(14.0, 20.0));
 }
 
-#[tessera]
+#[compost]
 fn legend(number: usize, #[prop(into)] label: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -331,7 +331,7 @@ fn legend(number: usize, #[prop(into)] label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn advice(#[prop(into)] mark: String, #[prop(into)] note: String, color: Color) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -362,7 +362,7 @@ fn initial_item(variant: CarouselVariant) -> usize {
     usize::from(variant == CarouselVariant::CenteredHero)
 }
 
-#[tessera]
+#[compost]
 fn collection(variant: CarouselVariant, allow_all: bool, #[prop(into)] header: Option<String>) {
     let controller = remember(|| CarouselController::new(initial_item(variant)));
     let all = remember(DialogController::default);
@@ -424,7 +424,7 @@ fn collection(variant: CarouselVariant, allow_all: bool, #[prop(into)] header: O
         });
 }
 
-#[tessera]
+#[compost]
 fn all_items_page(open: State<DialogController>, selected: State<usize>, title: String) {
     let scroll = remember(ScrollableController::new);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -476,7 +476,7 @@ fn all_items_page(open: State<DialogController>, selected: State<usize>, title: 
         });
 }
 
-#[tessera]
+#[compost]
 fn carousel_content(
     variant: CarouselVariant,
     controller: State<CarouselController>,
@@ -622,7 +622,7 @@ impl Drop for ItemGeometryLease {
 }
 
 fn item_geometry(geometry: State<Geometry>, name: &'static str) -> Modifier {
-    Modifier::new().on_visible_window_bounds(move |bounds: Option<tessera_ui::FloatRect>| {
+    Modifier::new().on_visible_window_bounds(move |bounds: Option<compost_ui::FloatRect>| {
         if !geometry.is_alive() {
             return;
         }
@@ -639,7 +639,7 @@ fn item_geometry(geometry: State<Geometry>, name: &'static str) -> Modifier {
     })
 }
 
-#[tessera]
+#[compost]
 fn media_item(
     index: usize,
     selected: State<usize>,
@@ -702,7 +702,7 @@ fn media_item(
         });
 }
 
-#[tessera]
+#[compost]
 fn layout_figure(
     variant: CarouselVariant,
     measurements: bool,
@@ -815,7 +815,7 @@ fn collection_edge_padding(values: &Geometry) -> [f64; 2] {
     [start, end].map(|gap| Dp::from_pixels_f32(gap.max(0.0)).0)
 }
 
-#[tessera]
+#[compost]
 fn carousel_annotations(geometry: State<Geometry>, measurements: bool, variant: CarouselVariant) {
     carousel_annotation_content(
         geometry.with(annotations::relative_geometry),
@@ -824,7 +824,7 @@ fn carousel_annotations(geometry: State<Geometry>, measurements: bool, variant: 
     );
 }
 
-#[tessera]
+#[compost]
 fn carousel_annotation_content(values: Geometry, measurements: bool, variant: CarouselVariant) {
     let (Some(root), Some(container)) = (values.get("figure"), relative(&values, "container"))
     else {
@@ -973,7 +973,7 @@ fn carousel_annotation_content(values: Geometry, measurements: bool, variant: Ca
     annotations::lines(width, height, svg);
 }
 
-#[tessera]
+#[compost]
 fn measurement_table(variant: CarouselVariant) {
     let rows: Vec<Vec<String>> = match variant {
         CarouselVariant::MultiBrowse => vec![
@@ -1018,7 +1018,7 @@ fn measurement_table(variant: CarouselVariant) {
     spec_table(vec!["ui-attribute".into(), "ui-value".into()], rows);
 }
 
-#[tessera]
+#[compost]
 fn overview_intro() {
     bullets(vec![
         "ui-contain-visual-items-like-images-or-video-along-with-optional-label-text".into(),
@@ -1033,7 +1033,7 @@ fn overview_intro() {
     caption("ui-carousels-can-show-items-of-various-sizes");
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     paragraph("ui-browse-the-component-elements-attributes-tokens-and-their-values".into());
     gap(Dp(24.0));
@@ -1133,7 +1133,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     paragraph("ui-color-values-are-implemented-through-design-tokens-for-design-this-means-working-with-colo".into());
     gap(Dp(32.0));
@@ -1171,7 +1171,7 @@ fn colors() {
     legend(2, "Surface");
 }
 
-#[tessera]
+#[compost]
 fn color_half(dark: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let stroke = if dark { "#cac4d0" } else { "#49454f" };
@@ -1234,7 +1234,7 @@ const STATES: [&str; 5] = [
     "ui-disabled",
 ];
 
-#[tessera]
+#[compost]
 fn states() {
     paragraph("ui-states-are-visual-representations-used-to-communicate-the-status-of-a-component-or-interac".into());
     gap(Dp(32.0));
@@ -1275,7 +1275,7 @@ fn states() {
     carousel_content(CarouselVariant::MultiBrowse, controller, selected).enabled(false);
 }
 
-#[tessera]
+#[compost]
 fn state_row() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -1294,7 +1294,7 @@ fn state_row() {
         });
 }
 
-#[tessera]
+#[compost]
 fn state_tile(index: usize, label: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let disabled = index == 4;
@@ -1374,7 +1374,7 @@ fn state_tile(index: usize, label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn dynamic_widths() {
     paragraph(
         "ui-all-kinds-of-carousel-items-dynamically-adapt-to-the-width-of-the-container".into(),
@@ -1419,14 +1419,14 @@ fn dynamic_widths() {
     caption("ui-small-carousel-items-have-a-minimum-and-maximum-width");
 }
 
-#[tessera]
+#[compost]
 fn guidelines_intro() {
     collection(CarouselVariant::MultiBrowse, false);
     gap(Dp(16.0));
     caption("ui-carousel-items-adapt-dynamically-based-on-breakpoint");
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     paragraph("ui-carousels-display-a-scrollable-list-of-items-carousel-items-emphasize-visuals-but-can-also".into());
     gap(Dp(16.0));
@@ -1506,7 +1506,7 @@ fn usage() {
     }
 }
 
-#[tessera]
+#[compost]
 fn layout_usage(variant: CarouselVariant) {
     gap(Dp(48.0));
     subheading(name(variant).into());
@@ -1536,7 +1536,7 @@ fn layout_usage(variant: CarouselVariant) {
     }
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     layout_figure(CarouselVariant::MultiBrowse, false);
     gap(Dp(16.0));
@@ -1583,7 +1583,7 @@ fn anatomy() {
     paragraph("ui-text-should-always-be-understandable-at-each-size-consider-adapting-the-text-to-use-brief".into());
 }
 
-#[tessera]
+#[compost]
 fn adaptive_design() {
     paragraph("ui-as-the-carousel-container-size-increases-so-do-the-number-of-carousel-items-visible-at-a-t".into());
     gap(Dp(16.0));
@@ -1600,7 +1600,7 @@ fn adaptive_design() {
     );
 }
 
-#[tessera]
+#[compost]
 fn behavior() {
     subheading("ui-scrolling".into());
     gap(Dp(16.0));
@@ -1627,7 +1627,7 @@ fn behavior() {
     );
 }
 
-#[tessera]
+#[compost]
 fn use_cases() {
     paragraph("ui-users-should-be-able-to-do-the-following-with-assistive-technology".into());
     bullets(vec![
@@ -1638,7 +1638,7 @@ fn use_cases() {
     ]);
 }
 
-#[tessera]
+#[compost]
 fn scrolling_requirements() {
     paragraph("ui-on-vertically-scrolling-pages-carousels-require-an-accessible-way-to-view-all-the-items-wi".into());
     gap(Dp(16.0));
@@ -1680,7 +1680,7 @@ fn scrolling_requirements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn interaction_style() {
     subheading("ui-touch".into());
     gap(Dp(16.0));
@@ -1719,7 +1719,7 @@ fn interaction_style() {
     );
 }
 
-#[tessera]
+#[compost]
 fn keyboard_navigation() {
     spec_table(
         vec!["ui-keys".into(), "ui-actions".into()],
@@ -1736,7 +1736,7 @@ fn keyboard_navigation() {
     );
 }
 
-#[tessera]
+#[compost]
 fn labeling() {
     paragraph("ui-the-carousel-container-has-the-container-role".into());
     gap(Dp(16.0));
@@ -1752,8 +1752,8 @@ fn labeling() {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
 
-    use tessera_components::md3::theme::material_theme;
-    use tessera_ui::{
+    use compost_components::md3::theme::material_theme;
+    use compost_ui::{
         MOUSE_POINTER_ID, PressKeyEventType, PxPosition, accesskit::Action, testing::UiTest,
     };
 
@@ -1761,11 +1761,11 @@ mod tests {
 
     type Observed = (State<Geometry>, State<CarouselController>, State<usize>);
 
-    #[tessera]
+    #[compost]
     fn fixture(
         variant: CarouselVariant,
         enabled: bool,
-        output: tessera_ui::testing::TestProbe<Option<Observed>>,
+        output: compost_ui::testing::TestProbe<Option<Observed>>,
     ) {
         material_theme().child(move || {
             let controller = remember(|| CarouselController::new(initial_item(variant)));
@@ -1800,7 +1800,7 @@ mod tests {
     #[ignore = "Requires a GPU adapter for the real component pipelines"]
     fn disabled_carousel_preview_blocks_activation_and_scrolling() {
         for enabled in [false, true] {
-            let output = tessera_ui::testing::TestProbe::default();
+            let output = compost_ui::testing::TestProbe::default();
             let mut renderer = UiTest::new()
                 .viewport(800, 600)
                 .rendered(crate::TestPipelines)
@@ -1841,8 +1841,8 @@ mod tests {
         }
     }
 
-    #[tessera]
-    fn measurement_fixture(output: tessera_ui::testing::TestProbe<Option<Observed>>) {
+    #[compost]
+    fn measurement_fixture(output: compost_ui::testing::TestProbe<Option<Observed>>) {
         let geometry = remember(Geometry::new);
         let controller = remember(|| CarouselController::new(0));
         let selected = remember(|| 0usize);
@@ -1861,7 +1861,7 @@ mod tests {
     #[test]
     #[ignore = "Requires a GPU adapter for real carousel measurement annotations and actions"]
     fn measurement_annotations_follow_collection_edges_and_end_inspection_action() {
-        let output = tessera_ui::testing::TestProbe::default();
+        let output = compost_ui::testing::TestProbe::default();
         let mut renderer = UiTest::new()
             .viewport(800, 700)
             .rendered(crate::TestPipelines)
@@ -1935,7 +1935,7 @@ mod tests {
         assert!(
             items
                 .iter()
-                .any(|item| item.width > tessera_ui::Px::ZERO && item.width <= Dp(56.0).to_px()),
+                .any(|item| item.width > compost_ui::Px::ZERO && item.width <= Dp(56.0).to_px()),
             "hero retains a small preview: {values:?}"
         );
         if variant == CarouselVariant::CenteredHero {
@@ -1955,7 +1955,7 @@ mod tests {
     #[ignore = "Requires a GPU adapter for the real component pipelines"]
     fn live_carousel_figures_keep_horizontal_and_portrait_viewports() {
         for variant in VARIANTS {
-            let output = tessera_ui::testing::TestProbe::default();
+            let output = compost_ui::testing::TestProbe::default();
             let mut renderer = UiTest::new()
                 .viewport(800, 600)
                 .rendered(crate::TestPipelines)
@@ -2073,7 +2073,7 @@ mod tests {
         }
     }
 
-    #[tessera]
+    #[compost]
     fn header_fixture() {
         material_theme().child(|| {
             column()
@@ -2085,11 +2085,11 @@ mod tests {
     }
 
     fn labeled<'a>(
-        tree: &'a tessera_ui::accesskit::TreeUpdate,
+        tree: &'a compost_ui::accesskit::TreeUpdate,
         label: &str,
     ) -> Option<(
-        tessera_ui::accesskit::NodeId,
-        &'a tessera_ui::accesskit::Node,
+        compost_ui::accesskit::NodeId,
+        &'a compost_ui::accesskit::Node,
     )> {
         tree.nodes
             .iter()

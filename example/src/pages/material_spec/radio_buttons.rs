@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
     column::column,
@@ -14,9 +14,9 @@ use tessera_components::{
     shape_def::{RoundedCorner, Shape},
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
-    Callback, Dp, FocusRequester, Modifier, RenderSlot, remember, tessera, use_context,
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
+    Callback, Dp, FocusRequester, Modifier, RenderSlot, compost, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -36,7 +36,7 @@ mod figures_tests;
 #[path = "radio_page_figures.rs"]
 mod page_figures;
 
-#[tessera]
+#[compost]
 pub(super) fn radio_buttons_spec(
     route: Option<crate::pages::material_spec::article::ArticleRoute>,
 ) {
@@ -142,7 +142,7 @@ pub(super) fn radio_buttons_spec(
     ]);
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     let selected = remember(|| 0_usize);
     let width = remember(|| Dp(1024.0));
@@ -152,7 +152,7 @@ fn overview() {
         .alignment(Alignment::Center)
         .modifier(
             Modifier::new()
-                .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                .on_layout_size_changed(move |size: compost_ui::PxSize| {
                     let next = Dp::from_pixels_f32(size.width.to_f32());
                     width.set_if_changed(next);
                 })
@@ -190,7 +190,7 @@ fn overview() {
         });
 }
 
-#[tessera]
+#[compost]
 fn ringtone() {
     let selected = remember(|| 1_usize);
     let width = remember(|| Dp(1024.0));
@@ -199,7 +199,7 @@ fn ringtone() {
     boxed()
         .modifier(
             Modifier::new()
-                .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                .on_layout_size_changed(move |size: compost_ui::PxSize| {
                     let next = Dp::from_pixels_f32(size.width.to_f32());
                     width.set_if_changed(next);
                 })
@@ -328,7 +328,7 @@ fn ringtone() {
         });
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     spec_table(
         vec![
@@ -366,17 +366,17 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     page_figures::colors();
 }
 
-#[tessera]
+#[compost]
 fn states() {
     page_figures::states();
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     page_figures::measurements();
 }

@@ -6,9 +6,9 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <!-- Maintained by cargo-tessera: title, icons, and manifest link. -->
-    <!-- tessera-app -->
-    <!-- /tessera-app -->
+    <!-- Maintained by cargo-compost: title, icons, and manifest link. -->
+    <!-- compost-app -->
+    <!-- /compost-app -->
     <style>
       html,
       body {
@@ -36,7 +36,7 @@
       /* Loader shown until the wasm bundle finishes loading. The bar animates
          indefinitely so the page never looks frozen during a large wasm
          download plus instantiation. */
-      #tessera-loading {
+      #compost-loading {
         position: fixed;
         inset: 0;
         z-index: 1;
@@ -47,12 +47,12 @@
         transition: opacity 200ms ease-out;
       }
 
-      #tessera-loading.tessera-loading-done {
+      #compost-loading.compost-loading-done {
         opacity: 0;
         pointer-events: none;
       }
 
-      .tessera-loading-track {
+      .compost-loading-track {
         position: relative;
         width: min(240px, 60vw);
         height: 4px;
@@ -61,7 +61,7 @@
         background: rgba(255, 255, 255, 0.18);
       }
 
-      .tessera-loading-bar {
+      .compost-loading-bar {
         position: absolute;
         top: 0;
         bottom: 0;
@@ -69,11 +69,11 @@
         width: 40%;
         border-radius: 999px;
         background: #fff;
-        animation: tessera-loading-slide 1.1s cubic-bezier(0.65, 0, 0.35, 1)
+        animation: compost-loading-slide 1.1s cubic-bezier(0.65, 0, 0.35, 1)
           infinite;
       }
 
-      @keyframes tessera-loading-slide {
+      @keyframes compost-loading-slide {
         from {
           transform: translateX(-100%);
         }
@@ -83,7 +83,7 @@
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .tessera-loading-bar {
+        .compost-loading-bar {
           animation-duration: 2.4s;
         }
       }
@@ -91,19 +91,19 @@
   </head>
   <body>
     <canvas id="example_lib"></canvas>
-    <div id="tessera-loading">
-      <div class="tessera-loading-track">
-        <div class="tessera-loading-bar"></div>
+    <div id="compost-loading">
+      <div class="compost-loading-track">
+        <div class="compost-loading-bar"></div>
       </div>
     </div>
     <script type="module">
       import init from "./pkg-web/example_lib.js";
 
-      const loading = document.getElementById("tessera-loading");
+      const loading = document.getElementById("compost-loading");
 
       try {
         await init();
-        loading.classList.add("tessera-loading-done");
+        loading.classList.add("compost-loading-done");
         loading.addEventListener("transitionend", () => loading.remove(), {
           once: true,
         });

@@ -1,4 +1,4 @@
-use tessera_ui::{
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Node, Rect as AccessRect},
     testing::UiTest,
@@ -7,7 +7,7 @@ use tessera_ui::{
 use super::*;
 
 fn renderer(
-    selection: Option<tessera_ui::testing::TestProbe<Option<State<usize>>>>,
+    selection: Option<compost_ui::testing::TestProbe<Option<State<usize>>>>,
 ) -> UiTest<'static> {
     let mut renderer = UiTest::new().viewport(600, 480).content(move || {
         material_theme().child({
@@ -94,7 +94,7 @@ fn panel_center(renderer: &UiTest) -> PxPosition {
 
 #[test]
 fn swiping_fixed_tab_content_moves_selection_between_neighbours() {
-    let selection = tessera_ui::testing::TestProbe::default();
+    let selection = compost_ui::testing::TestProbe::default();
     let observed = selection.clone();
     let mut renderer = renderer(Some(observed));
     let selected = selection.get().expect("mounted swipe tabs");

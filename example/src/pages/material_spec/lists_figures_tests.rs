@@ -1,5 +1,5 @@
-use tessera_components::md3::theme::material_theme;
-use tessera_ui::{
+use compost_components::md3::theme::material_theme;
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Node, NodeId, Toggled},
     testing::UiTest,
@@ -7,7 +7,7 @@ use tessera_ui::{
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn baseline_fixture() {
     material_theme().child(|| {
         column()
@@ -18,7 +18,7 @@ fn baseline_fixture() {
     });
 }
 
-#[tessera]
+#[compost]
 fn selection_fixture() {
     material_theme().child(|| {
         column()
@@ -51,7 +51,7 @@ fn labeled(renderer: &UiTest, label: &str) -> (NodeId, Node) {
         .unwrap_or_else(|| panic!("missing {label}"))
 }
 
-fn click(renderer: &mut UiTest, bounds: tessera_ui::accesskit::Rect) {
+fn click(renderer: &mut UiTest, bounds: compost_ui::accesskit::Rect) {
     let position = PxPosition::from_f32_xy(
         ((bounds.x0 + bounds.x1) * 0.5) as f32,
         ((bounds.y0 + bounds.y1) * 0.5) as f32,

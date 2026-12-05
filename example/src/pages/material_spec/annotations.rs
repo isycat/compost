@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 
-use tessera_components::{
+use compost_components::{
     alignment::Alignment, boxed::boxed, image::image, md3::text::text, modifier::ModifierExt as _,
     painter::Painter, shape_def::Shape,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, PxRect, State, accesskit::Role,
-    modifier::FocusModifierExt as _, remember_with_key, tessera,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, PxRect, State, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember_with_key,
 };
 
 use crate::res::I18N;
@@ -18,7 +18,7 @@ pub(super) type Geometry = BTreeMap<&'static str, PxRect>;
 
 pub(super) type PreciseGeometry = BTreeMap<&'static str, LayoutCoordinates>;
 
-pub(super) type SpaceGeometry = BTreeMap<&'static str, tessera_ui::FloatRect>;
+pub(super) type SpaceGeometry = BTreeMap<&'static str, compost_ui::FloatRect>;
 
 pub(super) fn watch_in_space(geometry: State<SpaceGeometry>, name: &'static str) -> Modifier {
     let modifier = Modifier::new();
@@ -167,7 +167,7 @@ pub(super) fn outline(svg: &mut String, rect: Rect) {
     dotted(svg, rect.x + rect.w, rect.y, rect.h, true, "#49454f");
 }
 
-#[tessera]
+#[compost]
 pub(super) fn lines(width: Dp, height: Dp, svg: String) {
     if svg.trim().is_empty() {
         return;
@@ -188,7 +188,7 @@ pub(super) fn lines(width: Dp, height: Dp, svg: String) {
         .modifier(Modifier::new().size(width, height));
 }
 
-#[tessera]
+#[compost]
 pub(super) fn marker(number: usize, x: Dp, y: Dp) {
     boxed()
         .alignment(Alignment::Center)
@@ -216,7 +216,7 @@ pub(super) fn marker(number: usize, x: Dp, y: Dp) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn dimension(label: String, x: Dp, y: Dp) {
     boxed()
         .modifier(Modifier::new().offset(x, y).semantics(SemanticsArgs {
@@ -234,7 +234,7 @@ pub(super) fn dimension(label: String, x: Dp, y: Dp) {
 
 #[cfg(test)]
 mod tests {
-    use tessera_ui::Px;
+    use compost_ui::Px;
 
     use super::{Geometry, PxRect, relative_geometry};
 

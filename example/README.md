@@ -1,6 +1,6 @@
 # example
 
-A Tessera app showcasing the component stack.
+A Compost app showcasing the component stack.
 
 ## Running
 

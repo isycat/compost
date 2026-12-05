@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -15,10 +15,10 @@ use tessera_components::{
     shape_def::{RoundedCorner, Shape},
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
-use tessera_ui::{
-    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, modifier::FocusModifierExt as _,
-    remember, scaled_box, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
+use compost_ui::{
+    Color, Dp, Modifier, RenderSlot, State, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -186,7 +186,7 @@ pub(super) fn sheet_frame(
     )
 }
 
-#[tessera]
+#[compost]
 pub(super) fn stage(
     width: f64,
     height: f64,
@@ -205,7 +205,7 @@ pub(super) fn stage(
         });
 }
 
-#[tessera]
+#[compost]
 fn stage_canvas(width: f64, height: f64, label: String, dotted: bool, child: Option<RenderSlot>) {
     let child = child.unwrap_or_else(RenderSlot::empty);
     let measured = remember(move || Dp(width));
@@ -217,7 +217,7 @@ fn stage_canvas(width: f64, height: f64, label: String, dotted: bool, child: Opt
     };
     boxed()
         .modifier(Modifier::new().fill_max_width().on_layout_coordinates(
-            move |coordinates: tessera_ui::LayoutCoordinates| {
+            move |coordinates: compost_ui::LayoutCoordinates| {
                 let next = Dp::from(coordinates.local_size.width);
                 if measured.is_alive() && next.0 > 0.0 && measured.get() != next {
                     measured.set(next);
@@ -252,7 +252,7 @@ fn stage_canvas(width: f64, height: f64, label: String, dotted: bool, child: Opt
         });
 }
 
-#[tessera]
+#[compost]
 fn dots(width: f64, height: f64, color: Color) {
     let mut svg = String::new();
     let fill = hex(color);
@@ -270,7 +270,7 @@ fn dots(width: f64, height: f64, color: Color) {
     annotations::lines(Dp(width), Dp(height), svg);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn marker(number: usize, x: f64, y: f64, tag: Option<String>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -297,7 +297,7 @@ pub(super) fn marker(number: usize, x: f64, y: f64, tag: Option<String>) {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn callouts(
     width: f64,
     height: f64,
@@ -328,7 +328,7 @@ pub(super) fn callouts(
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn legend(entries: Vec<(usize, String)>) {
     column().children(move || {
         for (number, label) in entries.clone() {
@@ -355,7 +355,7 @@ pub(super) fn legend(entries: Vec<(usize, String)>) {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn split(start: Option<RenderSlot>, end: Option<RenderSlot>, start_weight: Option<f32>) {
     let start = start.unwrap_or_else(RenderSlot::empty);
     let end = end.unwrap_or_else(RenderSlot::empty);
@@ -363,7 +363,7 @@ pub(super) fn split(start: Option<RenderSlot>, end: Option<RenderSlot>, start_we
     let wide = remember(|| true);
     column()
         .modifier(Modifier::new().fill_max_width().on_layout_coordinates(
-            move |coordinates: tessera_ui::LayoutCoordinates| {
+            move |coordinates: compost_ui::LayoutCoordinates| {
                 let next = Dp::from(coordinates.local_size.width).0 >= 720.0;
                 if wide.is_alive() && wide.get() != next {
                     wide.set(next);
@@ -391,7 +391,7 @@ pub(super) fn split(start: Option<RenderSlot>, end: Option<RenderSlot>, start_we
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn guidance_card(good: bool, #[prop(into)] note: String, figure: Option<RenderSlot>) {
     let figure = figure.unwrap_or_else(RenderSlot::empty);
     let color = if good {
@@ -433,7 +433,7 @@ pub(super) fn guidance_card(good: bool, #[prop(into)] note: String, figure: Opti
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn device(mock: Mock, x: f64, y: f64, width: f64, height: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let inner_w = width - DEVICE_BORDER * 2.0;
@@ -479,7 +479,7 @@ pub(super) fn device(mock: Mock, x: f64, y: f64, width: f64, height: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn backdrop(kind: Backdrop, start: bool, x: f64, width: f64, height: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -595,7 +595,7 @@ fn mirror(start: bool, width: f64, x: f64, element: f64) -> f64 {
     if start { width - x - element } else { x }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn sheet_panel(mock: Mock, x: f64, y: f64, width: f64, height: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let container = if mock.modal {
@@ -698,7 +698,7 @@ enum Glyph {
     Close,
 }
 
-#[tessera]
+#[compost]
 fn glyph(kind: Glyph, x: f64, y: f64, tint: Color) {
     boxed()
         .alignment(Alignment::Center)
@@ -714,7 +714,7 @@ fn glyph(kind: Glyph, x: f64, y: f64, tint: Color) {
         });
 }
 
-#[tessera]
+#[compost]
 fn mock_button(filled: bool, #[prop(into)] label: String, x: f64, y: f64, width: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let modifier = at(x, y, width, 32.0);
@@ -737,7 +737,7 @@ fn mock_button(filled: bool, #[prop(into)] label: String, x: f64, y: f64, width:
         });
 }
 
-#[tessera]
+#[compost]
 fn label(#[prop(into)] value: String, x: f64, y: f64, size: f64, color: Color) {
     text(I18N.text(value))
         .style(type_style(size, size + 6.0))
@@ -745,7 +745,7 @@ fn label(#[prop(into)] value: String, x: f64, y: f64, size: f64, color: Color) {
         .modifier(Modifier::new().offset(Dp(x), Dp(y)));
 }
 
-#[tessera]
+#[compost]
 fn sheet_body(body: Body, start: bool, width: f64, height: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let ink = scheme.on_surface_variant;
@@ -898,7 +898,7 @@ fn sheet_body(body: Body, start: bool, width: f64, height: f64) {
     }
 }
 
-#[tessera]
+#[compost]
 fn radio(x: f64, y: f64, selected: bool, #[prop(into)] name: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let color = if selected {
@@ -921,7 +921,7 @@ fn radio(x: f64, y: f64, selected: bool, #[prop(into)] name: String) {
     label(name, x + 36.0, y, 16.0, scheme.on_surface);
 }
 
-#[tessera]
+#[compost]
 pub(super) fn hero() {
     stage(
         1000.0,
@@ -947,7 +947,7 @@ pub(super) fn hero() {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn usage_figure(modal: bool) {
     stage(
         640.0,
@@ -1014,7 +1014,7 @@ fn anatomy_callouts(modal: bool) -> Vec<Callout> {
 const STANDARD_ANATOMY: Mock = Mock::standard(296.0);
 const MODAL_ANATOMY: Mock = Mock::modal(296.0);
 
-#[tessera]
+#[compost]
 pub(super) fn anatomy(modal: bool, #[prop(into)] figure: String) {
     let height = if modal { 640.0 } else { 600.0 };
     stage(
@@ -1062,7 +1062,7 @@ pub(super) fn anatomy_legend(modal: bool) -> Vec<(usize, String)> {
         .collect()
 }
 
-#[tessera]
+#[compost]
 pub(super) fn color_roles(modal: bool) {
     for dark in [false, true] {
         stage(
@@ -1132,7 +1132,7 @@ fn part(geometry: State<SpaceGeometry>, modal: bool, name: &'static str) -> Modi
     })
 }
 
-#[tessera]
+#[compost]
 pub(super) fn measurement_figure(modal: bool) {
     let scheme = MaterialTheme::from_seed(figure_seed(), false).color_scheme;
     let geometry = remember(SpaceGeometry::new);
@@ -1201,7 +1201,7 @@ pub(super) fn measurement_figure(modal: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn measurement_sheet(modal: bool, geometry: State<SpaceGeometry>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let shape = if modal {
@@ -1306,7 +1306,7 @@ pub(super) fn glyph_rect(button: &annotations::Rect) -> annotations::Rect {
     }
 }
 
-#[tessera]
+#[compost]
 fn measurement_rulers(geometry: State<SpaceGeometry>) {
     let values = geometry.with(annotations::space_geometry);
     let (Some(figure), Some(container), Some(headline), Some(close)) = (
@@ -1380,7 +1380,7 @@ fn measurement_rulers(geometry: State<SpaceGeometry>) {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn inset_figure(inset: f64) {
     stage(
         480.0,
@@ -1406,7 +1406,7 @@ pub(super) fn inset_figure(inset: f64) {
 
 const ELEMENT_MOCK: Mock = Mock::modal(296.0);
 
-#[tessera]
+#[compost]
 pub(super) fn element_figure(#[prop(into)] element: String) {
     let (sx, sy, sw, sh) = sheet_frame(ELEMENT_MOCK, 80.0, 72.0, 640.0, 528.0);
     let (title, item) = match element.as_str() {
@@ -1441,7 +1441,7 @@ pub(super) fn element_figure(#[prop(into)] element: String) {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn content_figure() {
     stage(
         800.0,
@@ -1474,7 +1474,7 @@ pub(super) fn content_figure() {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn transition_figure() {
     stage(1000.0, 520.0, "ui-modal-side-sheets-on-smaller-screens-can-transition-to-standard-side-sheets-at-larger-scre").child(|| {
         let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -1494,7 +1494,7 @@ pub(super) fn transition_figure() {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn rtl_figure() {
     stage(
         800.0,
@@ -1514,7 +1514,7 @@ pub(super) fn rtl_figure() {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn scroll_figure(good: bool) {
     stage(
         480.0,
@@ -1534,7 +1534,7 @@ pub(super) fn scroll_figure(good: bool) {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn predictive_back_figure() {
     stage(800.0, 480.0, "ui-preview-of-the-predictive-back-gesture-on-a-side-sheet").child(|| {
         let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -1555,7 +1555,7 @@ pub(super) fn predictive_back_figure() {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn close_figure(good: bool) {
     stage(
         480.0,
@@ -1585,7 +1585,7 @@ const FOCUS_MOCK: Mock = Mock {
     ..Mock::modal(296.0).body(Body::Filters, "ui-filters")
 };
 
-#[tessera]
+#[compost]
 pub(super) fn focus_figure() {
     let (sx, sy, sw, sh) = sheet_frame(FOCUS_MOCK, 100.0, 48.0, 800.0, 528.0);
     stage(
@@ -1609,7 +1609,7 @@ pub(super) fn focus_figure() {
     });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn role_figure() {
     let mock = Mock {
         back: false,

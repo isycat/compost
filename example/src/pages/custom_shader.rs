@@ -1,20 +1,20 @@
 use std::{mem, time::Duration};
 
-use tessera_components::{
+use compost_components::{
     column::column,
     md3::{lazy_list::lazy_column, slider::slider, text::text, theme::MaterialTheme},
     row::row,
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_shard::shard;
-use tessera_ui::{
-    Dp, EntryRegistry, Modifier, State, TesseraPackage, launch_once,
+use compost_foundation::modifier::ModifierExt as _;
+use compost_shard::shard;
+use compost_ui::{
+    CompostPackage, Dp, EntryRegistry, Modifier, State, compost, launch_once,
     layout::layout,
     px::{Px, PxRect, PxSize},
     remember,
     render::{DrawCommand, DrawContext, DrawablePipeline, PipelineContext, RenderModule},
-    tessera, use_context, wgpu, with_frame_time,
+    use_context, wgpu, with_frame_time,
 };
 
 use crate::res::I18N;
@@ -116,7 +116,7 @@ pub fn custom_shader_page() {
         });
 }
 
-#[tessera]
+#[compost]
 fn raymarch_canvas(modifier: Modifier, time_scale_state: State<f32>) {
     let elapsed = remember(|| Duration::ZERO);
 
@@ -147,7 +147,7 @@ fn raymarch_canvas(modifier: Modifier, time_scale_state: State<f32>) {
         camera_up,
     };
 
-    layout(tessera_ui::layout::Stack)
+    layout(compost_ui::layout::Stack)
         .modifier(modifier)
         .draw(policy);
 }
@@ -155,7 +155,7 @@ fn raymarch_canvas(modifier: Modifier, time_scale_state: State<f32>) {
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct CustomShaderPackage;
 
-impl TesseraPackage for CustomShaderPackage {
+impl CompostPackage for CustomShaderPackage {
     fn register(self, registry: &mut EntryRegistry) {
         registry.add_module(CustomShaderModule);
     }
@@ -193,11 +193,11 @@ impl DrawCommand for RaymarchCommand {
     }
 }
 
-impl tessera_ui::DrawModifierNode for RaymarchCommand {
+impl compost_ui::DrawModifierNode for RaymarchCommand {
     fn draw(
         &self,
-        ctx: &mut tessera_ui::DrawModifierContext<'_, '_>,
-        content: &mut dyn tessera_ui::DrawModifierContent,
+        ctx: &mut compost_ui::DrawModifierContext<'_, '_>,
+        content: &mut dyn compost_ui::DrawModifierContent,
     ) {
         let input = &mut *ctx.render_input;
         input.metadata_mut().fragment_mut().push_draw_command(*self);
@@ -263,7 +263,7 @@ impl RaymarchPipeline {
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: tessera_ui::render::ui_stencil_state(),
+            depth_stencil: compost_ui::render::ui_stencil_state(),
             multisample: wgpu::MultisampleState {
                 count: sample_count,
                 mask: !0,
@@ -300,7 +300,7 @@ impl RaymarchPipeline {
         &self,
         queue: &wgpu::Queue,
         command: &RaymarchCommand,
-        geometry: tessera_ui::render::DrawGeometry,
+        geometry: compost_ui::render::DrawGeometry,
         target_size: PxSize,
     ) {
         let position = geometry.window_origin();
@@ -371,7 +371,7 @@ impl DrawablePipeline<RaymarchCommand> for RaymarchPipeline {
 }
 
 fn resolve_scissor_rect(
-    geometry: tessera_ui::render::DrawGeometry,
+    geometry: compost_ui::render::DrawGeometry,
     clip_rect: Option<PxRect>,
     target_size: PxSize,
 ) -> Option<(u32, u32, u32, u32)> {

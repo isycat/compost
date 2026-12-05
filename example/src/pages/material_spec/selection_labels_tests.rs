@@ -1,25 +1,25 @@
-use tessera_ui::{
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Node, Role, Toggled},
-    tessera,
+    compost,
     testing::UiTest,
 };
 
-#[tessera]
+#[compost]
 fn checkbox_fixture() {
     super::super::super::media::load_fonts();
-    tessera_components::md3::theme::material_theme().child(|| {
-        tessera_components::column::column().children(|| {
+    compost_components::md3::theme::material_theme().child(|| {
+        compost_components::column::column().children(|| {
             super::figure(false);
         });
     });
 }
 
-#[tessera]
+#[compost]
 fn switch_fixture() {
     super::super::super::media::load_fonts();
-    tessera_components::md3::theme::material_theme().child(|| {
-        tessera_components::column::column().children(|| {
+    compost_components::md3::theme::material_theme().child(|| {
+        compost_components::column::column().children(|| {
             super::figure(true);
         });
     });

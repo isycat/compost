@@ -1,5 +1,5 @@
-use tessera_components::md3::theme::material_theme;
-use tessera_ui::{
+use compost_components::md3::theme::material_theme;
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
     accesskit::{Action, Node, NodeId},
     testing::UiTest,
@@ -7,7 +7,7 @@ use tessera_ui::{
 
 use super::*;
 
-#[tessera]
+#[compost]
 fn fixture() {
     material_theme().child(|| {
         configuration_layout(true, true);

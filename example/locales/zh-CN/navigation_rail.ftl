@@ -96,7 +96,7 @@ ui-collapsed-rail-measurements = 折叠式侧栏尺寸规格
 
 ui-expanded-rail-measurements = 展开式侧栏尺寸规格
 
-ui-tessera-native = Tessera 原生
+ui-compost-native = Compost 原生
 
 ui-m3-reference = M3 参考
 

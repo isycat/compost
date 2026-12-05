@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -19,9 +19,9 @@ use tessera_components::{
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, Modifier, RenderSlot, State, accesskit::Role, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, Modifier, RenderSlot, State, accesskit::Role, compost, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -33,7 +33,7 @@ use super::{
     gap, panel, scheme_panel, spec_table, subheading, type_style,
 };
 
-#[tessera]
+#[compost]
 pub(super) fn badges_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-badges",
@@ -80,7 +80,7 @@ pub(super) fn badges_spec(route: Option<crate::pages::material_spec::article::Ar
     });
 }
 
-#[tessera]
+#[compost]
 fn badged_icon(kind: usize, count: u32) {
     badged_box()
         .modifier(Modifier::new().semantics(SemanticsArgs {
@@ -124,7 +124,7 @@ fn badged_icon(kind: usize, count: u32) {
         });
 }
 
-#[tessera]
+#[compost]
 fn navigation_examples(
     #[prop(into)] label: String,
     selected: State<usize>,
@@ -211,7 +211,7 @@ fn navigation_examples(
         });
 }
 
-#[tessera]
+#[compost]
 fn specimens() {
     flow_row()
         .item_spacing(Dp(40.0))
@@ -243,7 +243,7 @@ fn specimens() {
         });
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     panel(RenderSlot::new(specimens));
     gap(Dp(24.0));
@@ -266,7 +266,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     for dark in [false, true] {
         scheme_panel(
@@ -322,7 +322,7 @@ fn colors() {
     );
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     spec_table(
         vec!["ui-attribute".into(), "ui-value".into()],
@@ -347,7 +347,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn configuration() {
     let selected = remember(|| 0_usize);
     let count = remember(|| 7_u32);
@@ -404,7 +404,7 @@ fn configuration() {
         .style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn badge_figure(small: bool, measurements: bool) {
     let geometry = remember(Geometry::new);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -443,7 +443,7 @@ fn badge_figure(small: bool, measurements: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn badge_annotations(geometry: State<Geometry>, small: bool, measurements: bool) {
     let values = geometry.get();
     let (Some(root), Some(badge)) = (values.get("figure"), relative(&values, "badge")) else {
@@ -502,7 +502,7 @@ fn badge_annotations(geometry: State<Geometry>, small: bool, measurements: bool)
     );
 }
 
-#[tessera]
+#[compost]
 fn badge_variants() {
     prose(
         "ui-badges-draw-attention-to-new-activity-a-small-dot-conveys-presence-a-large-badge-shows-a-s",
@@ -533,7 +533,7 @@ fn badge_variants() {
         });
 }
 
-#[tessera]
+#[compost]
 fn badge_overview_destination(number: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -571,7 +571,7 @@ fn badge_overview_destination(number: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn overview_article() {
     badge_variants();
     gap(Dp(16.0));
@@ -591,7 +591,7 @@ fn overview_article() {
     }
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     prose(
         "ui-a-small-badge-is-a-shape-with-no-text-a-large-badge-adds-a-label-so-it-can-carry-a-count-o",
@@ -606,7 +606,7 @@ fn anatomy() {
     prose("ui-2-large-badge-container-3-large-badge-label");
 }
 
-#[tessera]
+#[compost]
 fn configuration_article() {
     anatomy();
     gap(Dp(32.0));
@@ -657,7 +657,7 @@ fn configuration_article() {
     configuration();
 }
 
-#[tessera]
+#[compost]
 fn configuration_variants() {
     subheading("ui-navigation-bar-and-rail-variants".into());
     gap(Dp(16.0));
@@ -745,7 +745,7 @@ fn configuration_variants() {
     panel(RenderSlot::new(specimens));
 }
 
-#[tessera]
+#[compost]
 fn badge_navigation() {
     let selected = remember(|| 1_usize);
     panel(RenderSlot::new(move || {
@@ -753,7 +753,7 @@ fn badge_navigation() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn badge_container() {
     prose(
         "ui-badge-containers-expand-horizontally-as-their-label-grows-retaining-the-same-anchor-and-he",
@@ -781,7 +781,7 @@ fn badge_container() {
     panel(RenderSlot::new(specimens));
 }
 
-#[tessera]
+#[compost]
 fn readable_badge_navigation() {
     let selected = remember(|| 0_usize);
     let counts = remember(|| [0_u32, 3, 7]);
@@ -822,15 +822,15 @@ fn readable_badge_navigation() {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod form_article_tests {
 
-    use tessera_components::md3::theme::material_theme;
-    use tessera_ui::{
+    use compost_components::md3::theme::material_theme;
+    use compost_ui::{
         accesskit::{Action, NodeId},
         testing::UiTest,
     };
 
     use super::*;
 
-    #[tessera]
+    #[compost]
     fn fixture(kind: usize) {
         material_theme().child(move || match kind {
             0 => {

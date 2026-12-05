@@ -1,5 +1,5 @@
-use tessera_components::md3::theme::material_theme;
-use tessera_ui::{
+use compost_components::md3::theme::material_theme;
+use compost_ui::{
     MOUSE_POINTER_ID, PressKeyEventType,
     accesskit::{Action, Node, NodeId, Role},
     testing::UiTest,
@@ -9,7 +9,7 @@ use super::*;
 
 type Observed = (State<&'static str>, State<bool>);
 
-fn content_bounds(renderer: &UiTest) -> [Option<tessera_ui::PxRect>; 4] {
+fn content_bounds(renderer: &UiTest) -> [Option<compost_ui::PxRect>; 4] {
     let snapshot = renderer.inspect_components();
     std::array::from_fn(|index| {
         snapshot
@@ -44,8 +44,8 @@ fn ink(renderer: &UiTest, index: usize, label: bool) -> Vec<(usize, usize)> {
     ink
 }
 
-#[tessera]
-fn fixture(output: tessera_ui::testing::TestProbe<Option<Observed>>) {
+#[compost]
+fn fixture(output: compost_ui::testing::TestProbe<Option<Observed>>) {
     let selected = remember(|| "ui-specs");
     let scroll = remember(ScrollableController::new);
     let pinned = remember(|| false);
@@ -56,7 +56,7 @@ fn fixture(output: tessera_ui::testing::TestProbe<Option<Observed>>) {
             .modifier(
                 Modifier::new()
                     .fill_max_size()
-                    .background(tessera_ui::Color::WHITE),
+                    .background(compost_ui::Color::WHITE),
             )
             .children(move || {
                 article_tabs(selected, scroll).pinned(pinned).pages(
@@ -84,7 +84,7 @@ fn tab(renderer: &UiTest, title: &str) -> (NodeId, Node) {
         .expect("native article tab")
 }
 
-fn geometry(renderer: &UiTest) -> Vec<(NodeId, tessera_ui::accesskit::Rect)> {
+fn geometry(renderer: &UiTest) -> Vec<(NodeId, compost_ui::accesskit::Rect)> {
     ARTICLE_TAB_TITLES
         .into_iter()
         .map(|title| {
@@ -94,7 +94,7 @@ fn geometry(renderer: &UiTest) -> Vec<(NodeId, tessera_ui::accesskit::Rect)> {
         .collect()
 }
 
-fn center(bounds: tessera_ui::accesskit::Rect) -> PxPosition {
+fn center(bounds: compost_ui::accesskit::Rect) -> PxPosition {
     PxPosition::from_f32_xy(
         ((bounds.x0 + bounds.x1) * 0.5) as f32,
         ((bounds.y0 + bounds.y1) * 0.5) as f32,
@@ -124,7 +124,7 @@ fn assert_pixel(renderer: &UiTest, title: &str, y: f64, expected: [u8; 3]) {
 #[test]
 #[ignore = "requires a native GPU adapter for article tab pixels and actual input"]
 fn article_tab_hover_hold_selection_and_focus_preserve_targets() {
-    let output = tessera_ui::testing::TestProbe::default();
+    let output = compost_ui::testing::TestProbe::default();
     let mut renderer = UiTest::new()
         .viewport(1000, 160)
         .rendered(crate::TestPipelines)
@@ -216,7 +216,7 @@ fn article_tab_hover_hold_selection_and_focus_preserve_targets() {
 #[test]
 #[ignore = "requires a native GPU adapter for timed selection motion and frame work"]
 fn article_selection_pill_animates_without_moving_targets() {
-    let output = tessera_ui::testing::TestProbe::default();
+    let output = compost_ui::testing::TestProbe::default();
     let mut renderer = UiTest::new()
         .viewport(1000, 160)
         .rendered(crate::TestPipelines)
@@ -272,7 +272,7 @@ fn narrow_article_tabs_keep_natural_labels_and_clip_scrolled_capsule() {
         "::narrow_article_tabs_keep_natural_labels_and_clip_scrolled_capsule"
     );
     let name = name.split_once("::").unwrap().1;
-    if std::env::var("TESSERA_NARROW_ARTICLE_TEST").as_deref() != Ok(name) {
+    if std::env::var("COMPOST_NARROW_ARTICLE_TEST").as_deref() != Ok(name) {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -281,7 +281,7 @@ fn narrow_article_tabs_keep_natural_labels_and_clip_scrolled_capsule() {
                 "--test-threads=1",
                 "--nocapture",
             ])
-            .env("TESSERA_NARROW_ARTICLE_TEST", name)
+            .env("COMPOST_NARROW_ARTICLE_TEST", name)
             .output()
             .unwrap();
         assert!(
@@ -292,7 +292,7 @@ fn narrow_article_tabs_keep_natural_labels_and_clip_scrolled_capsule() {
         );
         return;
     }
-    let output = tessera_ui::testing::TestProbe::default();
+    let output = compost_ui::testing::TestProbe::default();
     let mut renderer = UiTest::new()
         .viewport(1000, 160)
         .scale_factor(1.0)
@@ -300,7 +300,7 @@ fn narrow_article_tabs_keep_natural_labels_and_clip_scrolled_capsule() {
         .content(|| fixture(output.clone()));
     renderer.frames(12);
     for scale in [1.25, 1.15, 1.0, 1.5, 2.0] {
-        tessera_ui::dp::set_scale_factor(scale);
+        compost_ui::dp::set_scale_factor(scale);
         renderer.resize((1000.0 * scale) as u32, (160.0 * scale) as u32);
         renderer.frames(12);
         let natural = content_bounds(&renderer).map(|bounds| bounds.unwrap().width);
@@ -397,7 +397,7 @@ fn narrow_article_tabs_keep_natural_labels_and_clip_scrolled_capsule() {
 #[test]
 #[ignore = "requires a native GPU adapter for responsive article navigation controls"]
 fn narrow_article_arrows_select_adjacent_pages_and_reveal_the_selected_tab() {
-    let output = tessera_ui::testing::TestProbe::default();
+    let output = compost_ui::testing::TestProbe::default();
     let mut renderer = UiTest::new()
         .viewport(500, 160)
         .rendered(crate::TestPipelines)

@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -14,10 +14,10 @@ use tessera_components::{
     shape_def::{RoundedCorner, Shape},
     spacer::spacer,
 };
-use tessera_foundation::modifier::{ClickableArgs, ModifierExt as _, Padding, SemanticsArgs};
-use tessera_ui::{
-    Callback, Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, tessera, use_context,
+use compost_foundation::modifier::{ClickableArgs, ModifierExt as _, Padding, SemanticsArgs};
+use compost_ui::{
+    Callback, Color, Dp, LayoutCoordinates, Modifier, RenderSlot, State, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -96,7 +96,7 @@ fn open_external(url: &str) {
 fn open_external(_url: &str) {}
 
 /// Shows link text that opens an external Material Design page.
-#[tessera]
+#[compost]
 fn external_link(#[prop(into)] label: String, #[prop(into)] url: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text(&(label)))
@@ -111,7 +111,7 @@ fn external_link(#[prop(into)] label: String, #[prop(into)] url: String) {
 }
 
 /// Paints the dotted canvas used behind some official figures.
-#[tessera]
+#[compost]
 fn dot_grid(#[prop(into)] color: String) {
     let size = remember(|| (0.0_f64, 0.0_f64));
     let (width, height) = size.get();
@@ -163,7 +163,7 @@ fn frame() -> Color {
     srgb(176, 172, 186)
 }
 
-#[tessera]
+#[compost]
 pub(super) fn divider_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-divider",
@@ -229,7 +229,7 @@ pub(super) fn divider_spec(route: Option<crate::pages::material_spec::article::A
     ]);
 }
 
-#[tessera]
+#[compost]
 fn caption(#[prop(into)] value: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text(value))
@@ -237,7 +237,7 @@ fn caption(#[prop(into)] value: String) {
         .style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn bullets(items: Vec<String>) {
     for item in items {
         row().children(move || {
@@ -252,7 +252,7 @@ fn bullets(items: Vec<String>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn badge(number: usize) {
     boxed()
         .alignment(Alignment::Center)
@@ -268,7 +268,7 @@ fn badge(number: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn numbered(items: Vec<String>) {
     for (index, item) in items.into_iter().enumerate() {
         row()
@@ -284,7 +284,7 @@ fn numbered(items: Vec<String>) {
     }
 }
 
-#[tessera]
+#[compost]
 fn legend(number: usize, #[prop(into)] label: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -300,7 +300,7 @@ fn legend(number: usize, #[prop(into)] label: String) {
 }
 
 /// Places explanatory text beside its figure, stacking them in narrow layouts.
-#[tessera]
+#[compost]
 fn split(lead: Option<RenderSlot>, figure: Option<RenderSlot>) {
     let width = remember(|| Dp(750.0));
     let wide = width.get().0 >= 640.0;
@@ -352,7 +352,7 @@ fn split(lead: Option<RenderSlot>, figure: Option<RenderSlot>) {
 }
 
 /// Places two figures in equal columns, stacking them below `narrow` width.
-#[tessera]
+#[compost]
 fn pair(narrow: Option<f64>, first: Option<RenderSlot>, second: Option<RenderSlot>) {
     let width = remember(|| Dp(750.0));
     let wide = width.get().0 >= narrow.unwrap_or(600.0);
@@ -428,7 +428,7 @@ fn bottom_rounded() -> Shape {
 /// Draws a clipped, tinted figure area.
 ///
 /// A non-empty `label` publishes the whole figure as one described image.
-#[tessera]
+#[compost]
 fn stage(
     height: f64,
     tint: Color,
@@ -470,7 +470,7 @@ fn stage(
 }
 
 /// Draws a device frame whose top `crop` dp lie above the visible figure.
-#[tessera]
+#[compost]
 fn phone(width: f64, crop: f64, height: f64, content: Option<RenderSlot>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -497,7 +497,7 @@ fn phone(width: f64, crop: f64, height: f64, content: Option<RenderSlot>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn header(#[prop(into)] title: String, search: Option<bool>) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -584,7 +584,7 @@ fn swatch(index: usize) -> Color {
     ][index % 6]
 }
 
-#[tessera]
+#[compost]
 fn media(width: Option<f64>, height: f64, tint: Color) {
     let modifier = Modifier::new().height(Dp(height));
     let modifier = match width {
@@ -594,7 +594,7 @@ fn media(width: Option<f64>, height: f64, tint: Color) {
     boxed().modifier(modifier.background_with_shape(tint, Shape::rounded_rectangle(Dp(8.0))));
 }
 
-#[tessera]
+#[compost]
 fn row_item(kind: u8, index: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let (title, body, trailing) = entry(kind, index);
@@ -644,7 +644,7 @@ fn row_item(kind: u8, index: usize) {
 }
 
 /// Draws a divider whose start and end are inset by its surrounding layout.
-#[tessera]
+#[compost]
 fn rule(left: f64, right: f64, modifier: Option<Modifier>) {
     boxed()
         .modifier(Modifier::new().fill_max_width().padding(Padding::new(
@@ -659,7 +659,7 @@ fn rule(left: f64, right: f64, modifier: Option<Modifier>) {
 }
 
 /// Lists rows separated by full-width dividers, inset dividers, or open space.
-#[tessera]
+#[compost]
 fn list_screen(kind: u8, rules: u8, count: Option<usize>) {
     let count = count.unwrap_or(4);
     column()
@@ -684,14 +684,14 @@ fn list_screen(kind: u8, rules: u8, count: Option<usize>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn section_title(#[prop(into)] label: String) {
     text(I18N.text(label))
         .style(type_style(18.0, 24.0))
         .modifier(Modifier::new().padding(Padding::new(Dp(16.0), Dp(14.0), Dp(16.0), Dp(6.0))));
 }
 
-#[tessera]
+#[compost]
 fn advice(tone: u8) {
     let (background, ink, asset, label) = if tone == DO {
         (srgb(52, 190, 82), srgb(0, 33, 10), filled::CHECK_SVG, "Do")
@@ -722,7 +722,7 @@ fn advice(tone: u8) {
 }
 
 /// Shows a figure with an optional Do or Caution strip and its note.
-#[tessera]
+#[compost]
 fn guidance(
     tone: u8,
     height: f64,
@@ -755,7 +755,7 @@ fn guidance(
 }
 
 /// Draws an annotation pin above the divider it identifies.
-#[tessera]
+#[compost]
 fn pin(tone: u8, number: usize, #[prop(into)] label: String, background: Color) {
     let (fill, ink, line) = match tone {
         DARK => (srgb(43, 41, 48), srgb(255, 255, 255), srgb(73, 69, 79)),
@@ -798,7 +798,7 @@ fn pin(tone: u8, number: usize, #[prop(into)] label: String, background: Color) 
 }
 
 /// Centers a short divider below a pin, with the pin's dot on the line.
-#[tessera]
+#[compost]
 fn pinned_line(tone: u8, number: usize, #[prop(into)] label: String, width: f64, surface: Color) {
     column()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -817,7 +817,7 @@ fn pinned_line(tone: u8, number: usize, #[prop(into)] label: String, width: f64,
         });
 }
 
-#[tessera]
+#[compost]
 fn divider_anatomy() {
     stage(224.0, rose(), "").content(|| {
         column()
@@ -835,7 +835,7 @@ fn divider_anatomy() {
     legend(1, "ui-divider");
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     prose("ui-browse-the-component-elements-attributes-tokens-and-their-values");
     gap(Dp(48.0));
@@ -848,7 +848,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn scheme_half(dark: bool) {
     material_theme()
         .theme(move || MaterialTheme::from_seed(ACCENT, dark))
@@ -882,7 +882,7 @@ fn scheme_half(dark: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn color_figure() {
     let width = remember(|| Dp(750.0));
     let wide = width.get().0 >= 560.0;
@@ -930,7 +930,7 @@ fn color_figure() {
         });
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     prose(
         "ui-color-values-are-implemented-through-design-tokens-for-design-this-means-working-with-colo",
@@ -944,7 +944,7 @@ fn colors() {
     legend(1, "Outline variant");
 }
 
-#[tessera]
+#[compost]
 fn measure_figure() {
     stage(218.0, rose(), "").content(move || {
         boxed()
@@ -1015,7 +1015,7 @@ fn measure_figure() {
     });
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     measure_figure();
     gap(Dp(12.0));
@@ -1048,7 +1048,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn overview() {
     bullets(vec![
         "ui-make-dividers-visible-but-not-bold".into(),
@@ -1071,7 +1071,7 @@ fn overview() {
     caption("ui-dividers-separating-items-in-a-list");
 }
 
-#[tessera]
+#[compost]
 fn inbox_phone(width: f64, crop: f64, rules: u8) {
     phone(width, crop, 420.0).content(move || {
         header("ui-inbox");
@@ -1080,7 +1080,7 @@ fn inbox_phone(width: f64, crop: f64, rules: u8) {
     });
 }
 
-#[tessera]
+#[compost]
 fn guidelines_intro() {
     stage(
         292.0,
@@ -1098,7 +1098,7 @@ fn guidelines_intro() {
     caption("ui-full-width-dividers");
 }
 
-#[tessera]
+#[compost]
 fn usage() {
     split()
         .lead(|| {
@@ -1164,7 +1164,7 @@ fn usage() {
         });
 }
 
-#[tessera]
+#[compost]
 fn order_row(index: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let (title, body) = [
@@ -1193,7 +1193,7 @@ fn order_row(index: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn article_card() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
@@ -1229,7 +1229,7 @@ fn article_card() {
         });
 }
 
-#[tessera]
+#[compost]
 fn order_list() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -1272,7 +1272,7 @@ fn order_list() {
         });
 }
 
-#[tessera]
+#[compost]
 fn full_width_guidelines() {
     split()
         .lead(|| {
@@ -1327,7 +1327,7 @@ fn full_width_guidelines() {
         });
 }
 
-#[tessera]
+#[compost]
 fn chip(#[prop(into)] label: String, selected: bool) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let modifier = Modifier::new().height(Dp(24.0));
@@ -1360,7 +1360,7 @@ fn chip(#[prop(into)] label: String, selected: bool) {
         });
 }
 
-#[tessera]
+#[compost]
 fn chips(labels: Vec<String>, selected: usize) {
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -1375,7 +1375,7 @@ fn chips(labels: Vec<String>, selected: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn plant_copy() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text("ui-hand-selected-from-a-variety-of-rare-and-exotic-desert-plants-presented-in-a-locally-craft"))
@@ -1389,7 +1389,7 @@ fn plant_copy() {
         )));
 }
 
-#[tessera]
+#[compost]
 fn product_detail() {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     row()
@@ -1451,7 +1451,7 @@ fn product_detail() {
         });
 }
 
-#[tessera]
+#[compost]
 fn inset_guidelines() {
     split()
         .lead(|| {
@@ -1586,7 +1586,7 @@ fn inset_guidelines() {
 }
 
 /// Points from a label outside the device to an observed divider.
-#[tessera]
+#[compost]
 fn pointer(geometry: State<SpaceGeometry>, #[prop(into)] target: String, number: Option<usize>) {
     let values = space_geometry(&geometry.get());
     let Some(line) = values.get(target.as_str()).copied() else {
@@ -1634,7 +1634,7 @@ fn pointer(geometry: State<SpaceGeometry>, #[prop(into)] target: String, number:
         });
 }
 
-#[tessera]
+#[compost]
 fn hierarchy_figure() {
     let geometry = remember(SpaceGeometry::new);
     boxed()
@@ -1661,7 +1661,7 @@ fn hierarchy_figure() {
         });
 }
 
-#[tessera]
+#[compost]
 fn vertical_guidelines() {
     prose(
         "ui-a-vertical-divider-can-be-used-to-arrange-content-on-a-larger-screen-such-as-separating-pa",
@@ -1739,7 +1739,7 @@ fn vertical_guidelines() {
     caption("ui-vertical-divider-in-a-large-screen-context");
 }
 
-#[tessera]
+#[compost]
 fn decorative_figure() {
     let geometry = remember(SpaceGeometry::new);
     stage(
@@ -1774,7 +1774,7 @@ fn decorative_figure() {
     });
 }
 
-#[tessera]
+#[compost]
 fn accessibility() {
     split()
         .lead(|| {

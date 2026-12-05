@@ -1,9 +1,9 @@
-use tessera_components::{column::column, md3::theme::material_theme};
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
+use compost_components::{column::column, md3::theme::material_theme};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
     MOUSE_POINTER_ID, Modifier, PressKeyEventType, PxPosition,
     accesskit::{Action, Node, NodeId, Rect, Role},
-    tessera,
+    compost,
     testing::UiTest,
     winit::event::Ime,
 };
@@ -406,7 +406,7 @@ fn time_configuration_pairs_keep_native_orientation_and_independent_lifetime() {
     }
 }
 
-#[tessera]
+#[compost]
 fn fixture() {
     material_theme().child(move || {
         super::time_figure(

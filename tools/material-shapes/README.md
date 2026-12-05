@@ -1,7 +1,7 @@
 # Maintaining generated shape assets
 
-These offline tools regenerate shape assets used by Tessera components; they are
-not needed to build or run Tessera.
+These offline tools regenerate shape assets used by Compost components; they are
+not needed to build or run Compost.
 
 The loading shapes follow [MaterialShapes.kt](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MaterialShapes.kt).
 The source material is credited in the adjacent asset notices.
@@ -20,22 +20,22 @@ Use JDK 21 and place these dependencies in a directory outside the repository:
 From the repository root, replace both `/external/...` paths and run:
 
 ```sh
-java -cp "/external/dependencies/*" tools/material-shapes/GenerateLoadingShapes.java crates/tessera-components/assets/material_loading_shapes.bin /external/qa/loading-shapes-reference.svg
+java -cp "/external/dependencies/*" tools/material-shapes/GenerateLoadingShapes.java crates/compost-components/assets/material_loading_shapes.bin /external/qa/loading-shapes-reference.svg
 ```
 
 The committed binary's SHA-256 is
 `3ff5fdb60f54e57e1782fd82d1a2f3c914462e64a3383cdd3cfef8d77c7c64a7`.
 Regeneration with the pinned dependencies must reproduce it byte for byte.
 
-See [the asset notice](../../crates/tessera-components/assets/material_loading_shapes.NOTICE)
-and [Apache 2.0 license](../../crates/tessera-components/assets/material_loading_shapes.LICENSE).
+See [the asset notice](../../crates/compost-components/assets/material_loading_shapes.NOTICE)
+and [Apache 2.0 license](../../crates/compost-components/assets/material_loading_shapes.LICENSE).
 
 ## Circular wave validation data
 
 `GenerateCircularWaveReference.java` uses the same pinned dependencies.
 
 ```sh
-java -cp "/external/dependencies/*" tools/material-shapes/GenerateCircularWaveReference.java crates/tessera-components/assets/circular_wave_reference.bin
+java -cp "/external/dependencies/*" tools/material-shapes/GenerateCircularWaveReference.java crates/compost-components/assets/circular_wave_reference.bin
 ```
 
 The fixture's SHA-256 is
@@ -43,4 +43,4 @@ The fixture's SHA-256 is
 Regeneration with the pinned dependencies must reproduce it byte for byte.
 
 The Rust port's attribution is in
-[shapes.NOTICE](../../crates/tessera-components/src/md3/wavy_progress/shapes.NOTICE).
+[shapes.NOTICE](../../crates/compost-components/src/md3/wavy_progress/shapes.NOTICE).

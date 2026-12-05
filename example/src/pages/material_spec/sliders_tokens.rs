@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::CrossAxisAlignment,
     boxed::boxed,
     column::column,
@@ -12,9 +12,9 @@ use tessera_components::{
     },
     row::row,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{
-    Dp, LayoutCoordinates, Modifier, State, modifier::FocusModifierExt as _, remember, tessera,
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{
+    Dp, LayoutCoordinates, Modifier, State, compost, modifier::FocusModifierExt as _, remember,
 };
 
 use crate::res::I18N;
@@ -71,7 +71,7 @@ struct Token {
     value: &'static str,
 }
 
-#[tessera]
+#[compost]
 pub(super) fn tokens() {
     let selected = remember(|| 0_usize);
     let expanded = remember(|| [[false; 5]; 6]);
@@ -80,7 +80,7 @@ pub(super) fn tokens() {
     token_menu(selected, expanded, controller, anchor);
 }
 
-#[tessera]
+#[compost]
 fn token_menu(
     selected: State<usize>,
     expanded: State<[[bool; 5]; 6]>,
@@ -203,7 +203,7 @@ fn token_menu(
         });
 }
 
-#[tessera]
+#[compost]
 fn token_table(index: usize, group: String) {
     let mut sections = Vec::new();
     for token in TOKEN_SETS[index] {

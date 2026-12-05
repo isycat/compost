@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::{Alignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
@@ -15,8 +15,8 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Dp, Modifier, RenderSlot, State, remember, tessera, use_context};
+use compost_foundation::modifier::ModifierExt as _;
+use compost_ui::{Dp, Modifier, RenderSlot, State, compost, remember, use_context};
 
 use crate::res::I18N;
 
@@ -41,7 +41,7 @@ fn name(variant: CardVariant) -> &'static str {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn cards_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-cards",
@@ -93,7 +93,7 @@ pub(super) fn cards_spec(route: Option<crate::pages::material_spec::article::Art
     ]);
 }
 
-#[tessera]
+#[compost]
 fn sample(
     variant: CardVariant,
     enabled: bool,
@@ -125,7 +125,7 @@ fn sample(
     });
 }
 
-#[tessera]
+#[compost]
 fn body(#[prop(into)] label: String) {
     column()
         .modifier(Modifier::new().fill_max_width().padding_all(Dp(16.0)))
@@ -137,7 +137,7 @@ fn body(#[prop(into)] label: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     let variant = remember(|| CardVariant::Elevated);
     flow_row().item_spacing(Dp(8.0)).children(move || {
@@ -268,7 +268,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn scheme(variant: CardVariant, dark: bool) {
     scheme_panel(
         dark,
@@ -296,7 +296,7 @@ fn scheme(variant: CardVariant, dark: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn detail(variant: CardVariant) {
     let geometry = remember(SpaceGeometry::new);
     boxed()
@@ -366,7 +366,7 @@ fn detail(variant: CardVariant) {
     }));
 }
 
-#[tessera]
+#[compost]
 fn card_container_annotations(variant: CardVariant, geometry: State<SpaceGeometry>) {
     let values = geometry.with(annotations::space_geometry);
     let (Some(root), Some(container)) = (values.get("figure"), values.get("container")) else {
@@ -392,7 +392,7 @@ fn card_container_annotations(variant: CardVariant, geometry: State<SpaceGeometr
     annotations::lines(Dp(root.w), Dp(root.h), svg);
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     panel(RenderSlot::new(|| {
         flow_row()
@@ -415,7 +415,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn card_variants() {
     panel(RenderSlot::new(move || {
         flow_row()
@@ -436,7 +436,7 @@ fn card_variants() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn card_figure(annotated: bool) {
     let geometry = remember(Geometry::new);
     let calls = remember(|| 0_usize);
@@ -472,7 +472,7 @@ fn card_figure(annotated: bool) {
     .style(type_style(12.0, 16.0));
 }
 
-#[tessera]
+#[compost]
 fn card_callouts(geometry: State<Geometry>) {
     let values = geometry.get();
     let (
@@ -538,7 +538,7 @@ fn card_callouts(geometry: State<Geometry>) {
     );
 }
 
-#[tessera]
+#[compost]
 fn card_guideline_anatomy() {
     prose(
         "ui-only-the-container-is-required-optional-content-blocks-establish-hierarchy-through-media-a",
@@ -575,7 +575,7 @@ fn card_guideline_anatomy() {
     action_models();
 }
 
-#[tessera]
+#[compost]
 fn collection_card(index: usize) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     card()
@@ -600,7 +600,7 @@ fn collection_card(index: usize) {
         });
 }
 
-#[tessera]
+#[compost]
 fn card_collections() {
     prose(
         "ui-a-collection-shares-a-resting-elevation-place-sorting-and-filtering-controls-outside-the-c",
@@ -642,7 +642,7 @@ fn card_collections() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn card_adaptive() {
     subheading("ui-ergonomics".into());
     prose(
@@ -676,7 +676,7 @@ fn card_adaptive() {
     );
 }
 
-#[tessera]
+#[compost]
 fn action_models() {
     let clicks = remember(|| 0_usize);
     panel(RenderSlot::new(move || {
@@ -715,7 +715,7 @@ fn action_models() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn card_behavior() {
     subheading("ui-expanding".into());
     prose(
@@ -735,7 +735,7 @@ fn card_behavior() {
     );
 }
 
-#[tessera]
+#[compost]
 fn expanding_card() {
     let expanded = remember(|| false);
     panel(RenderSlot::new(move || {
@@ -743,7 +743,7 @@ fn expanding_card() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn card_interaction() {
     prose(
         "ui-use-either-a-directly-actionable-card-or-a-passive-container-with-internal-actions-avoid-s",

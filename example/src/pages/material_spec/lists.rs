@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     column::column,
@@ -15,9 +15,9 @@ use tessera_components::{
     modifier::ModifierExt as _,
     shape_def::Shape,
 };
-use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use tessera_ui::{
-    Dp, Modifier, RenderSlot, State, accesskit::Role, remember, tessera, use_context,
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use compost_ui::{
+    Dp, Modifier, RenderSlot, State, accesskit::Role, compost, remember, use_context,
 };
 
 use crate::res::I18N;
@@ -43,7 +43,7 @@ struct DemoState {
     secondary: State<u32>,
 }
 
-#[tessera]
+#[compost]
 pub(super) fn lists_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
         "ui-lists",
@@ -101,7 +101,7 @@ pub(super) fn lists_spec(route: Option<crate::pages::material_spec::article::Art
     ]);
 }
 
-#[tessera]
+#[compost]
 fn mode_demo(
     mode: ListItemSelectionMode,
     multi_action: bool,
@@ -171,7 +171,7 @@ fn mode_demo(
         });
 }
 
-#[tessera]
+#[compost]
 fn item(
     index: usize,
     mode: ListItemSelectionMode,
@@ -245,7 +245,7 @@ fn item(
         .trailing_optional(trailing);
 }
 
-#[tessera]
+#[compost]
 fn variants() {
     text(
         I18N.text("ui-expressive-lists-add-grouped-corners-selection-treatment-and-flexible-slots"),
@@ -263,7 +263,7 @@ fn variants() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn expansion() {
     let expanded = remember(|| false);
     column()
@@ -296,7 +296,7 @@ fn expansion() {
         });
 }
 
-#[tessera]
+#[compost]
 fn configurations() {
     subheading("ui-styles".into());
     gap(Dp(24.0));
@@ -318,7 +318,7 @@ fn configurations() {
     panel(RenderSlot::new(expansion));
 }
 
-#[tessera]
+#[compost]
 fn style_configuration(segmented: bool) {
     subheading(
         if segmented {
@@ -345,7 +345,7 @@ fn style_configuration(segmented: bool) {
     gap(Dp(24.0));
 }
 
-#[tessera]
+#[compost]
 fn selection_configuration(mode: ListItemSelectionMode, multi_action: bool, label: String) {
     subheading(label.clone());
     gap(Dp(16.0));
@@ -355,7 +355,7 @@ fn selection_configuration(mode: ListItemSelectionMode, multi_action: bool, labe
     gap(Dp(24.0));
 }
 
-#[tessera]
+#[compost]
 fn tokens() {
     spec_table(
         vec!["ui-element".into(), "ui-token-value".into()],
@@ -374,7 +374,7 @@ fn tokens() {
     );
 }
 
-#[tessera]
+#[compost]
 fn anatomy() {
     list_anatomy_diagram();
     gap(Dp(24.0));
@@ -414,7 +414,7 @@ fn anatomy() {
         .style(type_style(16.0, 24.0));
 }
 
-#[tessera]
+#[compost]
 fn scheme(dark: bool) {
     scheme_panel(
         dark,
@@ -434,14 +434,14 @@ fn scheme(dark: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn colors() {
     scheme(false);
     gap(Dp(24.0));
     scheme(true);
 }
 
-#[tessera]
+#[compost]
 fn states() {
     text(
         I18N.text(
@@ -455,7 +455,7 @@ fn states() {
     }
 }
 
-#[tessera]
+#[compost]
 fn state_configuration(enabled: bool) {
     subheading(if enabled { "ui-enabled" } else { "ui-disabled" }.to_owned());
     gap(Dp(24.0));
@@ -475,7 +475,7 @@ fn state_configuration(enabled: bool) {
     gap(Dp(24.0));
 }
 
-#[tessera]
+#[compost]
 fn measurements() {
     panel(RenderSlot::new(move || {
         column()
@@ -522,7 +522,7 @@ fn measurements() {
     );
 }
 
-#[tessera]
+#[compost]
 fn baseline() {
     prose(
         "ui-the-baseline-list-keeps-rows-flush-with-their-container-instead-of-using-segmented-shapes",
@@ -580,7 +580,7 @@ fn baseline() {
     );
 }
 
-#[tessera]
+#[compost]
 fn list_reading_examples() {
     panel(RenderSlot::new(move || {
         column().modifier(Modifier::new().fill_max_width()).children(move || {
@@ -594,7 +594,7 @@ fn list_reading_examples() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn list_anatomy_diagram() {
     let geometry = remember(Geometry::new);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -697,7 +697,7 @@ fn list_anatomy_diagram() {
         });
 }
 
-#[tessera]
+#[compost]
 fn list_callouts(geometry: State<Geometry>) {
     let values = geometry.get();
     let Some(root) = values.get("figure") else {
@@ -808,7 +808,7 @@ fn list_callouts(geometry: State<Geometry>) {
     );
 }
 
-#[tessera]
+#[compost]
 fn list_guideline_anatomy() {
     prose(
         "ui-the-container-and-label-are-required-supporting-text-leading-media-and-trailing-informatio",
@@ -870,7 +870,7 @@ fn list_guideline_anatomy() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn list_adaptive() {
     subheading("ui-line-length".into());
     prose(
@@ -898,7 +898,7 @@ fn list_adaptive() {
     list_detail_example();
 }
 
-#[tessera]
+#[compost]
 fn list_detail_example() {
     let selected = remember(|| 0_usize);
     panel(RenderSlot::new(move || {
@@ -909,7 +909,7 @@ fn list_detail_example() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn detail_row(index: usize, selected: State<usize>) {
     list_item()
         .headline(I18N.text(ITEMS[index]))
@@ -922,7 +922,7 @@ fn detail_row(index: usize, selected: State<usize>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn list_behavior() {
     subheading("ui-list-selection-modes".into());
     prose(
@@ -957,7 +957,7 @@ fn list_behavior() {
     panel(RenderSlot::new(expansion));
 }
 
-#[tessera]
+#[compost]
 fn list_interaction() {
     subheading("ui-touch".into());
     prose("ui-a-ripple-confirms-activation-or-selection");
@@ -984,7 +984,7 @@ fn list_interaction() {
     }));
 }
 
-#[tessera]
+#[compost]
 fn list_focus() {
     subheading("ui-single-action-lists".into());
     prose("ui-each-row-exposes-one-action-and-an-accessible-name-matching-its-content");
@@ -1018,14 +1018,14 @@ fn list_focus() {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod collection_article_tests {
 
-    use tessera_components::md3::theme::material_theme;
-    use tessera_ui::{
+    use compost_components::md3::theme::material_theme;
+    use compost_ui::{
         MOUSE_POINTER_ID, PressKeyEventType, PxPosition, accesskit::Node, testing::UiTest,
     };
 
     use super::*;
 
-    #[tessera]
+    #[compost]
     fn fixture(kind: usize) {
         material_theme().child(move || match kind {
             0 => {

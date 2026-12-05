@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     boxed::boxed,
     md3::{
         button::button,
@@ -20,15 +20,15 @@ use tessera_components::{
     row::row,
     shape_def::{RoundedCorner, Shape},
 };
-use tessera_foundation::modifier::{
+use compost_foundation::modifier::{
     ClickableArgs, InteractionVisualState, ModifierExt as _, Padding, SemanticsArgs,
 };
-use tessera_ui::{
+use compost_ui::{
     Callback, CallbackWith, Color, Dp, Modifier, RenderSlot, State,
     accesskit::{HasPopup, Role},
-    focus,
+    compost, focus,
     modifier::FocusModifierExt as _,
-    remember, scaled_box, tessera, use_context,
+    remember, scaled_box, use_context,
 };
 
 use crate::res::I18N;
@@ -65,7 +65,7 @@ impl FieldGeometry {
     }
 }
 
-#[tessera]
+#[compost]
 pub(super) fn illustration(kind: Illustration) {
     match kind {
         Illustration::EntryMethods => {
@@ -108,7 +108,7 @@ fn format_date(date: CalendarDate, year_first: bool) -> String {
     }
 }
 
-#[tessera]
+#[compost]
 fn canvas(
     label: String,
     geometry: State<PreciseGeometry>,
@@ -163,7 +163,7 @@ fn annotation_color(color: Color) -> String {
     )
 }
 
-#[tessera]
+#[compost]
 fn annotation_contour(path: String) {
     let primary = use_context::<MaterialTheme>()
         .unwrap()
@@ -187,7 +187,7 @@ fn annotation_contour(path: String) {
         });
 }
 
-#[tessera]
+#[compost]
 fn indication(x: f64, y: f64, width: f64, height: f64, radius: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed().modifier(
@@ -206,7 +206,7 @@ fn indication(x: f64, y: f64, width: f64, height: f64, radius: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn date_field(
     controller: State<TextInputController>,
     open: State<DialogController>,
@@ -258,7 +258,7 @@ fn date_field(
                 .offset(Dp(x), Dp(y))
                 .size(Dp(342.0), Dp(56.0))
                 .focus_group(None)
-                .on_focus_changed(move |focus: tessera_ui::FocusState| {
+                .on_focus_changed(move |focus: compost_ui::FocusState| {
                     let focused = focus.has_focus();
                     let previously_focused = had_focus.get();
                     had_focus.set(focused);
@@ -302,7 +302,7 @@ fn date_field(
     .modifier(Modifier::new().offset(Dp(x + 16.0), Dp(y + 60.0)));
 }
 
-#[tessera]
+#[compost]
 fn calendar_dialog(
     open: State<DialogController>,
     state: State<DatePickerController>,
@@ -341,7 +341,7 @@ fn calendar_dialog(
         });
 }
 
-#[tessera]
+#[compost]
 fn entry_methods() {
     let controller = remember(|| initial_controller("08/17/2023"));
     let draft = remember(|| "08/17/2023".to_owned());
@@ -406,7 +406,7 @@ fn entry_methods() {
     }
 }
 
-#[tessera]
+#[compost]
 fn formatting() {
     let raw = remember(|| initial_controller("08172023"));
     let formatted = remember(|| initial_controller("08/17/2023"));
@@ -503,7 +503,7 @@ fn formatting() {
     }
 }
 
-#[tessera]
+#[compost]
 fn optional_clear() {
     let state = remember(|| initial_state(2020));
     let committed = remember(|| Some(CalendarDate::new(2020, 8, 17).unwrap()));
@@ -594,7 +594,7 @@ fn optional_clear() {
     );
 }
 
-#[tessera]
+#[compost]
 fn dotted_background() {
     let mut svg = String::new();
     for y in (10..300).step_by(8) {
@@ -607,7 +607,7 @@ fn dotted_background() {
     annotations::lines(Dp(676.5), Dp(300.0), svg);
 }
 
-#[tessera]
+#[compost]
 fn field_labels() {
     let controller = remember(|| initial_controller("2023/08/17"));
     let draft = remember(|| "2023/08/17".to_owned());
@@ -749,7 +749,7 @@ fn field_labels() {
     }
 }
 
-#[tessera]
+#[compost]
 fn visible_calendar_header(
     state: State<DatePickerController>,
     chooser: State<DialogController>,
@@ -844,7 +844,7 @@ fn visible_calendar_header(
                         let label = label.clone();
                         row()
                             .cross_axis_alignment(
-                                tessera_components::alignment::CrossAxisAlignment::Center,
+                                compost_components::alignment::CrossAxisAlignment::Center,
                             )
                             .children(move || {
                                 text(I18N.text(&(label))).style(theme.typography.label_large);
@@ -860,7 +860,7 @@ fn visible_calendar_header(
                             .offset(Dp(12.0 + index as f64 * 48.0), Dp(64.0))
                             .size(Dp(48.0), Dp(48.0)),
                     )
-                    .alignment(tessera_components::alignment::Alignment::Center)
+                    .alignment(compost_components::alignment::Alignment::Center)
                     .children(move || {
                         text(I18N.text(name)).style(theme.typography.body_large);
                     });

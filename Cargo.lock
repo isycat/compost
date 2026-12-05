@@ -814,7 +814,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "cargo-tessera"
+name = "cargo-compost"
 version = "1.1.0"
 dependencies = [
  "aho-corasick",
@@ -861,8 +861,8 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "tempfile",
- "tessera-build",
- "tessera-mobile",
+ "compost-build",
+ "compost-mobile",
  "text-size",
  "toml",
  "unicode-ident",
@@ -2034,13 +2034,13 @@ dependencies = [
 name = "example"
 version = "0.1.0"
 dependencies = [
- "tessera-build",
- "tessera-components",
- "tessera-foundation",
- "tessera-i18n",
- "tessera-platform",
- "tessera-shard",
- "tessera-ui",
+ "compost-build",
+ "compost-components",
+ "compost-foundation",
+ "compost-i18n",
+ "compost-platform",
+ "compost-shard",
+ "compost-ui",
  "wasm-bindgen",
 ]
 
@@ -7230,7 +7230,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-accesskit-android"
+name = "compost-accesskit-android"
 version = "0.9.2"
 dependencies = [
  "accesskit",
@@ -7240,7 +7240,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-accesskit-ios"
+name = "compost-accesskit-ios"
 version = "0.2.3"
 dependencies = [
  "accesskit",
@@ -7252,7 +7252,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-accesskit-winit"
+name = "compost-accesskit-winit"
 version = "0.34.3"
 dependencies = [
  "accesskit",
@@ -7260,13 +7260,13 @@ dependencies = [
  "accesskit_unix",
  "accesskit_windows",
  "raw-window-handle",
- "tessera-accesskit-android",
- "tessera-accesskit-ios",
- "tessera-winit",
+ "compost-accesskit-android",
+ "compost-accesskit-ios",
+ "compost-winit",
 ]
 
 [[package]]
-name = "tessera-android-activity"
+name = "compost-android-activity"
 version = "0.6.2"
 dependencies = [
  "android-properties",
@@ -7284,7 +7284,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-build"
+name = "compost-build"
 version = "1.0.1"
 dependencies = [
  "anyhow",
@@ -7305,7 +7305,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-components"
+name = "compost-components"
 version = "4.1.0"
 dependencies = [
  "bytemuck",
@@ -7321,12 +7321,12 @@ dependencies = [
  "material-color-utilities",
  "parking_lot 0.13.0",
  "smallvec",
- "tessera-build",
- "tessera-foundation",
- "tessera-glyphon",
- "tessera-i18n",
- "tessera-platform",
- "tessera-ui",
+ "compost-build",
+ "compost-foundation",
+ "compost-glyphon",
+ "compost-i18n",
+ "compost-platform",
+ "compost-ui",
  "thiserror 2.0.21",
  "tracing",
  "unicode-linebreak",
@@ -7339,7 +7339,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-cosmic-text"
+name = "compost-cosmic-text"
 version = "0.19.0"
 dependencies = [
  "bitflags 2.13.2",
@@ -7369,14 +7369,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-foundation"
+name = "compost-foundation"
 version = "0.1.1"
 dependencies = [
- "tessera-ui",
+ "compost-ui",
 ]
 
 [[package]]
-name = "tessera-glyphon"
+name = "compost-glyphon"
 version = "0.12.0"
 dependencies = [
  "criterion",
@@ -7385,22 +7385,22 @@ dependencies = [
  "pollster",
  "resvg",
  "rustc-hash 2.1.3",
- "tessera-cosmic-text",
+ "compost-cosmic-text",
  "wgpu",
  "winit",
 ]
 
 [[package]]
-name = "tessera-i18n"
+name = "compost-i18n"
 version = "0.1.1"
 dependencies = [
  "fluent-bundle",
  "fluent-templates",
- "tessera-ui",
+ "compost-ui",
 ]
 
 [[package]]
-name = "tessera-macros"
+name = "compost-macros"
 version = "1.0.1"
 dependencies = [
  "heck 0.5.0",
@@ -7410,7 +7410,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-mobile"
+name = "compost-mobile"
 version = "0.2.0"
 dependencies = [
  "colored",
@@ -7448,7 +7448,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-platform"
+name = "compost-platform"
 version = "0.1.1"
 dependencies = [
  "arboard",
@@ -7456,23 +7456,23 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
  "parking_lot 0.13.0",
- "tessera-ui",
+ "compost-ui",
  "tracing",
  "wasm-bindgen-futures",
  "web-sys",
 ]
 
 [[package]]
-name = "tessera-shard"
+name = "compost-shard"
 version = "1.0.1"
 dependencies = [
  "parking_lot 0.13.0",
- "tessera-macros",
- "tessera-ui",
+ "compost-macros",
+ "compost-ui",
 ]
 
 [[package]]
-name = "tessera-ui"
+name = "compost-ui"
 version = "4.0.0"
 dependencies = [
  "accesskit",
@@ -7512,9 +7512,9 @@ dependencies = [
  "smallbox",
  "smallvec",
  "tempfile",
- "tessera-accesskit-winit",
- "tessera-macros",
- "tessera-winit",
+ "compost-accesskit-winit",
+ "compost-macros",
+ "compost-winit",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -7531,7 +7531,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tessera-winit"
+name = "compost-winit"
 version = "0.31.0"
 dependencies = [
  "ahash",
@@ -7563,7 +7563,7 @@ dependencies = [
  "sctk-adwaita",
  "smithay-client-toolkit",
  "smol_str 0.2.2",
- "tessera-android-activity",
+ "compost-android-activity",
  "tracing",
  "unicode-segmentation",
  "wasm-bindgen",

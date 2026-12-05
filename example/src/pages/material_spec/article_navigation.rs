@@ -1,7 +1,7 @@
-use tessera_foundation::modifier::{
+use compost_foundation::modifier::{
     ClickableArgs, InteractionState, ModifierExt as _, SemanticsArgs,
 };
-use tessera_ui::{
+use compost_ui::{
     Callback, FocusProperties, FocusRequester, FocusState, KeyboardInput,
     KeyboardInputModifierNode, Modifier, State,
     accesskit::Role,
@@ -198,10 +198,10 @@ impl KeyboardInputModifierNode for ArticleTabKeyboard {
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
+    use compost_components::md3::modifier::ModifierExt as _;
     use std::{env, process::Command};
-    use tessera_components::md3::modifier::ModifierExt as _;
 
-    use tessera_components::{
+    use compost_components::{
         alignment::Alignment,
         boxed::boxed,
         column::column,
@@ -209,9 +209,9 @@ mod tests {
         row::row,
         spacer::spacer,
     };
-    use tessera_ui::{
+    use compost_ui::{
         Dp, FocusDirection, MOUSE_POINTER_ID, PressKeyEventType, PxPosition, accesskit::Action,
-        remember, tessera, testing::UiTest,
+        compost, remember, testing::UiTest,
     };
 
     use super::*;
@@ -222,8 +222,8 @@ mod tests {
         Option<State<ScrollableController>>,
     );
 
-    #[tessera]
-    fn scrolling_tab_fixture(output: tessera_ui::testing::TestProbe<Option<Observed>>) {
+    #[compost]
+    fn scrolling_tab_fixture(output: compost_ui::testing::TestProbe<Option<Observed>>) {
         let selected = remember(|| "ui-overview");
         let navigation = remember(ArticleNavigationState::default);
         let vertical = remember(ScrollableController::new);
@@ -274,7 +274,7 @@ mod tests {
             "::tab_pointer_focus_preserves_a_newer_wheel_before_its_first_layout"
         );
         let name = name.split_once("::").unwrap().1;
-        if env::var("TESSERA_ARTICLE_WHEEL_TEST").as_deref() != Ok(name) {
+        if env::var("COMPOST_ARTICLE_WHEEL_TEST").as_deref() != Ok(name) {
             let output = Command::new(env::current_exe().unwrap())
                 .args([
                     "--exact",
@@ -283,7 +283,7 @@ mod tests {
                     "--test-threads=1",
                     "--nocapture",
                 ])
-                .env("TESSERA_ARTICLE_WHEEL_TEST", name)
+                .env("COMPOST_ARTICLE_WHEEL_TEST", name)
                 .output()
                 .unwrap();
             assert!(
@@ -296,7 +296,7 @@ mod tests {
             return;
         }
         for settle_focus in [true, false] {
-            let output = tessera_ui::testing::TestProbe::default();
+            let output = compost_ui::testing::TestProbe::default();
             let mut renderer = UiTest::new()
                 .viewport(400, 300)
                 .content(|| scrolling_tab_fixture(output.clone()));
@@ -400,8 +400,8 @@ mod tests {
         assert!(bounds.y1 <= f64::from(renderer.physical_size().height));
     }
 
-    #[tessera]
-    fn fixture(available: [bool; 4], output: tessera_ui::testing::TestProbe<Option<Observed>>) {
+    #[compost]
+    fn fixture(available: [bool; 4], output: compost_ui::testing::TestProbe<Option<Observed>>) {
         let selected = remember(|| {
             if available[1] {
                 "ui-specs"
@@ -527,7 +527,7 @@ mod tests {
     fn production_tab_key_handler_moves_native_focus_without_activation_and_roving_traversal_exits()
     {
         for available in [[true; 4], [true, false, false, true]] {
-            let output = tessera_ui::testing::TestProbe::default();
+            let output = compost_ui::testing::TestProbe::default();
             let mut renderer = UiTest::new()
                 .viewport(640, 240)
                 .content(|| fixture(available, output.clone()));

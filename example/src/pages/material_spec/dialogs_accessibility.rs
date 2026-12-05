@@ -1,4 +1,4 @@
-use tessera_components::{
+use compost_components::{
     alignment::Alignment,
     boxed::boxed,
     image::image,
@@ -8,12 +8,12 @@ use tessera_components::{
     shape_def::Shape,
     spacer::spacer,
 };
-use tessera_foundation::modifier::{
+use compost_foundation::modifier::{
     InteractionVisualState, ModifierExt as _, Padding, SemanticsArgs,
 };
-use tessera_ui::{
-    Callback, Dp, FocusRequester, Modifier, RenderSlotWith, accesskit::Role,
-    modifier::FocusModifierExt as _, remember, tessera, use_context,
+use compost_ui::{
+    Callback, Dp, FocusRequester, Modifier, RenderSlotWith, accesskit::Role, compost,
+    modifier::FocusModifierExt as _, remember, use_context,
 };
 
 use crate::res::{I18N, material_spec as assets};
@@ -23,7 +23,7 @@ use super::{
     dialog_type_style, gap,
 };
 
-#[tessera]
+#[compost]
 pub(super) fn initial_focus() {
     row()
         .modifier(Modifier::new().fill_max_width())
@@ -38,7 +38,7 @@ pub(super) fn initial_focus() {
         });
 }
 
-#[tessera]
+#[compost]
 pub(super) fn labeling() {
     figure(
         676.0,
@@ -57,7 +57,7 @@ pub(super) fn labeling() {
     );
 }
 
-#[tessera]
+#[compost]
 pub(super) fn interaction_style() {
     use_sparingly();
     gap(Dp(24.0));
@@ -78,7 +78,7 @@ pub(super) fn interaction_style() {
     );
 }
 
-#[tessera]
+#[compost]
 fn figure(base_width: f64, height: f64, content: RenderSlotWith<f64>) {
     let width = remember(move || base_width);
     let scale = width.get() / base_width;
@@ -93,7 +93,7 @@ fn figure(base_width: f64, height: f64, content: RenderSlotWith<f64>) {
                     scheme.surface_container_low,
                     Shape::rounded_rectangle(Dp(24.0)),
                 )
-                .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                .on_layout_size_changed(move |size: compost_ui::PxSize| {
                     let next = Dp::from_pixels_f32(size.width.to_f32()).0;
                     if (width.get() - next).abs() > 0.1 {
                         width.set(next);
@@ -107,7 +107,7 @@ fn figure(base_width: f64, height: f64, content: RenderSlotWith<f64>) {
         });
 }
 
-#[tessera]
+#[compost]
 fn keyboard_figure(reverse: bool) {
     figure(
         652.0,
@@ -118,7 +118,7 @@ fn keyboard_figure(reverse: bool) {
     );
 }
 
-#[tessera]
+#[compost]
 fn keyboard_content(reverse: bool, scale: f64) {
     let shown = remember(|| true);
     let selected = remember(move || if reverse { 0_usize } else { 1 });
@@ -203,7 +203,7 @@ fn keyboard_content(reverse: bool, scale: f64) {
     numbered(if reverse { 2 } else { 1 }, 326.0, 505.0, scale);
 }
 
-#[tessera]
+#[compost]
 fn traffic_labels(scale: f64) {
     let shown = remember(|| true);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -254,7 +254,7 @@ fn traffic_labels(scale: f64) {
     connector(362.0, 180.0, 440.0, scale);
 }
 
-#[tessera]
+#[compost]
 fn event_labels(scale: f64) {
     let shown = remember(|| true);
     let saved = remember(|| false);
@@ -361,7 +361,7 @@ fn event_labels(scale: f64) {
     connector(388.0, 219.0, 440.0, scale);
 }
 
-#[tessera]
+#[compost]
 fn event_header(title: String, scale: f64, close: Callback, save: Callback) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     button()
@@ -392,7 +392,7 @@ fn event_header(title: String, scale: f64, close: Callback, save: Callback) {
     );
 }
 
-#[tessera]
+#[compost]
 fn annotation_card(
     x: f64,
     y: f64,
@@ -443,7 +443,7 @@ fn annotation_card(
         });
 }
 
-#[tessera]
+#[compost]
 fn use_sparingly() {
     row()
         .modifier(Modifier::new().fill_max_width())
@@ -470,7 +470,7 @@ fn use_sparingly() {
         });
 }
 
-#[tessera]
+#[compost]
 fn photo_region(x: f64, y: f64, width: f64, height: f64, radius: f64, scale: f64) {
     boxed()
         .modifier(
@@ -495,7 +495,7 @@ fn photo_region(x: f64, y: f64, width: f64, height: f64, radius: f64, scale: f64
         });
 }
 
-#[tessera]
+#[compost]
 fn photo_content(modal: bool, scale: f64) {
     let shown = remember(|| true);
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -619,7 +619,7 @@ fn photo_content(modal: bool, scale: f64) {
     }
 }
 
-#[tessera]
+#[compost]
 fn enlarged_text(scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let shown = remember(|| true);
@@ -689,7 +689,7 @@ fn enlarged_text(scale: f64) {
     }
 }
 
-#[tessera]
+#[compost]
 fn contained_elements(scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     let shown = remember(|| true);
@@ -791,7 +791,7 @@ fn contained_elements(scale: f64) {
     annotations::lines(Dp(676.0 * scale), Dp(363.0 * scale), svg);
 }
 
-#[tessera]
+#[compost]
 fn map_background(scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed().modifier(Modifier::new().width(Dp(420.0 * scale)).height(Dp(459.0 * scale)).background(scheme.surface_container))
@@ -803,7 +803,7 @@ fn map_background(scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn placed_text(value: String, size: f64, line: f64, x: f64, y: f64, width: f64, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text(value))
@@ -816,7 +816,7 @@ fn placed_text(value: String, size: f64, line: f64, x: f64, y: f64, width: f64, 
         );
 }
 
-#[tessera]
+#[compost]
 fn numbered(value: usize, x: f64, y: f64, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -834,7 +834,7 @@ fn numbered(value: usize, x: f64, y: f64, scale: f64) {
         });
 }
 
-#[tessera]
+#[compost]
 fn connector(x: f64, y: f64, end: f64, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     spacer().modifier(
@@ -845,7 +845,7 @@ fn connector(x: f64, y: f64, end: f64, scale: f64) {
     );
 }
 
-#[tessera]
+#[compost]
 fn outline(x: f64, y: f64, width: f64, height: f64, scale: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
@@ -862,7 +862,7 @@ fn outline(x: f64, y: f64, width: f64, height: f64, scale: f64) {
         .children(|| {});
 }
 
-#[tessera]
+#[compost]
 fn grid(width: f64, height: f64, scale: f64) {
     let mut svg = String::new();
     for row in 1..(height / 8.0) as usize {
