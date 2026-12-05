@@ -692,12 +692,14 @@ mod tests {
         let package = tempfile::tempdir()?;
         let config = package.path().join(COMPOST_CONFIG_FILE);
         fs::write(&config, "[assets]\nembedded = []\n")?;
-        let error = load_compost_config_from_dir(package.path()).unwrap_err();
+        let error = load_compost_config_from_dir(package.path())
+            .expect_err("invalid configuration must fail");
         assert!(format!("{error:#}").contains("unknown field `embedded`"));
 
         fs::write(&config, "[assets]\n")?;
         fs::write(package.path().join("compost-config.toml"), "")?;
-        let error = load_compost_config_from_dir(package.path()).unwrap_err();
+        let error = load_compost_config_from_dir(package.path())
+            .expect_err("invalid configuration must fail");
         assert!(
             error
                 .to_string()

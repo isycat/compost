@@ -218,7 +218,11 @@ mod tests {
             .packages;
         let root = tempfile::tempdir().expect("create isolated scaffold directory");
         for (kind, generate) in [
-            ("app", new::execute as fn(&str, &str) -> anyhow::Result<()>),
+            (
+                "app",
+                (|name, template| new::execute(name, template, None))
+                    as fn(&str, &str) -> anyhow::Result<()>,
+            ),
             ("plugin", plugin::execute),
         ] {
             for template in if kind == "app" {

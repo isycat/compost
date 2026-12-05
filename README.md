@@ -14,6 +14,8 @@ cargo compost --help
 
 The example is a component gallery and framework test fixture. Compose your own components with `#[compost]`, `remember` and typed child slots. See the [example source](example/src/app.rs), the [application authoring guide](crates/cargo-compost/skills/compost-good-taste/SKILL.md), and the [CLI guide](crates/cargo-compost/README.md).
 
+To scaffold an application against this checkout, run `cargo compost new ../my-app --template basic --framework-path .` from the framework root.
+
 ## Status
 
 This is the initial import and rebrand. Windows, macOS, Linux, Android, iOS and WebAssembly/browser are first-class targets. Track verified coverage in [testing](docs/testing.md) and [the Compose assessment](docs/compose-parity.md). Imported crate version numbers serve as the initial development baseline. Compost releases are tracked in [CHANGELOG.md](CHANGELOG.md).

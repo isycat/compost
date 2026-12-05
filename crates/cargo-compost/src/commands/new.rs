@@ -13,7 +13,7 @@ use crate::{
 
 static TEMPLATES: Dir = include_dir!("$CARGO_MANIFEST_DIR/templates");
 
-pub fn execute(name: &str, template: &str) -> Result<()> {
+pub fn execute(name: &str, template: &str, framework_path: Option<&Path>) -> Result<()> {
     let project_dir = Path::new(name);
 
     // Check if directory already exists
@@ -21,12 +21,14 @@ pub fn execute(name: &str, template: &str) -> Result<()> {
         anyhow::bail!("Directory '{}' already exists", name);
     }
 
+    let dependencies = dependency_specs(framework_path)?;
+
     // Create project directory
     fs::create_dir_all(project_dir).context("Failed to create project directory")?;
 
     // Generate project from template
     let started = Instant::now();
-    generate_from_template(project_dir, template)?;
+    generate_from_template(project_dir, template, dependencies)?;
 
     let duration = output::format_duration(started.elapsed());
     output::status(
@@ -66,7 +68,45 @@ pub fn select_template_interactive() -> Result<String> {
     Ok(selection)
 }
 
-fn generate_from_template(project_dir: &Path, template: &str) -> Result<()> {
+fn dependency_specs(framework_path: Option<&Path>) -> Result<serde_json::Value> {
+    let versions = dependency_versions()?;
+    let framework_path = framework_path.map(std::path::absolute).transpose()?;
+    let mut dependencies = serde_json::Map::new();
+
+    for (name, directory) in [
+        ("compost_ui", "compost-ui"),
+        ("compost_components", "crates/compost-components"),
+        ("compost_foundation", "crates/compost-foundation"),
+        ("compost_build", "crates/compost-build"),
+    ] {
+        let version = versions[name]
+            .as_str()
+            .context("Missing scaffold version")?;
+        let spec = if let Some(framework_path) = &framework_path {
+            let path = framework_path.join(directory);
+            anyhow::ensure!(
+                path.join("Cargo.toml").is_file(),
+                "Missing Compost crate manifest at {}",
+                path.join("Cargo.toml").display()
+            );
+            let path = path
+                .to_str()
+                .context("Framework path must be valid UTF-8")?;
+            format!("{{ path = {} }}", toml::Value::String(path.to_owned()))
+        } else {
+            toml::Value::String(version.to_owned()).to_string()
+        };
+        dependencies.insert(name.to_owned(), spec.into());
+    }
+
+    Ok(dependencies.into())
+}
+
+fn generate_from_template(
+    project_dir: &Path,
+    template: &str,
+    dependencies: serde_json::Value,
+) -> Result<()> {
     if template == "plugin" {
         anyhow::bail!("Template '{}' is reserved for plugins", template);
     }
@@ -87,7 +127,7 @@ fn generate_from_template(project_dir: &Path, template: &str) -> Result<()> {
     handlebars.register_escape_fn(handlebars::no_escape);
 
     let data = json!({
-        "versions": dependency_versions()?,
+        "dependencies": dependencies,
         "app_identifier": compost_build::application::AppConfig::load(project_dir, &project_name)?.identifier,
         "project_name": project_name,
         "project_name_snake": project_name_snake,

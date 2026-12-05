@@ -48,6 +48,9 @@ enum CompostCommands {
         /// Project template (prompted when omitted)
         #[arg(short, long, value_parser = ["basic", "blank"])]
         template: Option<String>,
+        /// Use framework crates from a local Compost checkout
+        #[arg(long, value_name = "DIRECTORY")]
+        framework_path: Option<PathBuf>,
     },
     /// Run the desktop app and rebuild it when sources change
     Dev {
@@ -603,7 +606,11 @@ fn run() -> Result<()> {
             }) => {
                 commands::skill::execute(path.as_deref(), force, global, local)?;
             }
-            CompostCommands::New { name, template } => {
+            CompostCommands::New {
+                name,
+                template,
+                framework_path,
+            } => {
                 let name = match name {
                     Some(n) => n,
                     None => commands::prompt_name("Project", "my-compost-app")?,
@@ -612,7 +619,7 @@ fn run() -> Result<()> {
                     Some(t) => t,
                     None => commands::new::select_template_interactive()?,
                 };
-                commands::new::execute(&name, &template)?;
+                commands::new::execute(&name, &template, framework_path.as_deref())?;
             }
             CompostCommands::Plugin { command } => match command {
                 PluginCommands::New { name, template } => {
