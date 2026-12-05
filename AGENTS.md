@@ -6,7 +6,7 @@ Material 3 is the default for official controls, generated templates and example
 
 Validate changed behavior and document checked targets, outstanding risks and evidence. Keep implementation, architecture, parity assessment and roadmap aligned.
 
-For framework changes, build fresh Windows executables for the component gallery and CLI before handoff. Stage them as `target/manual-test/compost-gallery.exe` and `target/manual-test/cargo-compost.exe`, and link both files in the handoff so they can be run for manual testing. Report any build or launch failure.
+For framework changes, build a fresh Windows executable of the windowed component gallery. Stage it as `target/manual-test/compost-gallery.exe` and link it in the handoff so it can be opened for manual testing. Report any build or launch failure.
 
 This document defines how You should assist in the Compost project to ensure code and documentation are consistent with project architecture, style, and best practices.
 
