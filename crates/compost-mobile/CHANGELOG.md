@@ -1,3 +1,7 @@
+# Upstream release history
+
+This is the historical changelog imported from upstream. See the [Compost changelog](../../CHANGELOG.md) for Compost releases.
+
 ## [v0.2.0] - 2026-11-24
 
 - The Android project template hosts native views in the activity and exposes a view factory contract for plugins.

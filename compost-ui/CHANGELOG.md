@@ -1,3 +1,7 @@
+# Upstream release history
+
+This is the historical changelog imported from upstream. See the [Compost changelog](../CHANGELOG.md) for Compost releases.
+
 ## [v4.0.0] - 2026-11-24
 
 - Embed native controls with `platform_view` on desktop, mobile, and web. Desktop hosts route input and compose native views in scene order; AppKit now shows mounted views correctly.

@@ -12,6 +12,23 @@ cargo run --locked -p example
 
 A passing workspace check covers compilation for the selected target. A headless test can cover first frame, semantics and input dispatch. For platform acceptance, also run interactively with the native host and actual input devices.
 
+## Windows manual testing
+
+Build both executables before handing off changes. From PowerShell at the repository root, run:
+
+```powershell
+cargo build --locked --profile test -p example -p cargo-compost --bins
+if ($LASTEXITCODE -ne 0) { throw "Windows executable build failed" }
+New-Item -ItemType Directory -Force target/manual-test | Out-Null
+Copy-Item target/debug/example.exe target/manual-test/compost-gallery.exe
+Copy-Item target/debug/cargo-compost.exe target/manual-test/cargo-compost.exe
+$resources = 'target/manual-test/compost-gallery.resources/material_spec'
+New-Item -ItemType Directory -Force $resources | Out-Null
+Copy-Item example/assets/material_spec/SOURCES.md,example/assets/material_spec/GoogleSans-OFL.txt $resources
+```
+
+Open `target/manual-test/compost-gallery.exe` to exercise the Material 3 gallery. Run `.\target\manual-test\cargo-compost.exe compost --help` in a terminal to start testing the CLI.
+
 | Target | Required coverage |
 |---|---|
 | Windows | Main GPU paths, fractional DPI, resize and frame pacing, Narrator and IME |

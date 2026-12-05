@@ -1,3 +1,7 @@
+# Upstream release history
+
+This is the historical changelog imported from upstream. See the [Compost changelog](../../CHANGELOG.md) for Compost releases.
+
 ## [v0.1.1] - 2026-11-24
 
 - Update interaction modifiers for Tessera 4 focus handling. Pointer activation preserves the focus of the control that handled the press.

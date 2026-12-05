@@ -1,3 +1,7 @@
+# Upstream release history
+
+This is the historical changelog imported from upstream. See the [Compost changelog](../../CHANGELOG.md) for Compost releases.
+
 ## [v0.1.1] - 2026-11-24
 
 - Build localization catalogs against Tessera 4.
