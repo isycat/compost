@@ -14,10 +14,15 @@ cargo install --locked --path crates/cargo-compost
 
 ### Create a new project
 
+Run this from the Compost repository to scaffold an application against local framework sources.
+
 ```bash
-cargo compost new my-app
-cd my-app
+cargo compost new ../my-app --template basic --framework-path .
+cd ../my-app
+cargo check
 ```
+
+Omit `--framework-path` to generate registry dependency declarations.
 
 App and plugin scaffolds include an `AGENTS.md` explaining how to install the
 optional `compost-good-taste` skill.

@@ -4,7 +4,7 @@ Run the following checks from the workspace. See [CI](../.github/workflows/ci.ym
 
 ```sh
 cargo check --workspace --locked
-cargo +nightly fmt --all -- --check
+rustup run nightly rust-script scripts/check-imports.rs --check
 cargo clippy --workspace --all-targets --locked
 cargo test --workspace --locked
 cargo run --locked -p example
@@ -23,4 +23,6 @@ A passing workspace check covers compilation for the selected target. A headless
 
 Use fixed scenes and device settings for screenshot and performance regressions. Record versions, GPU, scale, fonts, driver and refresh rate. Compare equivalent production builds and workloads when benchmarking Compose. Measure build time, startup, artifact size, memory, idle CPU/GPU, input latency, scrolling, animation and resize. Exercise lifecycle restoration, memory retention, and API migration with substantial reference applications. Physical hardware is required for final platform acceptance. Emulator and headless results add coverage.
 
-Initialization baseline: the unmodified upstream workspace passed `cargo check --workspace --locked` on Windows with Rust 1.99.1. Device, accessibility, IDE and multi-platform validation remain open.
+The unmodified upstream workspace passed the locked Windows compile check and all 251 core library tests on Rust 1.99.1. Compost passed its locked Windows workspace build and test suite, the first-party import and formatting checks, and the WebAssembly compile check for the gallery. Both local-source scaffold templates compiled on Windows.
+
+All-target Clippy reports `unwrap_used` errors in inherited tests and runtime code. The upstream core library reproduced the test lint failures before rebranding. Device, accessibility and IDE acceptance remain open.

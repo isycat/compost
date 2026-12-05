@@ -13,9 +13,9 @@ name = "{{project_name_snake}}"
 path = "src/main.rs"
 
 [dependencies]
-compost-ui = "{{versions.compost_ui}}"
-compost-components = "{{versions.compost_components}}"
-compost-foundation = "{{versions.compost_foundation}}"
+compost-ui = {{dependencies.compost_ui}}
+compost-components = {{dependencies.compost_components}}
+compost-foundation = {{dependencies.compost_foundation}}
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 tokio = "1"
@@ -24,4 +24,4 @@ tokio = "1"
 wasm-bindgen = "0.2.130"
 
 [build-dependencies]
-compost-build = "{{versions.compost_build}}"
+compost-build = {{dependencies.compost_build}}
