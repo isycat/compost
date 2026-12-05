@@ -1,3 +1,7 @@
+# Upstream release history
+
+This is the historical changelog imported from upstream. See the [Compost changelog](../../CHANGELOG.md) for Compost releases.
+
 ## [v1.1.0] - 2026-11-24
 
 - Generate mobile projects with native platform-view support. The component checker recognizes `popup` as a node-emitting API alongside `layout` and `group`.

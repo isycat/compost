@@ -1,3 +1,7 @@
+# Upstream release history
+
+This is the historical changelog imported from upstream. See the [Compost changelog](../../CHANGELOG.md) for Compost releases.
+
 ## [v1.0.1] - 2026-11-24
 
 - Generated builders avoid redundant struct updates and use `Option::replace` when setting pending props.

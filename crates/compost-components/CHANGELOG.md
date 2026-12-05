@@ -1,3 +1,7 @@
+# Upstream release history
+
+This is the historical changelog imported from upstream. See the [Compost changelog](../../CHANGELOG.md) for Compost releases.
+
 ## [v4.1.0] - 2026-11-26
 
 - Fix selection highlighting that painted paragraphs outside the selected range.
