@@ -24,4 +24,10 @@ See [architecture](docs/architecture.md), the [roadmap](ROADMAP.md), [contributi
 
 ## License
 
-Compost is available under the [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). Attribution is preserved in [NOTICE](NOTICE) and in vendored source trees. Original logo design by [@ktechhydle](https://github.com/ktechhydle).
+Compost is available under the [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE).
+
+## Tessera credits
+
+Compost began with the work of the Tessera contributors. Its initial reactive runtime, component builders, GPU renderer, and Material 3 control library came from the code they built. [Tessera project](https://github.com/tessera-ui/tessera) · [Pinned source revision](UPSTREAM.md) · [Copyright and attribution](NOTICE)
+
+The original logo was designed by [@ktechhydle](https://github.com/ktechhydle).
