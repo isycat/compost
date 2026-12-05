@@ -1,0 +1,107 @@
+use tessera_components::md3::theme::material_theme;
+use tessera_ui::{
+    MOUSE_POINTER_ID, PressKeyEventType, PxPosition,
+    accesskit::{Node, NodeId, Toggled},
+    testing::UiTest,
+};
+
+use super::*;
+
+#[tessera]
+fn baseline_fixture() {
+    material_theme().child(|| {
+        column()
+            .modifier(Modifier::new().fill_max_size())
+            .children(|| {
+                baseline();
+            });
+    });
+}
+
+#[tessera]
+fn selection_fixture() {
+    material_theme().child(|| {
+        column()
+            .modifier(Modifier::new().fill_max_size())
+            .children(|| {
+                mode_demo(
+                    ListItemSelectionMode::Single,
+                    false,
+                    true,
+                    true,
+                    "Test list",
+                );
+            });
+    });
+}
+
+fn renderer<Output: 'static>(fixture: fn() -> Output) -> UiTest<'static> {
+    let mut renderer = UiTest::new().viewport(1024, 1000).content(fixture);
+    renderer.frames(6);
+    renderer
+}
+
+fn labeled(renderer: &UiTest, label: &str) -> (NodeId, Node) {
+    renderer
+        .accessibility_snapshot()
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| crate::has_label(&node, label))
+        .unwrap_or_else(|| panic!("missing {label}"))
+}
+
+fn click(renderer: &mut UiTest, bounds: tessera_ui::accesskit::Rect) {
+    let position = PxPosition::from_f32_xy(
+        ((bounds.x0 + bounds.x1) * 0.5) as f32,
+        ((bounds.y0 + bounds.y1) * 0.5) as f32,
+    );
+    renderer.pointer_move(MOUSE_POINTER_ID, position);
+    renderer.pointer_press(MOUSE_POINTER_ID, position, PressKeyEventType::Left);
+    renderer.pointer_release(MOUSE_POINTER_ID, position, PressKeyEventType::Left);
+    renderer.frames(5);
+}
+
+#[test]
+fn baseline_rows_stay_flush_and_keep_minimum_height() {
+    let renderer = renderer(baseline_fixture);
+    let rows = [
+        "Baseline two-line row",
+        "Baseline one-line row",
+        "Baseline three-line row",
+    ]
+    .map(|label| labeled(&renderer, label).1.bounds().unwrap());
+    assert!(
+        (rows[1].y0 - rows[0].y1 - 1.0).abs() <= 0.01
+            && (rows[2].y0 - rows[1].y1 - 1.0).abs() <= 0.01,
+        "baseline rows must stack with only their 1dp dividers: {rows:?}"
+    );
+    for row in rows {
+        assert!(
+            row.height() >= 56.0 - 0.01,
+            "a baseline row must keep at least the one-line height: {row:?}"
+        );
+    }
+}
+
+#[test]
+fn single_selection_moves_between_segmented_rows() {
+    let mut renderer = renderer(selection_fixture);
+    assert_eq!(
+        labeled(&renderer, "Test list: Notes").1.toggled(),
+        Some(Toggled::True)
+    );
+    let projects = labeled(&renderer, "Test list: Projects")
+        .1
+        .bounds()
+        .unwrap();
+    click(&mut renderer, projects);
+    assert_eq!(
+        labeled(&renderer, "Test list: Projects").1.toggled(),
+        Some(Toggled::True)
+    );
+    assert_eq!(
+        labeled(&renderer, "Test list: Notes").1.toggled(),
+        Some(Toggled::False)
+    );
+}

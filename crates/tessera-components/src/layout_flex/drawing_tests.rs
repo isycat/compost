@@ -1,0 +1,349 @@
+use tessera_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+use tessera_ui::{
+    Color, Dp, Modifier, Px, PxPosition, State, modifier::ModifierCapabilityExt as _, remember,
+    tessera, testing::UiTest,
+};
+
+use crate::{
+    boxed::boxed,
+    column::column,
+    modifier::{ModifierExt as _, with_pointer_input},
+    row::row,
+};
+
+#[tessera]
+fn layout_feedback_pixels_fixture(presses: tessera_ui::testing::TestProbe<usize>) {
+    let width = remember(|| Dp(16.0));
+    let measured_width = remember(|| Dp::ZERO);
+    boxed()
+        .modifier(Modifier::new().fill_max_size().background(Color::WHITE))
+        .children(move || {
+            let presses = presses.clone();
+            boxed().modifier(with_pointer_input(
+                Modifier::new()
+                    .size(width.get(), Dp(16.0))
+                    .on_layout_size_changed(move |size: tessera_ui::PxSize| {
+                        let next = Dp::from(size.width);
+                        if measured_width.get() != next {
+                            measured_width.set(next);
+                        }
+                    }),
+                move |input| {
+                    for change in input.pointer_changes.iter() {
+                        if matches!(change.content, tessera_ui::CursorEventContent::Pressed(_)) {
+                            presses.with_mut(|count| *count += 1);
+                            width.set(Dp(24.0));
+                        }
+                    }
+                },
+            ));
+            boxed().modifier(
+                Modifier::new()
+                    .offset(Dp::ZERO, Dp(20.0))
+                    .size(measured_width.get(), Dp(16.0))
+                    .background(Color::RED),
+            );
+        });
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn layout_build_feedback_presents_current_pixels_without_replaying_input() {
+    crate::test_utils::run_isolated_test(
+        "layout_flex::drawing_tests::layout_build_feedback_presents_current_pixels_without_replaying_input",
+        || {
+            let presses = tessera_ui::testing::TestProbe::default();
+            let observed = presses.clone();
+            let mut renderer = UiTest::new()
+                .viewport(64, 64)
+                .rendered(crate::TesseraComponents)
+                .content(move || layout_feedback_pixels_fixture(presses.clone()));
+            renderer.frames(1);
+            assert_eq!(pixel(&renderer, 8, 24), [255, 0, 0, 255]);
+            assert_eq!(pixel(&renderer, 20, 24), [255, 255, 255, 255]);
+            renderer.pointer_press(
+                tessera_ui::MOUSE_POINTER_ID,
+                PxPosition::from_f32_xy(8.0, 8.0),
+                tessera_ui::PressKeyEventType::Left,
+            );
+            renderer.frames(1);
+            assert_eq!(observed.get(), 1);
+            assert_eq!(pixel(&renderer, 20, 24), [255, 0, 0, 255]);
+            assert_eq!(pixel(&renderer, 28, 24), [255, 255, 255, 255]);
+        },
+    );
+}
+
+#[derive(Clone)]
+struct Inputs {
+    color: Color,
+    offset: Dp,
+    width: Dp,
+}
+
+#[derive(Clone, Copy, Default)]
+struct FixtureHandles {
+    inputs: Option<State<Inputs>>,
+    wake: Option<State<u32>>,
+    clipped_offset: Option<State<PxPosition>>,
+    clipped_hit: Option<usize>,
+    first_hovered: bool,
+}
+
+#[derive(PartialEq)]
+struct ClippedOffset(State<PxPosition>);
+
+impl tessera_ui::PlacementModifierNode for ClippedOffset {
+    fn transform_position(&self, position: PxPosition) -> PxPosition {
+        position + self.0.get()
+    }
+}
+
+#[tessera]
+fn clipped_scene_fixture(observed: tessera_ui::testing::TestProbe<FixtureHandles>) {
+    let offset = remember(|| PxPosition::ZERO);
+    observed.with_mut(|handles| handles.clipped_offset = Some(offset));
+    boxed()
+        .modifier(Modifier::new().size(Dp(64.0), Dp(64.0)).clip_to_bounds())
+        .children(move || {
+            let observed = observed.clone();
+            column()
+                .modifier(Modifier::new().push_placement(ClippedOffset(offset)))
+                .children(move || {
+                    for index in 0..128 {
+                        let modifier = Modifier::new().size(Dp(32.0), Dp(16.0));
+                        let modifier = if index % 2 == 0 {
+                            modifier.clip_to_bounds()
+                        } else {
+                            modifier
+                        };
+                        let content = Modifier::new()
+                            .fill_max_size()
+                            .background(if index % 2 == 0 {
+                                Color::RED
+                            } else {
+                                Color::BLUE
+                            })
+                            .semantics(SemanticsArgs {
+                                label: Some(format!("Clipped row {index}")),
+                                ..Default::default()
+                            });
+                        let observed = observed.clone();
+                        boxed().modifier(modifier).children(move || {
+                            let observed = observed.clone();
+                            boxed().modifier(with_pointer_input(content.clone(), move |input| {
+                                if input.cursor_position_rel.is_some_and(|position| {
+                                    position.x >= 0.0
+                                        && position.x < 32.0
+                                        && position.y >= 0.0
+                                        && position.y < 16.0
+                                }) && input.pointer_changes.iter().any(|change| {
+                                    matches!(
+                                        change.content,
+                                        tessera_ui::CursorEventContent::Pressed(_)
+                                    )
+                                }) {
+                                    observed.with_mut(|handles| handles.clipped_hit = Some(index));
+                                }
+                            }));
+                        });
+                    }
+                });
+        });
+}
+
+#[test]
+#[ignore = "Requires an offscreen GPU adapter"]
+fn clipped_translation_updates_visible_scene_branches_and_reveals_retained_pixels() {
+    crate::test_utils::run_isolated_test(
+        "layout_flex::drawing_tests::clipped_translation_updates_visible_scene_branches_and_reveals_retained_pixels",
+        || {
+            let observed = tessera_ui::testing::TestProbe::default();
+            let mut renderer = UiTest::new()
+                .viewport(80, 80)
+                .rendered(crate::TesseraComponents)
+                .content(|| clipped_scene_fixture(observed.clone()));
+            renderer.frames(3);
+            assert_eq!(pixel(&renderer, 4, 4), [255, 0, 0, 255]);
+            observed
+                .get()
+                .clipped_offset
+                .unwrap()
+                .set(PxPosition::from_f32_xy(0.0, -4.0));
+            renderer.frames(1);
+            assert_eq!(pixel(&renderer, 4, 4), [255, 0, 0, 255]);
+            assert_eq!(pixel(&renderer, 4, 14), [0, 0, 255, 255]);
+            observed
+                .get()
+                .clipped_offset
+                .unwrap()
+                .set(PxPosition::from_f32_xy(0.0, -2016.0));
+            renderer.frames(1);
+            assert_eq!(pixel(&renderer, 4, 4), [255, 0, 0, 255]);
+            assert_eq!(pixel(&renderer, 4, 20), [0, 0, 255, 255]);
+            renderer.pointer_press(
+                tessera_ui::MOUSE_POINTER_ID,
+                PxPosition::from_f32_xy(4.0, 4.0),
+                tessera_ui::PressKeyEventType::Left,
+            );
+            renderer.frames(1);
+            assert_eq!(observed.get().clipped_hit, Some(126));
+            renderer.pointer_release(
+                tessera_ui::MOUSE_POINTER_ID,
+                PxPosition::from_f32_xy(4.0, 4.0),
+                tessera_ui::PressKeyEventType::Left,
+            );
+            renderer.frames(1);
+            let semantics = renderer.accessibility_snapshot().unwrap();
+            let last = semantics
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some("Clipped row 127"))
+                .unwrap();
+            assert_eq!(last.1.bounds().unwrap().y0, 16.0);
+            observed.get().clipped_offset.unwrap().set(PxPosition::ZERO);
+            renderer.frames(1);
+            assert_eq!(pixel(&renderer, 4, 4), [255, 0, 0, 255]);
+            assert_eq!(pixel(&renderer, 4, 20), [0, 0, 255, 255]);
+            renderer.pointer_press(
+                tessera_ui::MOUSE_POINTER_ID,
+                PxPosition::from_f32_xy(4.0, 4.0),
+                tessera_ui::PressKeyEventType::Left,
+            );
+            renderer.frames(1);
+            assert_eq!(observed.get().clipped_hit, Some(0));
+        },
+    );
+}
+
+#[tessera]
+fn tile(index: u32, observed: tessera_ui::testing::TestProbe<FixtureHandles>) {
+    let inputs = remember(|| Inputs {
+        color: Color::RED,
+        offset: Dp::ZERO,
+        width: Dp(8.0),
+    });
+    let wake = remember(|| 0_u32);
+    if index == 0 {
+        observed.with_mut(|handles| handles.inputs = Some(inputs));
+        observed.with_mut(|handles| handles.wake = Some(wake));
+    }
+    let current = inputs.get();
+    boxed().modifier(with_pointer_input(
+        Modifier::new()
+            .size(current.width, Dp(8.0))
+            .offset(current.offset, Dp::ZERO)
+            .background(current.color)
+            .semantics(SemanticsArgs {
+                label: Some(format!("Tile {index}")),
+                ..Default::default()
+            }),
+        move |input| {
+            let _ = wake.get();
+            if index == 0 {
+                observed.with_mut(|handles| {
+                    handles.first_hovered = input.cursor_position_rel.is_some_and(|position| {
+                        position.x >= 0.0
+                            && position.x < input.computed_data.width.0 as f32
+                            && position.y >= 0.0
+                            && position.y < input.computed_data.height.0 as f32
+                    })
+                });
+            }
+        },
+    ));
+}
+
+#[tessera]
+fn fixture(observed: tessera_ui::testing::TestProbe<FixtureHandles>) {
+    row().children(move || {
+        for index in 0..128 {
+            tile(index, observed.clone());
+        }
+    });
+}
+
+fn pixel(renderer: &UiTest, x: usize, y: usize) -> [u8; 4] {
+    let pixels = renderer.read_pixels();
+    let offset = (y * renderer.physical_size().width as usize + x) * 4;
+    pixels[offset..offset + 4].try_into().unwrap()
+}
+
+#[test]
+#[ignore = "Requires an offscreen GPU adapter"]
+fn full_frames_retain_clean_branches_and_update_pixels_and_pointer_dependencies() {
+    crate::test_utils::run_isolated_test(
+        "layout_flex::drawing_tests::full_frames_retain_clean_branches_and_update_pixels_and_pointer_dependencies",
+        || {
+            let observed = tessera_ui::testing::TestProbe::default();
+            let mut renderer = UiTest::new()
+                .viewport(1040, 32)
+                .rendered(crate::TesseraComponents)
+                .content(|| fixture(observed.clone()));
+            renderer.frames(1);
+            assert_eq!(pixel(&renderer, 2, 2), [255, 0, 0, 255]);
+            assert!(
+                renderer
+                    .accessibility_snapshot()
+                    .unwrap()
+                    .nodes
+                    .iter()
+                    .any(|(_, node)| node.label() == Some("Tile 127"))
+            );
+            let inputs = observed.get().inputs.unwrap();
+            renderer.frames(1);
+            observed.get().wake.unwrap().set(1);
+            renderer.frames(1);
+
+            inputs.with_mut(|inputs| inputs.color = Color::BLUE);
+            renderer.frames(1);
+            assert_eq!(pixel(&renderer, 2, 2), [0, 0, 255, 255]);
+            assert_eq!(pixel(&renderer, 10, 2), [255, 0, 0, 255]);
+
+            inputs.with_mut(|inputs| inputs.offset = Dp(4.0));
+            renderer.frames(1);
+            assert_eq!(pixel(&renderer, 6, 2), [0, 0, 255, 255]);
+            assert_ne!(pixel(&renderer, 2, 2), [0, 0, 255, 255]);
+
+            renderer.pointer_move(tessera_ui::MOUSE_POINTER_ID, PxPosition::new(Px(6), Px(2)));
+            renderer.frames(1);
+            assert!(observed.get().first_hovered);
+            renderer.pointer_move(
+                tessera_ui::MOUSE_POINTER_ID,
+                PxPosition::new(Px(700), Px(2)),
+            );
+            renderer.frames(1);
+            assert!(
+                !observed.get().first_hovered,
+                "the previous hover target must receive its exit"
+            );
+
+            inputs.with_mut(|inputs| {
+                inputs.offset = Dp::ZERO;
+                inputs.width = Dp(12.0);
+            });
+            renderer.frames(1);
+            assert_eq!(pixel(&renderer, 10, 2), [0, 0, 255, 255]);
+            assert_eq!(pixel(&renderer, 14, 2), [255, 0, 0, 255]);
+            let semantics = renderer.accessibility_snapshot().unwrap();
+            let first = semantics
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some("Tile 0"))
+                .unwrap()
+                .1
+                .bounds()
+                .unwrap();
+            let second = semantics
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some("Tile 1"))
+                .unwrap()
+                .1
+                .bounds()
+                .unwrap();
+            assert_eq!(first.x1, 12.0);
+            assert_eq!(second.x0, 12.0);
+        },
+    );
+}
