@@ -123,7 +123,7 @@ fn sync_project(app: &Application) -> Result<()> {
     let directory = project_dir(app)?;
     ensure!(
         directory.join("project.yml").is_file(),
-        "Xcode project not initialized. Run `cargo compost apple init` first."
+        "Xcode project not initialized. Run `cargo compost-ui apple init` first."
     );
     let version = &app.package.version;
     let mut settings = String::from(

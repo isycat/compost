@@ -1,6 +1,6 @@
 [package]
-name = "cargo-compost"
-version = "1.1.0"
+name = "cargo-compost-ui"
+version = "0.1.0"
 edition.workspace = true
 rust-version = "1.98"
 license.workspace = true
@@ -10,16 +10,16 @@ categories = ["command-line-utilities", "gui", "development-tools"]
 include = ["Cargo.toml", "README.md", "src/**", "templates/**", "platforms/**", "skills/**"]
 
 [[bin]]
-name = "cargo-compost"
+name = "cargo-compost-ui"
 path = "src/main.rs"
 
 # Dependency requirements written into generated projects. The release script
 # updates them with the packages they name.
 [package.metadata.compost.scaffold]
-compost-build = "1.0.1"
-compost-components = "4.1.0"
-compost-foundation = "0.1.1"
-compost-ui = "4.0.0"
+compost-ui-build = "0.1.0"
+compost-ui-components = "0.1.0"
+compost-ui-foundation = "0.1.0"
+compost-ui = "0.1.0"
 
 [dependencies]
 ansi-to-tui = { version = "9.0.0", default-features = false }
@@ -28,7 +28,7 @@ annotate-snippets = "0.12.18"
 anyhow = "1.0.104"
 arboard = { version = "3.7.0", default-features = false }
 cargo_metadata = "0.23.1"
-cargo_mobile2 = { package = "compost-mobile", path = "../compost-mobile", version = "0.2.0", default-features = false, features = ["native-tls"] }
+cargo_mobile2 = { package = "compost-ui-mobile", path = "../compost-mobile", version = "0.1.0", default-features = false, features = ["native-tls"] }
 clap = { version = "4.6.7", features = ["derive", "cargo"] }
 comfy-table = "8.0.1"
 console = "0.16.6"
@@ -67,7 +67,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["unbounded_depth"] }
 sha2 = "0.11.1"
 tempfile = "3.27.0"
-compost-build = { path = "../compost-build", version = "1.0.1" }
+compost-build = { package = "compost-ui-build", path = "../compost-build", version = "0.1.0" }
 text-size = { version = "1.1.1", features = ["serde"] }
 toml = "1.2.1"
 # The rust-analyzer lexer requires these exact Unicode releases.

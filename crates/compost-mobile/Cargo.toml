@@ -1,6 +1,6 @@
 [package]
-name = "compost-mobile"
-version = "0.2.0"
+name = "compost-ui-mobile"
+version = "0.1.0"
 authors = [
   "Tauri Programme within The Commons Conservancy",
   "Brainium Studios LLC",

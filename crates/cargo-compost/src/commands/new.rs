@@ -40,7 +40,7 @@ pub fn execute(name: &str, template: &str, framework_path: Option<&Path>) -> Res
     );
     output::note("Next steps:");
     output::step(format!("cd {}", name));
-    output::step("cargo compost dev");
+    output::step("cargo compost-ui dev");
 
     Ok(())
 }
@@ -75,9 +75,9 @@ fn dependency_specs(framework_path: Option<&Path>) -> Result<serde_json::Value> 
 
     for (name, directory) in [
         ("compost_ui", "compost-ui"),
-        ("compost_components", "crates/compost-components"),
-        ("compost_foundation", "crates/compost-foundation"),
-        ("compost_build", "crates/compost-build"),
+        ("compost_ui_components", "crates/compost-components"),
+        ("compost_ui_foundation", "crates/compost-foundation"),
+        ("compost_ui_build", "crates/compost-build"),
     ] {
         let version = versions[name]
             .as_str()

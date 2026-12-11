@@ -1,9 +1,12 @@
 [package]
-name = "compost-windows-glyf"
+name = "compost-ui-windows-glyf"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
 description = "Windows grayscale TrueType outline hinting for Compost"
+
+[lib]
+name = "compost_windows_glyf"
 
 [dependencies]
 bytemuck.workspace = true

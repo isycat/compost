@@ -1,11 +1,12 @@
 
 [package]
 name = "compost-ui"
-version = "4.0.0"
+version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 description = "A fast, GPU-first Rust UI framework that is declarative and reactive."
-readme = "../README.md"
+readme = "README.md"
+documentation = "https://docs.rs/compost-ui"
 metadata = { compost = {} }
 
 [features]
