@@ -297,6 +297,23 @@ impl BufferLine {
         self.layout_opt.get()
     }
 
+    /// Positions cached visual lines using a height and baseline measured from the line top.
+    /// Returning `None` preserves a line's existing metrics. Relayout recomputes the metrics.
+    pub fn set_layout_line_metrics(
+        &mut self,
+        mut measure: impl FnMut(&LayoutLine) -> Option<(f32, f32)>,
+    ) {
+        if let Some(lines) = self.layout_opt.get_mut() {
+            for line in lines {
+                if let Some((height, baseline)) = measure(line) {
+                    line.line_height_opt = Some(height);
+                    line.max_ascent = baseline;
+                    line.max_descent = height - baseline;
+                }
+            }
+        }
+    }
+
     /// Change laid-out glyph colors without changing text positions or sizes.
     ///
     /// The callback visits glyphs in visual line order. It receives each

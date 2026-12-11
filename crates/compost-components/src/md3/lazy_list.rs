@@ -3,12 +3,12 @@
 //! ## Usage
 //!
 //! Use `lazy_column` or `lazy_row` to efficiently display large datasets.
-use std::{collections::BTreeMap, hash::Hash, ops::Range, sync::Arc};
+use std::{collections::BTreeMap, hash::Hash, ops::Range, rc::Rc, sync::Arc};
 
 use compost_ui::{
     AxisConstraint, CallbackWith, Constraint, Dp, FocusDirection, FocusScopeNode, LayoutResult,
-    MeasurementError, Modifier, Px, PxPosition, RenderSlotWith, State, compost, key,
-    layout::{MeasureScope, PlacementResult, PlacementScope, Stack, layout},
+    MeasurementError, Modifier, Px, PxPosition, RenderSlotWith, State, compost, key, launch,
+    layout::{MeasureScope, PlacementResult, PlacementScope, layout},
     modifier::FocusModifierExt as _,
     remember, remember_with_key,
 };
@@ -21,11 +21,14 @@ use crate::{
         hash_key,
     },
     md3::scrollable::{
-        ScrollBarBehavior, ScrollableController, scrollable, synchronize_scroll_density,
+        ScrollBarBehavior, ScrollBarLayout, ScrollableController, scrollable,
+        synchronize_scroll_density,
     },
 };
 
 const DEFAULT_VIEWPORT_ITEMS: usize = 8;
+
+mod item_motion;
 
 /// Persistent state for lazy list components.
 ///
@@ -55,6 +58,8 @@ pub struct LazyListController {
     cache: LazyListCache,
     pending_position: Option<PxPosition>,
     pending_item: Option<ItemScrollRequest>,
+    item_motion: Option<item_motion::Request>,
+    motion_sequence: u64,
     viewport: Option<State<ScrollableController>>,
     geometry: Option<ListScrollGeometry>,
     composed: BTreeMap<usize, u64>,
@@ -80,6 +85,7 @@ impl Drop for ListAttachment {
                 controller.retains_composition = false;
                 controller.viewport = None;
                 controller.geometry = None;
+                controller.item_motion = None;
             });
         }
     }
@@ -114,6 +120,8 @@ impl LazyListController {
             cache: LazyListCache::default(),
             pending_position: None,
             pending_item: None,
+            item_motion: None,
+            motion_sequence: 0,
             viewport: None,
             geometry: None,
             composed: BTreeMap::new(),
@@ -135,13 +143,19 @@ impl LazyListController {
     /// Scrolls to content offsets from the start of each axis, in logical
     /// pixels.
     ///
-    /// The request is applied once when the list next builds. Subsequent wheel
-    /// and drag input continues from that position.
+    /// An attached list places its next frame at the requested offset. A
+    /// detached list restores the offset on attachment.
     pub fn scroll_to(&mut self, x: Dp, y: Dp) {
         let position = PxPosition::new(-Dp(x.0.max(0.0)).to_px(), -Dp(y.0.max(0.0)).to_px());
         self.scroll.set_scroll_position(position);
-        self.pending_position = Some(position);
+        if let Some(viewport) = self.viewport.filter(State::is_alive) {
+            viewport.with_mut(|viewport| viewport.set_scroll_position(position));
+            self.pending_position = None;
+        } else {
+            self.pending_position = Some(position);
+        }
         self.pending_item = None;
+        self.item_motion = None;
     }
 
     /// Reveals an item at an offset from the viewport start.
@@ -178,6 +192,38 @@ impl LazyListController {
         }
         self.pending_position = None;
         self.pending_item = Some(request);
+        self.item_motion = None;
+    }
+
+    /// Returns the number of items in the attached list.
+    pub fn item_count(&self) -> usize {
+        self.cache.total_items
+    }
+
+    /// Animates to an item at an offset from the viewport start.
+    ///
+    /// An out-of-range item is ignored. User scrolling cancels this motion.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `offset` is not finite.
+    pub fn animate_scroll_to_item(&mut self, index: usize, offset: Dp) {
+        assert!(offset.0.is_finite(), "item offset must be finite");
+        if self.geometry.is_some() && index >= self.item_count() {
+            return;
+        }
+        self.pending_position = None;
+        self.pending_item = None;
+        self.motion_sequence = self.motion_sequence.wrapping_add(1);
+        self.item_motion = Some(item_motion::Request {
+            index,
+            offset,
+            sequence: self.motion_sequence,
+            viewport_revision: self
+                .viewport
+                .filter(State::is_alive)
+                .map(|state| state.with(ScrollableController::scroll_revision)),
+        });
     }
 }
 
@@ -215,6 +261,18 @@ fn restore_scroll_position(
     }
 }
 
+#[compost]
+fn synchronize_lazy_viewport(
+    controller: State<LazyListController>,
+    viewport: State<ScrollableController>,
+) {
+    restore_scroll_position(controller, viewport);
+    let position = viewport.with(ScrollableController::child_position);
+    if controller.with(|c| c.scroll.child_position() != position) {
+        controller.with_mut(|c| c.scroll.set_scroll_position(position));
+    }
+}
+
 /// Accumulated lazy-list item declarations carried by the builder.
 #[derive(Clone, Default, PartialEq)]
 pub struct LazyListContent {
@@ -249,8 +307,9 @@ impl LazyListContent {
 /// - `content_padding` — symmetric padding around the lazy list content.
 /// - `max_viewport_main` — optional maximum viewport length, also limiting
 ///   initial item construction before the viewport is measured.
-/// - `scroll_smoothing` — fraction of the remaining distance kept per 60Hz
-///   frame while animating a scroll step; defaults to the scrollable default.
+/// - `scroll_smoothing` — fraction of the remaining distance kept per 60 Hz
+///   frame when animating a programmatic scroll target.
+/// - `scrollbar_layout` - reserve space alongside content or overlay the scrollbar.
 /// - `scrollbar_behavior` — scrollbar visibility; visible by default.
 /// - `controller` — optional external controller for scroll position and cache.
 /// - `viewport_controller` — optional shared controller for the actual scroll
@@ -286,6 +345,7 @@ pub fn lazy_column(
     max_viewport_main: Option<Px>,
     scroll_smoothing: Option<f32>,
     scrollbar_behavior: Option<ScrollBarBehavior>,
+    scrollbar_layout: Option<ScrollBarLayout>,
     controller: Option<State<LazyListController>>,
     viewport_controller: Option<State<ScrollableController>>,
     keep_composed_items: Option<bool>,
@@ -312,15 +372,14 @@ pub fn lazy_column(
         scroll_smoothing: scroll_smoothing
             .unwrap_or(crate::md3::scrollable::DEFAULT_SCROLL_SMOOTHING),
         scrollbar_behavior: scrollbar_behavior.unwrap_or_default(),
+        scrollbar_layout: scrollbar_layout.unwrap_or_default(),
         controller,
         scroll_controller,
         keep_composed_items: keep_composed_items.unwrap_or(false),
-        slots: content.slots,
+        plan: Rc::new(LazySlotPlan::new(content.slots)),
     };
     let parameters = remember(|| args.clone());
-    if parameters.with(|parameters| parameters != &args) {
-        parameters.set(args);
-    }
+    parameters.set_if_changed(args);
     lazy_column_slots(parameters);
 }
 
@@ -335,22 +394,18 @@ struct LazyListSlotsArgs {
     max_viewport_main: Option<Px>,
     scroll_smoothing: f32,
     scrollbar_behavior: ScrollBarBehavior,
+    scrollbar_layout: ScrollBarLayout,
     controller: State<LazyListController>,
     scroll_controller: State<ScrollableController>,
     keep_composed_items: bool,
-    slots: Vec<LazySlot>,
+    plan: Rc<LazySlotPlan>,
 }
 
 #[compost]
 fn lazy_column_slots(parameters: State<LazyListSlotsArgs>) {
     let args = parameters.get();
-    // The viewport controller is recreated whenever the list is remounted,
-    // while the list controller retains the last scroll position. Restore
-    // that position once, before the viewport has been positioned;
-    // comparing every frame would overwrite a newer wheel or drag offset
-    // with the previous frame's value.
     let scroll_controller = args.scroll_controller;
-    restore_scroll_position(args.controller, scroll_controller);
+    synchronize_lazy_viewport(args.controller, scroll_controller);
 
     scrollable()
         .modifier(args.modifier)
@@ -359,36 +414,10 @@ fn lazy_column_slots(parameters: State<LazyListSlotsArgs>) {
         .apply_child_offset(false)
         .scroll_smoothing(args.scroll_smoothing)
         .scrollbar_behavior(args.scrollbar_behavior)
+        .scrollbar_layout(args.scrollbar_layout)
         .controller(scroll_controller)
         .child(move || {
-            let args = parameters.get();
-            let scroll_controller = args.scroll_controller;
-            let item_spacing = Px::from(args.item_spacing).max(Px::ZERO);
-            let estimated_item_main = ensure_positive_px(Px::from(args.estimated_item_size));
-            let padding_main = Px::from(args.content_padding).max(Px::ZERO);
-            let padding_cross = Px::from(args.content_padding).max(Px::ZERO);
-            // Sync scroll position back to controller
-            let current_pos = scroll_controller.with(|sc| sc.child_position());
-            let should_sync_position = args
-                .controller
-                .with(|c| c.scroll.child_position() != current_pos);
-            if should_sync_position {
-                args.controller
-                    .with_mut(|c| c.scroll.set_scroll_position(current_pos));
-            }
-            lazy_list_view()
-                .axis(LazyAxis::Vertical)
-                .cross_axis_alignment(args.cross_axis_alignment)
-                .item_spacing(item_spacing)
-                .estimated_item_main(estimated_item_main)
-                .overscan(args.overscan)
-                .padding_main(padding_main)
-                .padding_cross(padding_cross)
-                .slots(args.slots.clone())
-                .controller(args.controller)
-                .scroll_controller(scroll_controller)
-                .keep_composed_items(args.keep_composed_items)
-                .max_viewport_main_optional(args.max_viewport_main);
+            lazy_list_view(LazyAxis::Vertical, parameters.get());
         });
 }
 
@@ -414,8 +443,9 @@ fn lazy_column_slots(parameters: State<LazyListSlotsArgs>) {
 /// - `content_padding` — symmetric padding around the lazy list content.
 /// - `max_viewport_main` — optional maximum viewport length, also limiting
 ///   initial item construction before the viewport is measured.
-/// - `scroll_smoothing` — fraction of the remaining distance kept per 60Hz
-///   frame while animating a scroll step; defaults to the scrollable default.
+/// - `scroll_smoothing` — fraction of the remaining distance kept per 60 Hz
+///   frame when animating a programmatic scroll target.
+/// - `scrollbar_layout` - reserve space alongside content or overlay the scrollbar.
 /// - `scrollbar_behavior` — scrollbar visibility; visible by default.
 /// - `controller` — optional external controller for scroll position and cache.
 /// - `viewport_controller` — optional shared controller for the actual scroll
@@ -451,6 +481,7 @@ pub fn lazy_row(
     max_viewport_main: Option<Px>,
     scroll_smoothing: Option<f32>,
     scrollbar_behavior: Option<ScrollBarBehavior>,
+    scrollbar_layout: Option<ScrollBarLayout>,
     controller: Option<State<LazyListController>>,
     viewport_controller: Option<State<ScrollableController>>,
     keep_composed_items: Option<bool>,
@@ -477,15 +508,14 @@ pub fn lazy_row(
         scroll_smoothing: scroll_smoothing
             .unwrap_or(crate::md3::scrollable::DEFAULT_SCROLL_SMOOTHING),
         scrollbar_behavior: scrollbar_behavior.unwrap_or_default(),
+        scrollbar_layout: scrollbar_layout.unwrap_or_default(),
         controller,
         scroll_controller,
         keep_composed_items: keep_composed_items.unwrap_or(false),
-        slots: content.slots,
+        plan: Rc::new(LazySlotPlan::new(content.slots)),
     };
     let parameters = remember(|| args.clone());
-    if parameters.with(|parameters| parameters != &args) {
-        parameters.set(args);
-    }
+    parameters.set_if_changed(args);
     lazy_row_slots(parameters);
 }
 
@@ -598,13 +628,8 @@ crate::lazy_shared::impl_lazy_builder!(LazyRowBuilder, LazyListContent);
 #[compost]
 fn lazy_row_slots(parameters: State<LazyListSlotsArgs>) {
     let args = parameters.get();
-    // The viewport controller is recreated whenever the list is remounted,
-    // while the list controller retains the last scroll position. Restore
-    // that position once, before the viewport has been positioned;
-    // comparing every frame would overwrite a newer wheel or drag offset
-    // with the previous frame's value.
     let scroll_controller = args.scroll_controller;
-    restore_scroll_position(args.controller, scroll_controller);
+    synchronize_lazy_viewport(args.controller, scroll_controller);
 
     scrollable()
         .modifier(args.modifier)
@@ -613,70 +638,49 @@ fn lazy_row_slots(parameters: State<LazyListSlotsArgs>) {
         .apply_child_offset(false)
         .scroll_smoothing(args.scroll_smoothing)
         .scrollbar_behavior(args.scrollbar_behavior)
+        .scrollbar_layout(args.scrollbar_layout)
         .controller(scroll_controller)
         .child(move || {
-            let args = parameters.get();
-            let scroll_controller = args.scroll_controller;
-            let item_spacing = Px::from(args.item_spacing).max(Px::ZERO);
-            let estimated_item_main = ensure_positive_px(Px::from(args.estimated_item_size));
-            let padding_main = Px::from(args.content_padding).max(Px::ZERO);
-            let padding_cross = Px::from(args.content_padding).max(Px::ZERO);
-            // Sync scroll position back to controller
-            let current_pos = scroll_controller.with(|sc| sc.child_position());
-            let should_sync_position = args
-                .controller
-                .with(|c| c.scroll.child_position() != current_pos);
-            if should_sync_position {
-                args.controller
-                    .with_mut(|c| c.scroll.set_scroll_position(current_pos));
-            }
-            lazy_list_view()
-                .axis(LazyAxis::Horizontal)
-                .cross_axis_alignment(args.cross_axis_alignment)
-                .item_spacing(item_spacing)
-                .estimated_item_main(estimated_item_main)
-                .overscan(args.overscan)
-                .padding_main(padding_main)
-                .padding_cross(padding_cross)
-                .slots(args.slots.clone())
-                .controller(args.controller)
-                .scroll_controller(scroll_controller)
-                .keep_composed_items(args.keep_composed_items)
-                .max_viewport_main_optional(args.max_viewport_main);
+            lazy_list_view(LazyAxis::Horizontal, parameters.get());
         });
 }
 
+#[derive(Clone, PartialEq)]
+struct LazyListWindow {
+    policy: LazyListLayout,
+    focus: LazyListFocusArgs,
+    children: Vec<VisibleChild>,
+}
+
 #[compost]
-fn lazy_list_view(
-    axis: Option<LazyAxis>,
-    cross_axis_alignment: Option<CrossAxisAlignment>,
-    item_spacing: Option<Px>,
-    estimated_item_main: Option<Px>,
-    overscan: Option<usize>,
-    max_viewport_main: Option<Px>,
-    padding_main: Option<Px>,
-    padding_cross: Option<Px>,
-    controller: Option<State<LazyListController>>,
-    slots: Option<Vec<LazySlot>>,
-    scroll_controller: Option<State<ScrollableController>>,
-    keep_composed_items: Option<bool>,
+fn lazy_list_view(axis: LazyAxis, args: LazyListSlotsArgs) {
+    let window = remember(|| None::<LazyListWindow>);
+    let keep_composed_items = args.keep_composed_items;
+    observe_lazy_window(axis, args, window);
+    lazy_list_items(window, keep_composed_items);
+}
+
+#[compost]
+fn observe_lazy_window(
+    axis: LazyAxis,
+    args: LazyListSlotsArgs,
+    window: State<Option<LazyListWindow>>,
 ) {
-    let keep_composed_items = keep_composed_items.unwrap_or(false);
-    let axis = axis.unwrap_or_default();
-    let cross_axis_alignment = cross_axis_alignment.unwrap_or_default();
-    let item_spacing = item_spacing.unwrap_or(Px::ZERO);
-    let estimated_item_main = estimated_item_main.unwrap_or(Px::ZERO);
-    let overscan = overscan.unwrap_or(0);
-    let padding_main = padding_main.unwrap_or(Px::ZERO);
-    let padding_cross = padding_cross.unwrap_or(Px::ZERO);
-    let slots = slots.unwrap_or_default();
-    let controller = controller.expect("lazy_list_view requires controller");
-    let scroll_controller = scroll_controller.expect("lazy_list_view requires scroll_controller");
+    let controller = args.controller;
+    let scroll_controller = args.scroll_controller;
+    let estimated_item_main = ensure_positive_px(Px::from(args.estimated_item_size));
+    let item_spacing = Px::from(args.item_spacing).max(Px::ZERO);
+    let padding_main = Px::from(args.content_padding).max(Px::ZERO);
+    let padding_cross = padding_main;
+    let cross_axis_alignment = args.cross_axis_alignment;
+    let overscan = args.overscan;
+    let max_viewport_main = args.max_viewport_main;
+    let keep_composed_items = args.keep_composed_items;
+    let plan = args.plan;
     let _attachment = remember_with_key((controller, scroll_controller), || ListAttachment {
         controller,
         viewport: scroll_controller,
     });
-    let plan = LazySlotPlan::new(slots.clone());
     let total_count = plan.total_count();
 
     let cache_config_changed = controller.with(|c| {
@@ -712,6 +716,12 @@ fn lazy_list_view(
         controller.with_mut(|controller| {
             controller.composed.clear();
             controller.focused_item = None;
+        });
+    }
+    let motion = controller.with(|controller| controller.item_motion);
+    if let Some(request) = motion {
+        launch((request.sequence, scroll_controller), async move {
+            item_motion::animate(controller, scroll_controller, request).await;
         });
     }
     let request = controller.with(|controller| controller.pending_item);
@@ -821,7 +831,7 @@ fn lazy_list_view(
                 controller.focused_item = None;
             });
         }
-        compost_ui::layout::layout(ZeroLayout);
+        window.set_if_changed(None);
         return;
     }
 
@@ -832,32 +842,47 @@ fn lazy_list_view(
         total_count,
         total_main,
         viewport_span,
-        scroll_offset,
         visible_range: visible_children.range.clone(),
         estimated_item_main,
         item_spacing,
     };
-    let focus_args = remember(|| next_focus.clone());
-    if focus_args.with(|args| args != &next_focus) {
-        focus_args.set(next_focus);
-    }
-    let focus_modifier = Modifier::new().focus_beyond_bounds_handler(move |direction| {
-        lazy_list_focus_beyond_bounds(focus_args, direction)
-    });
-
     let viewport_limit = viewport_span + padding_main + padding_main;
-    let visible_item_indices = visible_children
+    let visible_item_indices: Vec<_> = visible_children
         .children
         .iter()
         .map(|visible| visible.item_index)
         .collect();
+    let measured_main_sizes = controller.with(|controller| {
+        visible_item_indices
+            .iter()
+            .map(|index| controller.cache.measurement(*index))
+            .collect()
+    });
 
     let mut children = if keep_composed_items {
         let mut history = controller.with(|controller| controller.composed.clone());
+        let mut moved = std::collections::BTreeSet::new();
         history.retain(|index, key| {
-            plan.visible_child(*index)
-                .is_some_and(|child| child.key_hash == *key)
+            let at_same_index = plan
+                .visible_child(*index)
+                .is_some_and(|child| child.key_hash == *key);
+            if !at_same_index {
+                moved.insert(*key);
+            }
+            at_same_index
         });
+        if !moved.is_empty() {
+            for index in 0..total_count {
+                if let Some(child) = plan.visible_child(index)
+                    && moved.remove(&child.key_hash)
+                {
+                    history.insert(index, child.key_hash);
+                    if moved.is_empty() {
+                        break;
+                    }
+                }
+            }
+        }
         for child in &visible_children.children {
             history.insert(child.item_index, child.key_hash);
         }
@@ -879,7 +904,7 @@ fn lazy_list_view(
             .is_ok()
     });
     let composed_item_indices = children.iter().map(|child| child.item_index).collect();
-    compost_ui::layout::layout(LazyListLayout {
+    let policy = LazyListLayout {
         axis,
         cross_axis_alignment,
         item_spacing,
@@ -888,15 +913,45 @@ fn lazy_list_view(
         padding_main,
         padding_cross,
         viewport_limit,
+        total_main,
+        measured_main_sizes,
+        requested_item: controller
+            .with(|controller| controller.pending_item.map(|item| item.index)),
         visible_item_indices,
         composed_item_indices,
         sticky_indices: plan.sticky_indices().to_vec(),
-        scroll_offset,
         controller,
         scroll_controller,
-    })
-    .modifier(focus_modifier)
-    .child(move || {
+    };
+    window.set_if_changed(Some(LazyListWindow {
+        policy,
+        focus: next_focus,
+        children,
+    }));
+}
+
+#[compost]
+fn lazy_list_items(window: State<Option<LazyListWindow>>, keep_composed_items: bool) {
+    let Some(LazyListWindow {
+        policy,
+        focus,
+        children,
+    }) = window.get()
+    else {
+        layout(ZeroLayout);
+        return;
+    };
+    let controller = policy.controller;
+    let item_layout = LazyItemLayout {
+        axis: policy.axis,
+        alignment: policy.cross_axis_alignment,
+    };
+    let focus_args = remember(|| focus.clone());
+    focus_args.set_if_changed(focus);
+    let focus_modifier = Modifier::new().focus_beyond_bounds_handler(move |direction| {
+        lazy_list_focus_beyond_bounds(focus_args, direction)
+    });
+    layout(policy).modifier(focus_modifier).child(move || {
         for child in &children {
             let child = child.clone();
             key(child.key_hash, || {
@@ -906,6 +961,7 @@ fn lazy_list_view(
                     child.builder,
                     controller,
                     keep_composed_items,
+                    item_layout,
                 );
             });
         }
@@ -922,10 +978,12 @@ struct LazyListLayout {
     padding_main: Px,
     padding_cross: Px,
     viewport_limit: Px,
+    total_main: Px,
+    measured_main_sizes: Vec<Option<Px>>,
+    requested_item: Option<usize>,
     visible_item_indices: Vec<usize>,
     composed_item_indices: Vec<usize>,
     sticky_indices: Vec<usize>,
-    scroll_offset: Px,
     controller: State<LazyListController>,
     scroll_controller: State<ScrollableController>,
 }
@@ -970,19 +1028,18 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
         };
         // Collapsed viewports can wrap text into misleading main-axis sizes.
         let has_cache_updates = cross_limit.is_none_or(|size| size > Px::ZERO)
-            && self.controller.with(|c| {
-                measured_entries
-                    .iter()
-                    .any(|(item_index, _, _, measured_main)| {
-                        c.cache.measurement(*item_index) != Some(*measured_main)
-                    })
+            && measured_entries
+                .iter()
+                .zip(&self.measured_main_sizes)
+                .any(|((_, _, _, measured_main), previous)| *previous != Some(*measured_main));
+        let total_main = if has_cache_updates {
+            let scroll_offset = input.placement(|| {
+                self.axis.scroll_offset(
+                    self.scroll_controller
+                        .with(ScrollableController::child_position),
+                )
             });
-        if has_cache_updates {
-            let scroll_offset = self.axis.scroll_offset(
-                self.scroll_controller
-                    .with(|controller| controller.child_position()),
-            );
-            let anchor_delta = self.controller.with_mut(|c| {
+            let (anchor_delta, total_main) = self.controller.with_mut(|c| {
                 let mut anchor_index =
                     c.pending_item
                         .map(|request| request.index)
@@ -1024,46 +1081,55 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
                         self.estimated_item_main,
                     );
                 }
-                anchor_offset.map_or(Px::ZERO, |previous| {
+                let delta = anchor_offset.map_or(Px::ZERO, |previous| {
                     c.cache
                         .offset_for(anchor_index, self.estimated_item_main, self.item_spacing)
                         - previous
-                })
+                });
+                (
+                    delta,
+                    c.cache
+                        .total_main_size(self.estimated_item_main, self.item_spacing),
+                )
             });
             if anchor_delta != Px::ZERO {
                 self.scroll_controller.with_mut(|controller| {
                     controller.translate_scroll_position(self.axis.scroll_position(anchor_delta));
                 });
             }
-        }
+            total_main
+        } else {
+            self.total_main
+        };
 
-        if self.controller.with(|controller| {
-            controller.pending_item.is_some_and(|request| {
+        if self.requested_item.is_some_and(|requested| {
+            measured_entries
+                .iter()
+                .any(|(index, _, _, _)| *index == requested)
+        }) {
+            self.controller.with_mut(|controller| {
+                if controller.pending_item.map(|item| item.index) == self.requested_item {
+                    controller.pending_item = None;
+                }
+            });
+        }
+        let scroll_offset = input.placement(|| {
+            self.axis.scroll_offset(
+                self.scroll_controller
+                    .with(|controller| controller.child_position()),
+            )
+        });
+
+        let item_offsets = input.placement(|| {
+            self.controller.with(|c| {
                 measured_entries
                     .iter()
-                    .any(|(index, _, _, _)| *index == request.index)
+                    .map(|(item_index, _, _, _)| {
+                        c.cache
+                            .offset_for(*item_index, self.estimated_item_main, self.item_spacing)
+                    })
+                    .collect::<Vec<_>>()
             })
-        }) {
-            self.controller
-                .with_mut(|controller| controller.pending_item = None);
-        }
-        let scroll_offset = self.axis.scroll_offset(
-            self.scroll_controller
-                .with(|controller| controller.child_position()),
-        );
-
-        let (item_offsets, total_main) = self.controller.with(|c| {
-            let item_offsets = measured_entries
-                .iter()
-                .map(|(item_index, _, _, _)| {
-                    c.cache
-                        .offset_for(*item_index, self.estimated_item_main, self.item_spacing)
-                })
-                .collect::<Vec<_>>();
-            let total_main = c
-                .cache
-                .total_main_size(self.estimated_item_main, self.item_spacing);
-            (item_offsets, total_main)
         });
         let mut placements = Vec::with_capacity(measured_entries.len());
         for ((item_index, child_id, child_size, _), offset_main) in
@@ -1073,16 +1139,20 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
         }
 
         let total_main_with_padding = total_main + self.padding_main + self.padding_main;
-        let cross_with_padding = inner_cross + self.padding_cross + self.padding_cross;
+        let cross_with_padding = self
+            .axis
+            .cross_constraint(input.parent_constraint())
+            .clamp(inner_cross + self.padding_cross * 2);
+        let inner_cross = (cross_with_padding - self.padding_cross * 2).max(Px::ZERO);
         let size = self
             .axis
             .pack_size(total_main_with_padding, cross_with_padding);
-        let needs_scroll_child_size_update =
-            self.scroll_controller.with(|c| c.child_size() != size);
-        if needs_scroll_child_size_update {
-            self.scroll_controller
-                .with_mut(|c| c.override_child_size(size));
-        }
+        input.placement(|| {
+            if self.scroll_controller.with(|c| c.child_size() != size) {
+                self.scroll_controller
+                    .with_mut(|c| c.override_child_size(size));
+            }
+        });
 
         let reported_main = clamp_reported_main(
             total_main_with_padding,
@@ -1102,9 +1172,14 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
                 let sticky_start = self.padding_main;
                 main_offset = main_offset.max(sticky_start);
                 if let Some(next_index) = self.next_sticky_after(placement.0) {
-                    let next_offset = self.controller.with(|c| {
-                        c.cache
-                            .offset_for(next_index, self.estimated_item_main, self.item_spacing)
+                    let next_offset = input.placement(|| {
+                        self.controller.with(|c| {
+                            c.cache.offset_for(
+                                next_index,
+                                self.estimated_item_main,
+                                self.item_spacing,
+                            )
+                        })
                     });
                     let max_offset = next_offset + self.padding_main
                         - self.axis.main(&placement.3)
@@ -1122,7 +1197,9 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
     }
 
     fn measure_eq(&self, other: &Self) -> bool {
-        self.axis == other.axis
+        self.controller == other.controller
+            && self.scroll_controller == other.scroll_controller
+            && self.axis == other.axis
             && self.cross_axis_alignment == other.cross_axis_alignment
             && self.item_spacing == other.item_spacing
             && self.estimated_item_main == other.estimated_item_main
@@ -1130,13 +1207,12 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
             && self.padding_main == other.padding_main
             && self.padding_cross == other.padding_cross
             && self.viewport_limit == other.viewport_limit
+            && self.total_main == other.total_main
+            && self.measured_main_sizes == other.measured_main_sizes
+            && self.requested_item == other.requested_item
             && self.visible_item_indices == other.visible_item_indices
             && self.composed_item_indices == other.composed_item_indices
             && self.sticky_indices == other.sticky_indices
-    }
-
-    fn placement_eq(&self, other: &Self) -> bool {
-        self.measure_eq(other) && self.scroll_offset == other.scroll_offset
     }
 
     fn place(
@@ -1155,7 +1231,7 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
             self.scroll_controller
                 .with(|controller| controller.child_position()),
         );
-        let mut inner_cross = Px::ZERO;
+        let inner_cross = (self.axis.cross(&input.size()) - self.padding_cross * 2).max(Px::ZERO);
         for (&item_index, &child) in self.composed_item_indices.iter().zip(children.iter()) {
             if self
                 .visible_item_indices
@@ -1165,8 +1241,6 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
                 continue;
             }
             let child_size = child.size();
-            let measured_cross = self.axis.cross(&child_size);
-            inner_cross = inner_cross.max(measured_cross);
             let offset_main = self.controller.with(|c| {
                 c.cache
                     .offset_for(item_index, self.estimated_item_main, self.item_spacing)
@@ -1288,6 +1362,7 @@ fn retained_lazy_item(
     builder: RenderSlotWith<usize>,
     controller: State<LazyListController>,
     retain_focus: bool,
+    item_layout: LazyItemLayout,
 ) {
     let scope = remember(FocusScopeNode::new).get();
     let binding = remember(|| (index, local_index, builder, controller, retain_focus));
@@ -1334,10 +1409,63 @@ fn retained_lazy_item(
     } else {
         modifier
     };
-    layout(Stack).modifier(modifier).child(move || {
+    layout(item_layout).modifier(modifier).child(move || {
         let (_, local_index, builder, _, _) = binding.get();
         builder.render(local_index);
     });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct LazyItemLayout {
+    axis: LazyAxis,
+    alignment: CrossAxisAlignment,
+}
+
+impl compost_ui::LayoutPolicy for LazyItemLayout {
+    fn measure(&self, scope: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
+        let constraint = *scope.parent_constraint().as_ref();
+        let roots = scope.children();
+        let minimum = compost_ui::ComputedData::min_from_constraint(&constraint);
+        let mut result = LayoutResult::new(minimum);
+        if roots.is_empty() {
+            return Ok(result);
+        }
+        if let [root] = roots.as_slice() {
+            let child = root.measure(scope, &constraint)?;
+            result.size = child.size();
+            result.place_child(child, PxPosition::ZERO);
+            return Ok(result);
+        }
+        let mut children = Vec::with_capacity(roots.len());
+        let mut cross = self.axis.cross(&minimum);
+        for root in roots {
+            let child = root.measure(scope, &constraint)?;
+            cross = cross.max(self.axis.cross(&child.size()));
+            children.push(child);
+        }
+        let mut main = Px::ZERO;
+        for child in children {
+            let size = child.size();
+            let offset = compute_cross_offset(cross, self.axis.cross(&size), self.alignment);
+            result.place_child(child, self.axis.position(main, offset));
+            main += self.axis.main(&size);
+        }
+        result.size = self.axis.pack_size(main, cross);
+        Ok(result)
+    }
+
+    fn place(&self, scope: &PlacementScope<'_>, _: &PlacementResult) -> Option<PlacementResult> {
+        let mut result = LayoutResult::default();
+        let cross = self.axis.cross(&scope.size());
+        let mut main = Px::ZERO;
+        for child in scope.children() {
+            let size = child.size();
+            let offset = compute_cross_offset(cross, self.axis.cross(&size), self.alignment);
+            result.place_child(child, self.axis.position(main, offset));
+            main += self.axis.main(&size);
+        }
+        Some(result.into_placement_result())
+    }
 }
 
 #[derive(Clone)]
@@ -1363,7 +1491,6 @@ struct LazyListFocusArgs {
     total_count: usize,
     total_main: Px,
     viewport_span: Px,
-    scroll_offset: Px,
     visible_range: Range<usize>,
     estimated_item_main: Px,
     item_spacing: Px,
@@ -1414,7 +1541,11 @@ fn lazy_list_focus_beyond_bounds(
     }
     .min(max_scroll);
 
-    if desired_scroll == args.scroll_offset {
+    let current_scroll = args.axis.scroll_offset(
+        args.scroll_controller
+            .with(ScrollableController::child_position),
+    );
+    if desired_scroll == current_scroll {
         return false;
     }
 
@@ -1751,6 +1882,170 @@ mod tests {
     };
 
     use super::{LazyListCache, LazyListController, lazy_column, lazy_row};
+
+    #[derive(Clone, Default)]
+    struct MotionProbe {
+        list: Option<State<LazyListController>>,
+        height: Option<State<i32>>,
+    }
+
+    #[compost]
+    fn item_motion_fixture(probe: compost_ui::testing::TestProbe<MotionProbe>) {
+        let list = remember(LazyListController::new);
+        let height = remember(|| 20);
+        probe.set(MotionProbe {
+            list: Some(list),
+            height: Some(height),
+        });
+        material_theme().child(move || {
+            lazy_column()
+                .modifier(Modifier::new().size(Dp(100.0), Dp(100.0)))
+                .scrollbar_behavior(crate::md3::scrollable::ScrollBarBehavior::Hidden)
+                .controller(list)
+                .estimated_item_size(Dp(20.0))
+                .items(100, move |index| {
+                    preferred_constraint_test_box()
+                        .tag(format!("motion_item_{index}"))
+                        .width(100)
+                        .height(height.get());
+                });
+        });
+    }
+
+    fn request_item_motion(list: State<LazyListController>, index: usize) {
+        list.with_mut(|list| list.animate_scroll_to_item(index, Dp::ZERO));
+    }
+
+    fn motion_scroll_offset(list: State<LazyListController>) -> f32 {
+        list.with(|list| {
+            -list
+                .viewport
+                .expect("mounted viewport")
+                .with(|scroll| scroll.child_position().y)
+        })
+    }
+
+    #[test]
+    fn a_wheel_delta_inside_the_same_item_window_moves_items_without_rebuilding_content() {
+        use compost_ui::{
+            MOUSE_POINTER_ID, ScrollDeltaUnit, ScrollEventContent, ScrollEventSource,
+            testing::WorkPhase,
+        };
+
+        let probe = compost_ui::testing::TestProbe::default();
+        let mut ui = compost_ui::testing::UiTest::new()
+            .viewport(100, 100)
+            .record_scene()
+            .content(|| item_motion_fixture(probe.clone()));
+        ui.frame().node("motion_item_0").position(0, 0);
+        let item_instances: std::collections::HashSet<_> = ui
+            .work()
+            .phase(WorkPhase::Measure)
+            .filter(|entry| entry.target == std::any::type_name::<PreferredConstraintTestLayout>())
+            .map(|entry| entry.instance)
+            .collect();
+        assert!(!item_instances.is_empty());
+        assert!(
+            ui.work()
+                .phase(WorkPhase::Paint)
+                .any(|entry| item_instances.contains(&entry.instance))
+        );
+        ui.frames(5);
+        let before = ui.work_totals().clone();
+        ui.pointer_scroll_event(
+            MOUSE_POINTER_ID,
+            PxPosition::from_f32_xy(40.0, 40.0),
+            ScrollEventContent {
+                delta_x: 0.0,
+                delta_y: -4.0,
+                unit: ScrollDeltaUnit::Pixel,
+                source: ScrollEventSource::Wheel,
+            },
+        );
+        for _ in 0..8 {
+            ui.frame();
+            assert!(
+                ui.work()
+                    .phase(WorkPhase::Paint)
+                    .all(|entry| !item_instances.contains(&entry.instance))
+            );
+        }
+        ui.node("motion_item_0").position(0, -4);
+        for component in [
+            "lazy_list_view",
+            "lazy_list_items",
+            "scrollable_viewport",
+            "preferred_constraint_test_box",
+        ] {
+            assert_eq!(
+                ui.work_totals().count(component, WorkPhase::Build),
+                before.count(component, WorkPhase::Build),
+                "{component}",
+            );
+        }
+        let list_measure = std::any::type_name::<super::LazyListLayout>();
+        let initial_measures = before.count(list_measure, WorkPhase::Measure);
+        assert!(initial_measures > 0);
+        assert_eq!(
+            ui.work_totals().count(list_measure, WorkPhase::Measure),
+            initial_measures,
+        );
+    }
+
+    #[test]
+    fn animate_scroll_to_item_moves_through_intermediate_offsets_then_aligns_item() {
+        let probe = compost_ui::testing::TestProbe::default();
+        let mut ui = compost_ui::testing::UiTest::new()
+            .viewport(100, 100)
+            .content(|| item_motion_fixture(probe.clone()));
+        ui.frame();
+        let list = probe.get().list.unwrap();
+        request_item_motion(list, 30);
+        ui.frames(5);
+        assert!((0.0..600.0).contains(&motion_scroll_offset(list)));
+        assert!(motion_scroll_offset(list) > 0.0);
+        ui.frames(80).node("motion_item_30").position(0, 0);
+    }
+
+    #[test]
+    fn wheel_input_interrupts_animate_scroll_to_item() {
+        let probe = compost_ui::testing::TestProbe::default();
+        let mut ui = compost_ui::testing::UiTest::new()
+            .viewport(100, 100)
+            .content(|| item_motion_fixture(probe.clone()));
+        ui.frame();
+        let list = probe.get().list.unwrap();
+        request_item_motion(list, 50);
+        ui.frames(5);
+        let before_wheel = motion_scroll_offset(list);
+        ui.pointer_scroll(
+            compost_ui::MOUSE_POINTER_ID,
+            PxPosition::new(Px(25), Px(30)),
+            0.0,
+            80.0,
+        );
+        ui.frames(80);
+        let position = motion_scroll_offset(list);
+        assert!((position - before_wheel).abs() > 0.5);
+        assert!(position < 900.0);
+        ui.frames(10);
+        assert_eq!(motion_scroll_offset(list), position);
+    }
+
+    #[test]
+    fn animate_scroll_to_last_item_updates_for_new_content_sizes() {
+        let probe = compost_ui::testing::TestProbe::default();
+        let mut ui = compost_ui::testing::UiTest::new()
+            .viewport(100, 100)
+            .content(|| item_motion_fixture(probe.clone()));
+        ui.frame();
+        let observed = probe.get();
+        let list = observed.list.unwrap();
+        request_item_motion(list, 99);
+        ui.frames(5);
+        observed.height.unwrap().set(36);
+        ui.frames(100).node("motion_item_99").rect(0, 64, 100, 36);
+    }
 
     #[compost]
     fn capped_list_fixture(horizontal: bool) {
@@ -2456,16 +2751,7 @@ mod tests {
     }
 
     #[compost]
-    fn lazy_column_scrolled_layout_case() {
-        let controller = remember(LazyListController::new);
-        let target_position = PxPosition::new(Px::ZERO, Px::new(-5));
-        if controller.with(|c| c.scroll_controller().child_position()) != target_position {
-            controller.with_mut(|c| {
-                c.scroll_controller_mut()
-                    .set_scroll_position(target_position);
-            });
-        }
-
+    fn lazy_column_scrolled_layout_case(controller: State<LazyListController>) {
         lazy_column()
             .modifier(Modifier::new().constrain(
                 Some(AxisConstraint::exact(Px::new(60))),
@@ -2623,22 +2909,37 @@ mod tests {
     }
 
     #[test]
-    fn lazy_column_scroll_offset_repositions_visible_items() {
-        let layout = compost_ui::testing::UiTest::new()
-            .viewport(80, 60)
-            .content(|| {
-                material_theme().child(|| {
-                    lazy_column_scrolled_layout_case();
-                })
+    fn lazy_column_rounds_fractional_scroll_offset_before_placing_items() {
+        let session = compost_ui::testing::UiTest::new().viewport(80, 60);
+        let controller = session.state(LazyListController::new());
+        let mut session = session.content(move || {
+            material_theme().child(move || {
+                lazy_column_scrolled_layout_case(controller);
             })
-            .frame();
-        layout
-            .node("lazy_column_scrolled_first")
-            .rect(4, -1, 20, 10);
-        layout
-            .node("lazy_column_scrolled_second")
-            .rect(4, 12, 18, 12);
-        layout.node("lazy_column_scrolled_third").rect(4, 27, 16, 8);
+        });
+        let tags = [
+            "lazy_column_scrolled_first",
+            "lazy_column_scrolled_second",
+            "lazy_column_scrolled_third",
+        ];
+        let before = session.frame();
+        let initial_positions = tags.map(|tag| before.node(tag).bounds());
+        session.run(|| {
+            controller.with_mut(|list| {
+                list.scroll_controller_mut()
+                    .set_scroll_position(PxPosition::from_f32_xy(0.0, -4.6));
+            });
+        });
+
+        let after = session.frame();
+        for (tag, initial) in tags.into_iter().zip(initial_positions) {
+            after.node(tag).rect(
+                initial.x.raw(),
+                initial.y.raw() - 5,
+                initial.width.raw(),
+                initial.height.raw(),
+            );
+        }
     }
 
     #[test]
@@ -2668,6 +2969,146 @@ mod tests {
             .frame()
             .node("lazy_column_non_stretch")
             .rect(4, 4, 20, 10);
+    }
+
+    #[compost]
+    fn fixed_viewport_with_narrow_items(horizontal: bool, alignment: CrossAxisAlignment) {
+        let items = RenderSlotWith::new(|index| {
+            preferred_constraint_test_box()
+                .tag(format!("aligned_{index}"))
+                .width(20)
+                .height(20);
+        });
+        let bounds = Modifier::new().size(Dp(80.0), Dp(80.0));
+        if horizontal {
+            lazy_row()
+                .modifier(bounds)
+                .cross_axis_alignment(alignment)
+                .content_padding(Dp(4.0))
+                .estimated_item_size(Dp(20.0))
+                .scrollbar_behavior(crate::md3::scrollable::ScrollBarBehavior::Hidden)
+                .items_with_key_shared(20, |i| i, items);
+        } else {
+            lazy_column()
+                .modifier(bounds)
+                .cross_axis_alignment(alignment)
+                .content_padding(Dp(4.0))
+                .estimated_item_size(Dp(20.0))
+                .scrollbar_behavior(crate::md3::scrollable::ScrollBarBehavior::Hidden)
+                .items_with_key_shared(20, |i| i, items);
+        }
+    }
+
+    #[compost]
+    fn multi_root_list_fixture(horizontal: bool) {
+        let items = RenderSlotWith::new(|index| {
+            preferred_constraint_test_box()
+                .tag(format!("first_{index}"))
+                .width(20)
+                .height(16);
+            preferred_constraint_test_box()
+                .tag(format!("second_{index}"))
+                .width(8)
+                .height(10);
+        });
+        if horizontal {
+            lazy_row().items_with_key_shared(2, |i| i, items);
+        } else {
+            lazy_column().items_with_key_shared(2, |i| i, items);
+        }
+    }
+
+    #[test]
+    fn sibling_roots_in_one_item_take_consecutive_space_on_the_list_axis() {
+        for horizontal in [false, true] {
+            let mut ui = compost_ui::testing::UiTest::new()
+                .viewport(100, 100)
+                .content(move || {
+                    crate::md3::theme::material_theme().child(move || {
+                        multi_root_list_fixture(horizontal);
+                    });
+                });
+            ui.frames(5);
+            let (second, next) = if horizontal {
+                ((20, 0), (28, 0))
+            } else {
+                ((0, 16), (0, 26))
+            };
+            ui.node("second_0").rect(second.0, second.1, 8, 10);
+            ui.node("first_1").rect(next.0, next.1, 20, 16);
+        }
+    }
+
+    #[test]
+    fn narrow_items_align_within_a_fixed_viewport_before_and_after_scroll() {
+        for horizontal in [false, true] {
+            for (alignment, cross) in [
+                (CrossAxisAlignment::Center, 30),
+                (CrossAxisAlignment::End, 56),
+            ] {
+                let mut ui =
+                    compost_ui::testing::UiTest::new()
+                        .viewport(80, 80)
+                        .content(move || {
+                            fixed_viewport_with_narrow_items(horizontal, alignment);
+                        });
+                let (x, y) = if horizontal { (4, cross) } else { (cross, 4) };
+                ui.frames(5).node("aligned_0").rect(x, y, 20, 20);
+                let (dx, dy) = if horizontal { (-4.0, 0.0) } else { (0.0, -4.0) };
+                ui.pointer_scroll_event(
+                    compost_ui::MOUSE_POINTER_ID,
+                    PxPosition::from_f32_xy(40.0, 40.0),
+                    compost_ui::ScrollEventContent {
+                        delta_x: dx,
+                        delta_y: dy,
+                        unit: compost_ui::ScrollDeltaUnit::Pixel,
+                        source: compost_ui::ScrollEventSource::Wheel,
+                    },
+                );
+                ui.frames(5)
+                    .node("aligned_0")
+                    .rect(x + dx as i32, y + dy as i32, 20, 20);
+            }
+        }
+    }
+
+    #[compost]
+    fn wrapping_lazy_viewport(
+        horizontal: bool,
+        extent: State<i32>,
+        viewport: State<super::ScrollableController>,
+    ) {
+        material_theme().child(move || {
+            let item = RenderSlotWith::new(move |_| {
+                fixed_test_box().width(extent.get()).height(extent.get());
+            });
+            if horizontal {
+                lazy_row()
+                    .viewport_controller(viewport)
+                    .items_with_key_shared(1, |index| index, item);
+            } else {
+                lazy_column()
+                    .viewport_controller(viewport)
+                    .items_with_key_shared(1, |index| index, item);
+            }
+        });
+    }
+
+    #[test]
+    fn wrapping_lazy_viewports_grow_and_shrink_with_content_up_to_the_parent_bound() {
+        for horizontal in [false, true] {
+            let mut ui = compost_ui::testing::UiTest::new().viewport(100, 100);
+            let extent = ui.state(48);
+            let viewport = ui.state(super::ScrollableController::new());
+            ui = ui.content(move || wrapping_lazy_viewport(horizontal, extent, viewport));
+            for (item_extent, expected_viewport) in [(48, 48), (73, 73), (140, 100), (25, 25)] {
+                extent.set(item_extent);
+                ui.frames(4);
+                let size = viewport.with(|v| v.visible_size());
+                let viewport_extent = if horizontal { size.width } else { size.height };
+                assert_eq!(viewport_extent, Px(expected_viewport));
+            }
+        }
     }
 
     #[test]

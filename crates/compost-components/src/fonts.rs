@@ -1,18 +1,23 @@
 //! Fonts loaded on demand when text uses their family or Unicode ranges.
 //!
-//! Text uses system fonts unless an application registers [`Fonts`] or a
-//! [`FontStylesheet`] at its entry. Web builds bundle a startup font and load
-//! additional fonts from a CDN.
+//! Generic text families resolve against the faces available to the renderer.
+//! On Windows, the default sans-serif family is Segoe UI when available.
+//! Web builds can embed additional startup faces by setting
+//! `COMPOST_WEB_FONT_FILES` to a platform-separated list of font file paths
+//! at build time. Embedded faces are available for the first layout.
+//! Applications can also register [`Fonts`] or a [`FontStylesheet`] at their entry.
 
 #[cfg(target_family = "wasm")]
 mod web;
 
-use std::{borrow::Cow, cell::RefCell, io, rc::Rc, sync::Arc};
+use std::{borrow::Cow, cell::RefCell, io, num::NonZeroUsize, rc::Rc, sync::Arc};
 
 use compost_ui::{
     Asset, CompostPackage, Dispatcher, EntryRegistry, LoadState, Resource, asset::Bytes, on,
 };
 use glyphon::fontdb::{self, Database, FaceInfo};
+use lru::LruCache;
+use smallvec::SmallVec;
 
 pub use compost_ui::FontAsset as Font;
 
@@ -46,6 +51,7 @@ impl CompostPackage for Fonts {
             let font = FontSource::from(*font);
             if !registry
                 .sources
+                .entries
                 .iter()
                 .any(|source| source.origin == font.origin)
             {
@@ -112,6 +118,56 @@ struct FontSource {
     coverage: Cow<'static, [(u32, u32)]>,
 }
 
+type SourceIndices = SmallVec<[usize; 4]>;
+
+struct FontSources {
+    entries: Vec<FontSource>,
+    matches: LruCache<(Option<&'static str>, Option<char>), SourceIndices>,
+}
+
+impl Default for FontSources {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            matches: LruCache::sparse(NonZeroUsize::new(512).unwrap()),
+        }
+    }
+}
+
+impl FontSources {
+    fn push(&mut self, source: FontSource) {
+        self.matches.clear();
+        self.entries.push(source);
+    }
+
+    fn matching(&mut self, text: &str, family: Option<&'static str>) -> SourceIndices {
+        let mut selected = SourceIndices::new();
+        if self.entries.is_empty() {
+            return selected;
+        }
+        let mut include = |character| {
+            let matches = self.matches.get_or_insert((family, character), || {
+                self.entries.iter().enumerate().filter_map(|(index, source)| {
+                    source.matches(family, character).then_some(index)
+                }).collect()
+            });
+            for &index in matches {
+                if let Err(at) = selected.binary_search(&index) {
+                    selected.insert(at, index);
+                }
+            }
+        };
+        if text.is_empty() {
+            include(None);
+        } else {
+            for character in text.chars() {
+                include(Some(character));
+            }
+        }
+        selected
+    }
+}
+
 impl From<Font> for FontSource {
     fn from(font: Font) -> Self {
         Self {
@@ -132,7 +188,7 @@ struct FontRequest {
 
 #[cfg_attr(not(target_family = "wasm"), derive(Default))]
 struct FontRegistry {
-    sources: Vec<FontSource>,
+    sources: FontSources,
     stylesheets: Vec<Stylesheet>,
     requests: Vec<FontRequest>,
     revision: u64,
@@ -142,7 +198,7 @@ struct FontRegistry {
 impl Default for FontRegistry {
     fn default() -> Self {
         Self {
-            sources: Vec::new(),
+            sources: FontSources::default(),
             stylesheets: [
                 "https://cdn.jsdelivr.net/npm/@fontsource-variable/roboto/index.css",
                 "https://cdn.jsdelivr.net/npm/@fontsource-variable/noto-sans-sc/index.css",
@@ -159,7 +215,7 @@ fn registry() -> Rc<RefCell<FontRegistry>> {
     compost_ui::runtime_resource::<RefCell<FontRegistry>>()
 }
 
-pub(crate) fn prepare(text: &str, family: Option<&'static str>) -> Option<u64> {
+pub(crate) fn prepare(text: &str, family: Option<&'static str>) -> u64 {
     let registry = registry();
     let mut registry = registry.borrow_mut();
     let FontRegistry {
@@ -168,7 +224,6 @@ pub(crate) fn prepare(text: &str, family: Option<&'static str>) -> Option<u64> {
         requests,
         revision,
     } = &mut *registry;
-    let mut pending = false;
     stylesheets.retain_mut(|sheet| {
         match sheet
             .faces
@@ -178,19 +233,19 @@ pub(crate) fn prepare(text: &str, family: Option<&'static str>) -> Option<u64> {
             })
             .get()
         {
-            LoadState::Loading => {
-                pending = true;
-                return true;
-            }
+            LoadState::Loading => return true,
             LoadState::Ready(faces) => {
-                sources.extend(faces.iter().map(|face| face.font(sheet.url)));
+                for face in faces.iter() {
+                    sources.push(face.font(sheet.url));
+                }
             }
             LoadState::Failed(_) => {}
         }
         false
     });
     let mut key = 0;
-    for font in sources.iter().filter(|font| needed(font, family, text)) {
+    for index in sources.matching(text, family) {
+        let font = &sources.entries[index];
         let index = match requests
             .iter()
             .position(|request| request.font.origin == font.origin)
@@ -208,19 +263,15 @@ pub(crate) fn prepare(text: &str, family: Option<&'static str>) -> Option<u64> {
         let installed = match requests[index].installed {
             Some(installed) => installed,
             None => match requests[index].faces.get() {
-                LoadState::Loading => {
-                    pending = true;
-                    continue;
-                }
+                LoadState::Loading => continue,
                 LoadState::Ready(faces) => {
                     let replace = !requests.iter().any(|request| {
                         request.installed.is_some_and(|installed| installed > 0)
                             && request.font.family == font.family
                     });
                     let mut fonts = write_font_system();
-                    let db = fonts.db_mut();
                     if replace {
-                        let existing = db
+                        let existing = fonts.db()
                             .faces()
                             .filter(|face| {
                                 face.families.iter().any(|(name, _)| *name == font.family)
@@ -228,11 +279,13 @@ pub(crate) fn prepare(text: &str, family: Option<&'static str>) -> Option<u64> {
                             .map(|face| face.id)
                             .collect::<Vec<_>>();
                         for id in existing {
-                            db.remove_face(id);
+                            fonts.remove_font_face(id);
                         }
                     }
+                    let ranges = matches!(font.origin, FontOrigin::Url(_))
+                        .then(|| Arc::from(font.coverage.as_ref()));
                     for face in faces.iter() {
-                        db.push_face_info(face.clone());
+                        fonts.insert_font_face(face.clone(), ranges.clone());
                     }
                     *revision += 1;
                     *revision
@@ -243,21 +296,30 @@ pub(crate) fn prepare(text: &str, family: Option<&'static str>) -> Option<u64> {
         requests[index].installed = Some(installed);
         key = key.max(installed);
     }
-    (!pending).then_some(key)
+    key
 }
 
-fn needed(font: &FontSource, family: Option<&str>, text: &str) -> bool {
-    let contains = |ranges: &[(u32, u32)], c: char| {
-        ranges
-            .iter()
-            .any(|&(start, end)| (start..=end).contains(&(c as u32)))
-    };
-    let named = family == Some(&*font.family);
-    (named && font.coverage.is_empty())
-        || text.chars().any(|c| {
-            (font.coverage.is_empty() || contains(&font.coverage, c))
-                && (named || contains(&font.fallback, c))
-        })
+#[cfg(test)]
+pub(crate) fn hold_font_load(font: Font) {
+    let registry = registry();
+    let mut registry = registry.borrow_mut();
+    let font = FontSource::from(font);
+    registry.requests.push(FontRequest {
+        font: font.clone(),
+        faces: Resource::spawn_local(std::future::pending()),
+        installed: None,
+    });
+    registry.sources.push(font);
+}
+
+impl FontSource {
+    fn matches(&self, family: Option<&str>, character: Option<char>) -> bool {
+        let contains = |ranges: &[(u32, u32)]| character.is_some_and(|c| {
+            ranges.iter().any(|&(start, end)| (start..=end).contains(&(c as u32)))
+        });
+        (family == Some(&*self.family) || contains(&self.fallback))
+            && (self.coverage.is_empty() || contains(&self.coverage))
+    }
 }
 
 fn parse_font(bytes: Bytes) -> io::Result<Arc<[FaceInfo]>> {
@@ -348,6 +410,34 @@ impl FontFace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_requests_named_and_fallback_files_in_registration_order() {
+        let css = br#"
+            @font-face { font-family: Latin; src: url(latin); unicode-range: U+0041-005A; }
+            @font-face { font-family: CJK; src: url(cjk); unicode-range: U+732B; }
+        "#;
+        let faces = parse_stylesheet(Bytes::from(&css[..])).unwrap();
+        let mut sources = FontSources::default();
+        for face in faces.iter() {
+            sources.push(face.font("test.css"));
+        }
+        assert_eq!(&sources.matching("猫AA猫", None)[..], &[0, 1]);
+        assert!(sources.matching("a", None).is_empty());
+        let mut named = faces[0].font("test.css");
+        named.coverage = Cow::Borrowed(&[]);
+        named.fallback = Cow::Borrowed(&[]);
+        sources.push(named);
+        assert_eq!(&sources.matching("a", Some("Latin"))[..], &[2]);
+        assert_eq!(&sources.matching("", Some("Latin"))[..], &[2]);
+        assert!(sources.matching("a", None).is_empty());
+        let mut appended = faces[0].font("other.css");
+        appended.fallback = Cow::Borrowed(&[(0x61, 0x7a)]);
+        appended.coverage = Cow::Borrowed(&[(0x61, 0x65)]);
+        sources.push(appended);
+        assert_eq!(&sources.matching("a", None)[..], &[3]);
+        assert!(sources.matching("z", None).is_empty());
+    }
 
     #[test]
     fn stylesheet_rules_resolve_files_and_unicode_ranges() {

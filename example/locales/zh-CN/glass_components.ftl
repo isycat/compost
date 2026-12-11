@@ -119,3 +119,5 @@ ui-glass-accessibility-label = 无障碍标签
 ui-glass-accessibility-description = 无障碍描述
 
 ui-glass-focusable = 允许聚焦镜片
+
+ui-glass-slider-size = 滑块尺寸

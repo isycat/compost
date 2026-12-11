@@ -4,19 +4,17 @@
 //!
 //! Show and drag scroll thumbs beside overflowing content.
 
-use std::{cell::Cell, time::Duration};
+use std::time::Duration;
 
 use compost_foundation::{
     modifier::ModifierExt as _,
-    pointer_gestures::{
-        DragAxis, DragGestureConfig, TapGesture, TapGestureConfig, detect_drag_gestures,
-        detect_tap_gestures,
-    },
+    pointer_gestures::{TapGesture, TapGestureConfig, detect_tap_gestures},
 };
 use compost_ui::{
     AccessibilityActionHandler, AccessibilityNode, AxisConstraint, Color, ComputedData, Constraint,
-    Dp, LayoutResult, MeasurementError, Modifier, PointerEventPass, Px, PxPosition,
-    SemanticsModifierNode, State,
+    CursorEventContent, DownRequirement, Dp, LayoutResult, MeasurementError, Modifier,
+    PointerEventPass, PointerInputScope, PressKeyEventType, Px, PxPosition, SemanticsModifierNode,
+    State,
     accesskit::{Action, Role},
     compost, launch_once,
     layout::{MeasureScope, PlacementResult, PlacementScope},
@@ -49,6 +47,9 @@ pub struct ScrollbarDefaults;
 impl ScrollbarDefaults {
     /// Default scrollbar thickness.
     pub const THICKNESS: Dp = Dp(8.0);
+
+    /// Minimum length of the thumb along its scroll axis.
+    pub const MIN_THUMB_LENGTH: Dp = Dp(16.0);
 
     /// Default thumb opacity over the surface.
     pub const THUMB_ALPHA: f32 = 0.5;
@@ -175,6 +176,7 @@ struct ScrollBarConfig {
     total: Px,
     visible: Px,
     offset: Px,
+    explicit_offset: bool,
     thickness: Dp,
     target: ScrollbarTarget,
     scrollbar_behavior: ScrollBarBehavior,
@@ -191,6 +193,15 @@ enum ScrollbarTarget {
 }
 
 impl ScrollBarConfig {
+    fn thumb(&self) -> ScrollThumb {
+        ScrollThumb::new(
+            self.visible,
+            self.total,
+            self.offset,
+            ScrollbarDefaults::MIN_THUMB_LENGTH.to_pixels_f32(),
+        )
+    }
+
     fn target_position(&self, orientation: ScrollOrientation) -> PxPosition {
         match self.target {
             ScrollbarTarget::Viewport(state) => state.with(|c| c.target_position()),
@@ -301,33 +312,6 @@ impl ScrollBarController {
     }
 }
 
-fn calculate_target_pos(
-    orientation: ScrollOrientation,
-    cursor_adjusted: f32,
-    track_extent: Px,
-    thumb_extent: Px,
-    total: Px,
-    visible: Px,
-    fallback: PxPosition,
-) -> PxPosition {
-    // If the thumb cannot move, return the provided fallback (avoids locking
-    // inside this helper).
-    let thumb_scrollable_range = track_extent - thumb_extent;
-    if thumb_scrollable_range <= Px::ZERO {
-        return fallback;
-    }
-
-    let progress = (cursor_adjusted / thumb_scrollable_range.to_f32()).clamp(0.0, 1.0);
-
-    let content_scrollable_range = total - visible;
-    if content_scrollable_range <= Px::ZERO {
-        return PxPosition::ZERO;
-    }
-
-    let target = Px::from_f32(-progress * content_scrollable_range.to_f32());
-    orientation.position(target, Px::ZERO)
-}
-
 fn compute_thumb_color(
     state: &ScrollBarInteractionState,
     thumb_color: Color,
@@ -420,37 +404,73 @@ fn mark_scroll_activity(state: &ScrollBarController, behavior: &ScrollBarBehavio
 }
 
 fn compute_thumb_progress(args: &ScrollBarConfig) -> f32 {
-    let extent = match args.target {
-        ScrollbarTarget::Viewport(_) => args.total,
-        ScrollbarTarget::Editor(_) => args.total - args.visible,
-    };
+    let extent = args.total - args.visible;
     if extent <= Px::ZERO {
         0.0
     } else {
-        args.offset.to_f32().abs() / extent.to_f32()
+        (args.offset.to_f32().abs() / extent.to_f32()).clamp(0.0, 1.0)
     }
 }
 
-fn compute_thumb_size(visible: Px, total: Px) -> Px {
-    if total <= Px::ZERO {
-        return visible.max(Px::ZERO);
-    }
-    let visible_len = visible.to_f32().abs();
-    let total_len = total.to_f32().abs().max(1.0);
-    let thumb = (visible_len * visible_len) / total_len;
-
-    // Clamp the thumb size to ensure it's always visible and provides a
-    // reasonable drag target.
-    let min_thumb = (visible_len * 0.05).clamp(8.0, 32.0);
-    Px::saturating_from_f32(thumb.max(min_thumb).min(visible_len))
+#[derive(Clone, Copy)]
+struct ScrollThumb {
+    length: f64,
+    travel: f64,
+    content_range: f64,
+    position: f64,
 }
 
-fn thumb_offset(args: &ScrollBarConfig) -> f32 {
-    let travel = match args.target {
-        ScrollbarTarget::Viewport(_) => args.visible,
-        ScrollbarTarget::Editor(_) => args.visible - compute_thumb_size(args.visible, args.total),
-    };
-    travel.to_f32() * compute_thumb_progress(args)
+impl ScrollThumb {
+    fn new(visible: Px, total: Px, offset: Px, minimum: f32) -> Self {
+        let visible = f64::from(visible.positive());
+        let total = f64::from(total.positive()).max(visible);
+        let fraction = if total > 0.0 { visible / total } else { 1.0 };
+        let length = (visible * fraction).max(f64::from(minimum));
+        let travel = (visible - length).max(0.0);
+        let content_range = total - visible;
+        let progress = if content_range > 0.0 {
+            (f64::from(offset.abs()) / content_range).min(1.0)
+        } else {
+            0.0
+        };
+        Self {
+            length,
+            travel,
+            content_range,
+            position: progress * travel,
+        }
+    }
+
+    fn extent(self) -> Px {
+        Px(self.length.round() as i32)
+    }
+
+    fn start(self) -> Px {
+        Px(self.position.round() as i32)
+    }
+
+    fn drag_target(
+        self,
+        orientation: ScrollOrientation,
+        position: f64,
+        fallback: PxPosition,
+    ) -> PxPosition {
+        if self.travel == 0.0 {
+            return fallback;
+        }
+        let fraction = (position / self.travel).clamp(0.0, 1.0);
+        let offset = -(fraction * self.content_range).round() as f32;
+        match orientation {
+            ScrollOrientation::Vertical => PxPosition {
+                y: offset,
+                ..fallback
+            },
+            ScrollOrientation::Horizontal => PxPosition {
+                x: offset,
+                ..fallback
+            },
+        }
+    }
 }
 
 fn cursor_on_thumb(
@@ -461,10 +481,7 @@ fn cursor_on_thumb(
     extent: Px,
 ) -> bool {
     let (main, cross) = orientation.cursor(cursor);
-    cross >= 0.0
-        && cross <= thickness.to_f32()
-        && main >= offset
-        && main <= offset + extent.to_f32()
+    cross >= 0.0 && cross < thickness.to_f32() && main >= offset && main < offset + extent.to_f32()
 }
 
 fn apply_scrollbar_semantics(
@@ -554,22 +571,90 @@ fn scroll_accessibility_step(
     mark_scroll_activity(state, &args.scrollbar_behavior);
 }
 
-fn update_drag(
+struct ThumbDrag(ScrollBarController);
+
+impl Drop for ThumbDrag {
+    fn drop(&mut self) {
+        let alive = match self.0.owner {
+            ScrollBarOwner::External(state) => state.is_alive(),
+            ScrollBarOwner::Viewport { controller, .. } => controller.is_alive(),
+        };
+        if alive {
+            self.0.with_mut(|state| {
+                state.pressed_on_thumb = false;
+                state.is_dragging = false;
+            });
+        }
+    }
+}
+
+async fn drag_thumb(
+    mut scope: PointerInputScope,
     orientation: ScrollOrientation,
-    cursor: Option<PxPosition>,
-    calculate_target: &dyn Fn(Px) -> PxPosition,
-    args: &ScrollBarConfig,
-    state: &ScrollBarController,
+    live: State<ScrollBarConfig>,
+    state: ScrollBarController,
 ) {
-    if let Some(cursor_pos) = cursor {
-        let new_target_pos = calculate_target(orientation.axis_px(cursor_pos));
-        // Dragging the thumb is direct manipulation: the content has to follow
-        // the pointer without the eased follow used for wheel notches.
-        args.move_to(orientation, new_target_pos, true);
-        mark_scroll_activity(state, &args.scrollbar_behavior);
-    } else {
-        // Cursor left window: stop dragging.
-        state.with_mut(|state| state.is_dragging = false);
+    while let Some(down) = scope
+        .await_first_down(
+            PointerEventPass::Main,
+            Some(PressKeyEventType::Left),
+            DownRequirement::Any,
+        )
+        .await
+    {
+        let mut previous = down.position;
+        let mut excess = 0.0;
+        state.with_mut(|state| {
+            state.pressed_on_thumb = true;
+            state.is_dragging = true;
+        });
+        let _drag = ThumbDrag(state);
+        'drag: loop {
+            let event = scope.await_pointer_event(PointerEventPass::Main).await;
+            if event.is_cancelled() {
+                return;
+            }
+            for mut change in event.changes.iter().cloned() {
+                if change.pointer_id != down.change.pointer_id {
+                    continue;
+                }
+                match change.content {
+                    CursorEventContent::Moved(position) => {
+                        if change.is_consumed() {
+                            break 'drag;
+                        }
+                        let delta = event.local_to_window.inverse_vector(
+                            position - previous.replace(position).unwrap_or(position),
+                        );
+                        let delta = f64::from(orientation.cursor(delta).0);
+                        let args = live.get();
+                        let thumb = args.thumb();
+                        let current = match args.target {
+                            ScrollbarTarget::Viewport(c)
+                                if !args.explicit_offset && thumb.content_range > 0.0 =>
+                            {
+                                let scrolled =
+                                    c.with(|c| orientation.cursor(c.child_position()).0.abs());
+                                (f64::from(scrolled) / thumb.content_range).min(1.0) * thumb.travel
+                            }
+                            _ => thumb.position,
+                        };
+                        let to = (current + delta + excess).clamp(0.0, thumb.travel);
+                        excess += delta - (to - current);
+                        args.move_to(
+                            orientation,
+                            thumb.drag_target(orientation, to, args.target_position(orientation)),
+                            true,
+                        );
+                        mark_scroll_activity(&state, &args.scrollbar_behavior);
+                        change.consume();
+                    }
+                    CursorEventContent::Released(PressKeyEventType::Left)
+                    | CursorEventContent::Cancelled(PressKeyEventType::Left) => break 'drag,
+                    _ => {}
+                }
+            }
+        }
     }
 }
 
@@ -579,53 +664,28 @@ fn update_hover_state(is_on_thumb: bool, state: &ScrollBarController) {
     }
 }
 
-#[derive(Clone, Copy)]
-struct ScrollBarTrackMetrics {
-    track_extent: Px,
-    thumb_extent: Px,
-}
-
 fn handle_press(
     orientation: ScrollOrientation,
     args: &ScrollBarConfig,
     state: &ScrollBarController,
-    metrics: ScrollBarTrackMetrics,
     cursor_pos: Option<PxPosition>,
 ) {
-    // Capture current target position once to avoid locking inside helper on
-    // every call.
-    let fallback_pos = args.target_position(orientation);
-    let calculate_target_pos = |cursor: Px| -> PxPosition {
-        calculate_target_pos(
-            orientation,
-            (cursor - metrics.thumb_extent / 2).to_f32(),
-            metrics.track_extent,
-            metrics.thumb_extent,
-            args.total,
-            args.visible,
-            fallback_pos,
-        )
-    };
+    let thumb = args.thumb();
     let thickness = args.thickness.to_px();
     let within_track = cursor_pos
-        .map(|pos| cursor_on_thumb(orientation, pos, thickness, 0.0, metrics.track_extent))
+        .map(|pos| cursor_on_thumb(orientation, pos, thickness, 0.0, args.visible))
         .unwrap_or(false);
-    let thumb_offset = thumb_offset(args);
+    let thumb_offset = thumb.start().to_f32();
     let is_on_thumb = cursor_pos
-        .map(|pos| {
-            cursor_on_thumb(
-                orientation,
-                pos,
-                thickness,
-                thumb_offset,
-                metrics.thumb_extent,
-            )
-        })
+        .map(|pos| cursor_on_thumb(orientation, pos, thickness, thumb_offset, thumb.extent()))
         .unwrap_or(false);
-    if is_on_thumb {
-        state.with_mut(|state| state.pressed_on_thumb = true);
-    } else if within_track && let Some(cursor_pos) = cursor_pos {
-        let new_target_pos = calculate_target_pos(orientation.axis_px(cursor_pos));
+    if within_track
+        && !is_on_thumb
+        && let Some(cursor_pos) = cursor_pos
+    {
+        let position = f64::from(orientation.cursor(cursor_pos).0) - thumb.length * 0.5;
+        let new_target_pos =
+            thumb.drag_target(orientation, position, args.target_position(orientation));
         args.move_to(orientation, new_target_pos, false);
         mark_scroll_activity(state, &args.scrollbar_behavior);
     }
@@ -666,6 +726,7 @@ pub fn scrollbar_v(
     thumb_color: Option<Color>,
     thumb_hover_color: Option<Color>,
     scrollbar_controller: Option<ScrollBarController>,
+    modifier: Option<Modifier>,
 ) {
     scrollbar(
         ScrollOrientation::Vertical,
@@ -679,7 +740,8 @@ pub fn scrollbar_v(
     .track_color_optional(track_color)
     .thumb_color_optional(thumb_color)
     .thumb_hover_color_optional(thumb_hover_color)
-    .scrollbar_controller_optional(scrollbar_controller);
+    .scrollbar_controller_optional(scrollbar_controller)
+    .modifier_optional(modifier);
 }
 
 /// # scrollbar_h
@@ -717,6 +779,7 @@ pub fn scrollbar_h(
     thumb_color: Option<Color>,
     thumb_hover_color: Option<Color>,
     scrollbar_controller: Option<ScrollBarController>,
+    modifier: Option<Modifier>,
 ) {
     scrollbar(
         ScrollOrientation::Horizontal,
@@ -730,7 +793,8 @@ pub fn scrollbar_h(
     .track_color_optional(track_color)
     .thumb_color_optional(thumb_color)
     .thumb_hover_color_optional(thumb_hover_color)
-    .scrollbar_controller_optional(scrollbar_controller);
+    .scrollbar_controller_optional(scrollbar_controller)
+    .modifier_optional(modifier);
 }
 
 #[compost]
@@ -764,7 +828,9 @@ fn scrollbar(
     thumb_color: Option<Color>,
     thumb_hover_color: Option<Color>,
     scrollbar_controller: Option<ScrollBarController>,
+    modifier: Option<Modifier>,
 ) {
+    let explicit_offset = offset.is_some();
     let (total, visible, offset) = match target {
         ScrollbarTarget::Viewport(state) => state.with(|c| {
             (
@@ -792,6 +858,7 @@ fn scrollbar(
         total,
         visible,
         offset,
+        explicit_offset,
         thickness,
         target,
         scrollbar_behavior,
@@ -819,47 +886,37 @@ fn scrollbar(
     let should_show = should_show_scrollbar(&args, &state);
 
     if !should_show {
-        compost_ui::layout::layout(ZeroLayout);
+        compost_ui::layout::layout(ZeroLayout).modifier(modifier.unwrap_or_default());
         return;
     }
 
     if args.visible <= Px::ZERO || args.total <= Px::ZERO || args.thickness <= Dp::ZERO {
-        compost_ui::layout::layout(ZeroLayout);
+        compost_ui::layout::layout(ZeroLayout).modifier(modifier.unwrap_or_default());
         return;
     }
 
     let thickness = args.thickness.to_px();
     let track_extent = args.visible;
-    let thumb_extent = compute_thumb_size(args.visible, args.total);
-    let has_overflow = args.total > args.visible;
+    let thumb = args.thumb();
+    let thumb_extent = thumb.extent();
+    let has_overflow = thumb.travel > 0.0;
     let track_color = if has_overflow {
         args.track_color
     } else {
         args.track_color.with_alpha(0.0)
     };
 
-    let stop = move || {
-        let alive = match state.owner {
-            ScrollBarOwner::External(value) => value.is_alive(),
-            ScrollBarOwner::Viewport { controller, .. } => controller.is_alive(),
-        };
-        if alive {
-            state.with_mut(|state| {
-                state.is_dragging = false;
-                state.pressed_on_thumb = false;
-            });
-        }
-    };
-    let modifier = with_pointer_input(Modifier::new(), move |input| {
+    let modifier = with_pointer_input(modifier.unwrap_or_default(), move |input| {
         let args = live.get();
-        let offset = thumb_offset(&args);
+        let thumb = args.thumb();
+        let offset = thumb.start().to_f32();
         let on_thumb = input.cursor_position_rel.is_some_and(|position| {
             cursor_on_thumb(
                 orientation,
                 position,
                 args.thickness.to_px(),
                 offset,
-                compute_thumb_size(args.visible, args.total),
+                thumb.extent(),
             )
         });
         update_hover_state(on_thumb, &state);
@@ -880,76 +937,10 @@ fn scrollbar(
             |gesture| match gesture {
                 TapGesture::Pressed(down) => {
                     let args = live.get();
-                    handle_press(
-                        orientation,
-                        &args,
-                        &state,
-                        ScrollBarTrackMetrics {
-                            track_extent: args.visible,
-                            thumb_extent: compute_thumb_size(args.visible, args.total),
-                        },
-                        down.local_position,
-                    );
+                    handle_press(orientation, &args, &state, down.local_position);
                 }
-                TapGesture::Released(_, _) => stop(),
                 _ => {}
             },
-        )
-        .await;
-    })
-    .pointer_input((orientation, state), move |mut scope| async move {
-        let grab_offset = Cell::new(0.0);
-        detect_drag_gestures(
-            &mut scope,
-            DragGestureConfig {
-                axis: Some(match orientation {
-                    ScrollOrientation::Vertical => DragAxis::Vertical,
-                    ScrollOrientation::Horizontal => DragAxis::Horizontal,
-                }),
-                ..Default::default()
-            },
-            |down| {
-                if state.read().pressed_on_thumb
-                    && let Some(position) = down.local_position
-                {
-                    let args = live.get();
-                    grab_offset.set(match target {
-                        ScrollbarTarget::Viewport(_) => {
-                            (compute_thumb_size(args.visible, args.total) / 2).to_f32()
-                        }
-                        ScrollbarTarget::Editor(_) => {
-                            orientation.cursor(position).0 - thumb_offset(&args)
-                        }
-                    });
-                    state.with_mut(|state| state.is_dragging = true);
-                }
-            },
-            |event, _, _| {
-                if !state.read().is_dragging {
-                    return;
-                }
-                let args = live.get();
-                let fallback = args.target_position(orientation);
-                update_drag(
-                    orientation,
-                    event.cursor_position,
-                    &|cursor| {
-                        calculate_target_pos(
-                            orientation,
-                            cursor.to_f32() - grab_offset.get(),
-                            args.visible,
-                            compute_thumb_size(args.visible, args.total),
-                            args.total,
-                            args.visible,
-                            fallback,
-                        )
-                    },
-                    &args,
-                    &state,
-                );
-            },
-            |_, _| stop(),
-            stop,
         )
         .await;
     });
@@ -987,20 +978,30 @@ fn scrollbar(
     } else {
         args.thumb_color.with_alpha(0.0)
     };
-    let thumb_offset = thumb_offset(&args);
 
     compost_ui::layout::layout(ScrollBarLayout {
-        thumb_offset: orientation.position(Px::from_f32(thumb_offset), Px::ZERO),
+        thumb_offset: orientation.position(thumb.start(), Px::ZERO),
     })
     .modifier(modifier)
     .child(move || {
-        for (extent, color) in [(track_extent, track_color), (thumb_extent, thumb_color)] {
+        for (extent, color, is_thumb) in [
+            (track_extent, track_color, false),
+            (thumb_extent, thumb_color, true),
+        ] {
             let size = orientation.size(extent, thickness);
+            let modifier = Modifier::new().constrain(
+                Some(AxisConstraint::exact(size.width)),
+                Some(AxisConstraint::exact(size.height)),
+            );
+            let modifier = if is_thumb && has_overflow {
+                modifier.pointer_input((orientation, state), move |scope| {
+                    drag_thumb(scope, orientation, live, state)
+                })
+            } else {
+                modifier
+            };
             surface()
-                .modifier(Modifier::new().constrain(
-                    Some(AxisConstraint::exact(size.width)),
-                    Some(AxisConstraint::exact(size.height)),
-                ))
+                .modifier(modifier)
                 .style(color.into())
                 .shape(Shape::CAPSULE)
                 .child(|| {});
@@ -1010,17 +1011,30 @@ fn scrollbar(
 
 #[cfg(test)]
 mod tests {
-    use compost_ui::Color;
+    use compost_ui::{Color, Px, PxPosition};
 
     use crate::animation::test_instant;
 
     use super::{
         AUTO_HIDE_TIMEOUT, HOVER_FADE_DURATION_SECS, ScrollBarFrames, ScrollBarInteractionState,
-        compute_thumb_color,
+        ScrollOrientation, ScrollThumb, compute_thumb_color,
     };
 
     fn nanos(seconds: f32) -> u64 {
         (seconds * 1_000_000_000.0) as u64
+    }
+
+    #[test]
+    fn minimum_thumb_uses_the_scaled_extent_and_preserves_cross_axis_scroll() {
+        let thumb = ScrollThumb::new(Px(360), Px(15000), Px(-5856), 24.0);
+        assert_eq!(thumb.extent(), Px(24));
+        assert_eq!(thumb.start(), Px(134));
+        let position = thumb.drag_target(
+            ScrollOrientation::Vertical,
+            thumb.position + 1.0,
+            PxPosition::from_f32_xy(-7.0, -5856.0),
+        );
+        assert_eq!(position, PxPosition::from_f32_xy(-7.0, -5900.0));
     }
 
     #[test]

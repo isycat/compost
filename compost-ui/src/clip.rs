@@ -32,7 +32,43 @@ pub struct ClipRegion {
     pub shape: ClipShape,
 }
 
+/// Physical geometry for fragment coverage at the edge of a circular-cornered rectangle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CircularClip {
+    /// Left, top, right and bottom coordinates of the corner centers.
+    pub inner_rect: [f32; 4],
+    /// Corner radius in physical pixels.
+    pub radius: f32,
+}
+
+impl CircularClip {
+    pub(crate) fn fully_covers(self, rect: PxRect) -> bool {
+        let [left, top, right, bottom] = self.inner_rect;
+        let x = rect.x.to_f32();
+        let y = rect.y.to_f32();
+        let dx = (left - x).max(x + rect.width.to_f32() - right).max(0.0);
+        let dy = (top - y).max(y + rect.height.to_f32() - bottom).max(0.0);
+        let opaque_radius = self.radius - 0.5;
+        dx * dx + dy * dy <= opaque_radius * opaque_radius
+    }
+}
+
 impl ClipRegion {
+    pub(crate) fn circular_clip(self) -> Option<CircularClip> {
+        let ClipShape::RoundedRectangle { radii, exponents } = self.shape else {
+            return None;
+        };
+        let radius = finite_radius(radii[0], self.size[0].min(self.size[1]) * 0.5);
+        if radius < 0.5 || exponents != [2.0; 4] || radii != [radii[0]; 4] {
+            return None;
+        }
+        let PxPosition { x, y } = self.position;
+        Some(CircularClip {
+            inner_rect: [x + radius, y + radius, x + self.size[0] - radius, y + self.size[1] - radius],
+            radius,
+        })
+    }
+
     /// Returns an enclosing integer rectangle, rounded outwards.
     pub fn bounds(self) -> PxRect {
         PxRect::enclosing_f32(self.position, self.size)

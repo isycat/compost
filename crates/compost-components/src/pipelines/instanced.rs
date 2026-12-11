@@ -1,4 +1,4 @@
-use std::{marker::PhantomData, ops::Range};
+use std::marker::PhantomData;
 
 use bytemuck::Pod;
 use compost_ui::{
@@ -46,98 +46,6 @@ impl Page {
     }
 }
 
-pub(super) struct InstancePages<T> {
-    layout: wgpu::BindGroupLayout,
-    pages: Vec<Page>,
-    page: usize,
-    offset: usize,
-    pub(super) max_instances: usize,
-    staging: Vec<T>,
-    tracked_label: &'static str,
-    label: &'static str,
-}
-
-impl<T: Pod> InstancePages<T> {
-    pub(super) fn new(
-        device: &GraphicsDevice,
-        layout: wgpu::BindGroupLayout,
-        tracked_label: &'static str,
-        label: &'static str,
-    ) -> Self {
-        let limits = device.limits();
-        let max_bytes = limits
-            .max_buffer_size
-            .min(limits.max_storage_buffer_binding_size);
-        Self {
-            layout,
-            pages: Vec::new(),
-            page: 0,
-            offset: 0,
-            max_instances: (max_bytes / size_of::<T>() as u64).min(u64::from(u32::MAX)) as usize,
-            staging: Vec::new(),
-            tracked_label,
-            label,
-        }
-    }
-
-    pub(super) fn begin_frame(&mut self) {
-        self.page = 0;
-        self.offset = 0;
-    }
-
-    fn reserve(&mut self, device: &GraphicsDevice, count: usize) {
-        if self
-            .pages
-            .get(self.page)
-            .is_some_and(|page| self.offset > 0 && self.offset + count > page.capacity)
-        {
-            self.page += 1;
-            self.offset = 0;
-        }
-        if self
-            .pages
-            .get(self.page)
-            .is_some_and(|page| page.capacity >= count)
-        {
-            return;
-        }
-        let capacity = count.max(1024).next_power_of_two().min(self.max_instances);
-        let page = Page::new::<T>(
-            device,
-            &self.layout,
-            capacity,
-            self.tracked_label,
-            self.label,
-        );
-        if self.page < self.pages.len() {
-            self.pages[self.page] = page;
-        } else {
-            self.pages.push(page);
-        }
-    }
-
-    pub(super) fn write(
-        &mut self,
-        device: &GraphicsDevice,
-        instances: impl ExactSizeIterator<Item = T>,
-    ) -> (&wgpu::BindGroup, Range<u32>) {
-        let count = instances.len();
-        self.reserve(device, count);
-        self.staging.clear();
-        self.staging.extend(instances);
-        let page = &self.pages[self.page];
-        // Each draw retains a distinct slice until the frame is submitted.
-        device.write_buffer(
-            &page.buffer,
-            (self.offset * size_of::<T>()) as u64,
-            bytemuck::cast_slice(&self.staging),
-        );
-        let range = self.offset as u32..(self.offset + count) as u32;
-        self.offset += count;
-        (&page.bind_group, range)
-    }
-}
-
 pub(super) fn storage_layout(device: &wgpu::Device, label: &str) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(label),
@@ -152,32 +60,6 @@ pub(super) fn storage_layout(device: &wgpu::Device, label: &str) -> wgpu::BindGr
             count: None,
         }],
     })
-}
-
-pub(super) fn storage_quad_pipeline(
-    device: &GraphicsDevice,
-    shader: wgpu::ShaderModuleDescriptor<'_>,
-    format: wgpu::TextureFormat,
-    sample_count: u32,
-    cache: Option<&wgpu::PipelineCache>,
-    label: &str,
-) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
-    let layout = storage_layout(device, label);
-    let pipeline = QuadPipeline {
-        label,
-        layout_label: label,
-        format,
-        sample_count,
-        cache,
-    }
-    .create(
-        device,
-        &[Some(&layout)],
-        shader,
-        Some(wgpu::Face::Back),
-        &[],
-    );
-    (layout, pipeline)
 }
 
 pub(super) const QUAD_VERTICES: &[Option<wgpu::VertexBufferLayout<'_>>] =
@@ -198,13 +80,14 @@ pub(super) struct QuadPipeline<'a> {
 impl QuadPipeline<'_> {
     pub(super) fn create(
         self,
-        device: &wgpu::Device,
+        device: &GraphicsDevice,
         bind_group_layouts: &[Option<&wgpu::BindGroupLayout>],
         shader: wgpu::ShaderModuleDescriptor<'_>,
         cull_mode: Option<wgpu::Face>,
         buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
     ) -> wgpu::RenderPipeline {
-        let shader = device.create_shader_module(shader);
+        let shader = super::scene_shader(device, shader);
+        let constants = super::scene_shader_constants(device.scene_blend_space());
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(self.layout_label),
             bind_group_layouts,
@@ -224,10 +107,15 @@ impl QuadPipeline<'_> {
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: self.format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    blend: Some(crate::pipelines::scene_blend_state(
+                        device.scene_blend_space(),
+                    )),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &constants,
+                    ..Default::default()
+                },
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,

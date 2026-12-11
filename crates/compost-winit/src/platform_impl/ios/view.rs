@@ -4,7 +4,7 @@ use std::ptr::NonNull;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
-use objc2::{declare_class, msg_send, msg_send_id, mutability, sel, ClassType, DeclaredClass};
+use objc2::{ClassType, DeclaredClass, declare_class, msg_send, msg_send_id, mutability, sel};
 use objc2_foundation::{CGFloat, CGPoint, CGRect, MainThreadMarker, NSObject, NSSet};
 use objc2_ui_kit::{
     UICoordinateSpace, UIEvent, UIForceTouchCapability, UIGestureRecognizer,
@@ -64,6 +64,23 @@ declare_class!(
                 }),
             );
             let _: () = unsafe { msg_send![super(self), drawRect: rect] };
+        }
+
+        #[method(traitCollectionDidChange:)]
+        fn trait_collection_did_change(&self, previous: Option<&AnyObject>) {
+            let _: () = unsafe { msg_send![super(self), traitCollectionDidChange: previous] };
+            if let Some(window) = self.window() {
+                self.setNeedsDisplay();
+                if let Some(theme) = super::window::interface_theme(self) {
+                    app_state::handle_nonuser_event(
+                        MainThreadMarker::new().unwrap(),
+                        EventWrapper::StaticEvent(Event::WindowEvent {
+                            window_id: RootWindowId(window.id()),
+                            event: WindowEvent::ThemeChanged(theme),
+                        }),
+                    );
+                }
+            }
         }
 
         #[method(layoutSubviews)]

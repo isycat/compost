@@ -30,8 +30,7 @@ fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u
     return output;
 }
 
-@fragment
-fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+fn fragment_color(input: VertexOutput) -> vec4f {
     let tile = tiles[input.tile];
     let point = (input.position.xy - tile.position.xy) / tile.position.w;
     var distance = 1e20;
@@ -61,4 +60,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
 fn distanceToSegment(point: vec2<f32>, a: vec2<f32>, direction: vec2<f32>, t: f32) -> f32 {
     return length(point - a - direction * clamp(t, 0.0, 1.0));
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4f {
+    return compost_scene_output(fragment_color(input));
 }

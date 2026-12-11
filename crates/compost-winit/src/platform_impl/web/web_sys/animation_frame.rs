@@ -32,8 +32,8 @@ impl AnimationFrameHandler {
     }
 
     pub fn request(&self) {
-        if let Some(handle) = self.handle.take() {
-            self.window.cancel_animation_frame(handle).expect("Failed to cancel animation frame");
+        if self.handle.get().is_some() {
+            return;
         }
 
         let handle = self

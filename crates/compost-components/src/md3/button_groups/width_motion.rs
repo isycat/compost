@@ -4,12 +4,11 @@
 //!
 //! Expand an activated button while preserving the group's total width.
 
-use std::any::TypeId;
 
 use compost_foundation::modifier::InteractionState;
 use compost_ui::{
-    ParentDataModifierNode, PointerEventPass, PointerInput, PointerInputModifierNode, Px, State,
-    modifier::ParentDataMap, time::Instant,
+    PointerEventPass, PointerInput, PointerInputModifierNode, Px, State,
+    time::Instant,
 };
 
 use crate::animation::material_motion::{Scalar, Spec};
@@ -105,18 +104,6 @@ impl PointerInputModifierNode for WidthObserver {
 pub(super) struct WidthData {
     pub progress: f64,
     pub compression_limit: Px,
-}
-
-impl ParentDataModifierNode for WidthData {
-    fn equivalent(&self, other: &dyn ParentDataModifierNode) -> bool {
-        (other as &dyn std::any::Any)
-            .downcast_ref::<Self>()
-            .is_some_and(|other| self == other)
-    }
-
-    fn apply_parent_data(&self, data: &mut ParentDataMap) {
-        data.insert(TypeId::of::<Self>(), Box::new(*self));
-    }
 }
 
 pub(super) fn redistribute_widths(widths: &mut [Px], data: &[WidthData], ratio: f32) {

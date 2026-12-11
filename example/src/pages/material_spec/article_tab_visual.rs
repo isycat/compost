@@ -4,7 +4,7 @@ use compost_components::{
     shape_def::Shape,
 };
 use compost_foundation::modifier::ModifierExt as _;
-use compost_ui::{Asset, Color, Dp, Modifier, time::Instant};
+use compost_ui::{Asset, Color, Dp, Modifier, time::Instant, with_frame_time};
 
 use super::srgb;
 
@@ -52,6 +52,21 @@ pub(super) fn pill_color(progress: f32, hovered: bool, pressed: bool) -> Color {
     )
 }
 
+pub(super) async fn fade_in(mut update: impl FnMut(f32)) {
+    let start = with_frame_time(|now| now).await;
+    loop {
+        let progress = with_frame_time(|now| {
+            let elapsed = now.saturating_duration_since(start).as_secs_f32();
+            ((elapsed - 0.2) / 0.2).clamp(0.0, 1.0)
+        })
+        .await;
+        update(progress);
+        if progress >= 1.0 {
+            break;
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct SelectionMotion {
     from: f32,
@@ -96,21 +111,28 @@ impl SelectionMotion {
             self.value = self.target;
             return;
         }
-        let mut low = 0.0;
-        let mut high = 1.0;
-        for _ in 0..24 {
-            let t = (low + high) * 0.5;
-            let x = 0.6 * t * (1.0 - t) * (1.0 - t) + t * t * t;
-            if x < progress {
-                low = t;
-            } else {
-                high = t;
-            }
-        }
-        let t = (low + high) * 0.5;
-        let eased = t * t * (3.0 - 2.0 * t);
+        let eased = emphasized_decelerate(progress);
         self.value = (self.from + (self.target - self.from) * eased).clamp(0.0, 1.0);
     }
+}
+
+pub(super) fn emphasized_decelerate(progress: f32) -> f32 {
+    if progress <= 0.0 || progress >= 1.0 {
+        return progress.clamp(0.0, 1.0);
+    }
+    let mut low = 0.0;
+    let mut high = 1.0;
+    for _ in 0..24 {
+        let t = (low + high) * 0.5;
+        let x = 0.6 * t * (1.0 - t) * (1.0 - t) + t * t * t;
+        if x < progress {
+            low = t;
+        } else {
+            high = t;
+        }
+    }
+    let t = (low + high) * 0.5;
+    t * t * (3.0 - 2.0 * t)
 }
 
 pub(super) fn foreground(selected: bool, hovered: bool, pressed: bool) -> Color {

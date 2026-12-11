@@ -638,6 +638,7 @@ struct LayoutDirtyTracker {
     pending_transform_dirty_nodes: HashSet<u64>,
     pending_paint_dirty_nodes: HashSet<u64>,
     pending_pointer_dirty_nodes: HashSet<u64>,
+    pending_semantics_dirty_nodes: HashSet<u64>,
     state_reads: ReadDependencies<StateReadDependencyKey, PhaseReader>,
 }
 
@@ -648,6 +649,7 @@ pub(crate) enum ReadPhase {
     Place,
     Transform,
     Paint,
+    Semantics,
 }
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
@@ -663,6 +665,7 @@ pub(crate) struct LayoutDirtyNodes {
     pub parent_data_nodes: HashSet<u64>,
     pub transform_nodes: HashSet<u64>,
     pub paint_nodes: HashSet<u64>,
+    pub semantics_nodes: HashSet<u64>,
 }
 
 #[derive(Default)]
@@ -734,6 +737,7 @@ struct StateReadDependencyKey {
     // recycled and later reused for another state value.
     slot: SlotHandle,
     generation: u64,
+    session: u128,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -1061,8 +1065,24 @@ pub(crate) fn take_pointer_dirty_nodes() -> HashSet<u64> {
     })
 }
 
-fn track_state_read_dependency(slot: SlotHandle, generation: u64) {
+pub(crate) fn with_semantics_state_reader<R>(instance: u64, run: impl FnOnce() -> R) -> R {
+    struct ReaderGuard(Option<u64>);
+    impl Drop for ReaderGuard {
+        fn drop(&mut self) {
+            with_execution_context_mut(|context| context.semantics_state_reader = self.0);
+        }
+    }
+    let _guard = ReaderGuard(with_execution_context_mut(|context| {
+        context.semantics_state_reader.replace(instance)
+    }));
+    run()
+}
+
+fn track_state_read_dependency(key: StateReadDependencyKey) {
     let reader = with_execution_context(|context| {
+        if let Some(instance) = context.semantics_state_reader {
+            return Some((instance, Some(ReadPhase::Semantics)));
+        }
         let pointer = context.pointer_state_reader;
         let measured = context.measured_node_instance_key_stack.last().copied();
         let component = context.current_component_instance_stack.last().copied();
@@ -1080,7 +1100,6 @@ fn track_state_read_dependency(slot: SlotHandle, generation: u64) {
             .or(component)
             .map(|key| (key, Some(phase)))
     });
-    let key = StateReadDependencyKey { slot, generation };
     match reader {
         Some((instance_key, None)) => {
             with_state_read_dependency_tracker_mut(|tracker| tracker.record(key, instance_key));
@@ -1108,6 +1127,7 @@ fn mark_layout_state_readers_dirty(keys: &[StateReadDependencyKey]) -> bool {
                         ReadPhase::Transform => &mut tracker.pending_transform_dirty_nodes,
                         ReadPhase::Paint => &mut tracker.pending_paint_dirty_nodes,
                         ReadPhase::Pointer => &mut tracker.pending_pointer_dirty_nodes,
+                        ReadPhase::Semantics => &mut tracker.pending_semantics_dirty_nodes,
                     };
                     target.insert(reader.instance_key);
                     changed = true;
@@ -1136,6 +1156,7 @@ pub(crate) fn remove_layout_state_read_dependencies(instance_keys: &HashSet<u64>
             ReadPhase::Place,
             ReadPhase::Transform,
             ReadPhase::Paint,
+            ReadPhase::Semantics,
         ] {
             clear_phase_state_reads(instance_key, phase);
         }
@@ -1305,6 +1326,7 @@ struct FrameClockTracker {
     current_frame_time: Option<Instant>,
     previous_frame_time: Option<Instant>,
     frame_delta: Duration,
+    input_tick_pending: bool,
 }
 
 fn with_frame_clock_tracker<R>(f: impl FnOnce(&FrameClockTracker) -> R) -> R {
@@ -1320,6 +1342,7 @@ pub(crate) fn begin_frame_clock(now: Instant) {
         tracker.frame_origin.get_or_insert(now);
         tracker.previous_frame_time = tracker.current_frame_time;
         tracker.current_frame_time = Some(now);
+        tracker.input_tick_pending = false;
         tracker.frame_delta = tracker
             .previous_frame_time
             .map(|previous| now.saturating_duration_since(previous))
@@ -1364,13 +1387,27 @@ pub(crate) fn frame_clock_diagnostics() -> FrameClockDiagnostics {
     }
 }
 
-pub(crate) fn tick_frame_clock() {
+pub(crate) fn tick_frame_clock(defer_input: bool) {
     with_batched_state_writes(|| {
+        crate::time::wake_due();
         crate::dispatcher::flush();
         crate::async_dispatch::resume_frame_waiters();
+        if defer_input {
+            with_frame_clock_tracker_mut(|tracker| tracker.input_tick_pending = true);
+        } else {
+            crate::async_dispatch::resume_input_frame_waiters();
+        }
     });
 }
 
+pub(crate) fn tick_frame_clock_after_input() {
+    let pending = with_frame_clock_tracker(|tracker| tracker.input_tick_pending);
+    if pending && !CompostRuntime::with(|runtime| runtime.component_tree.has_deferred_layout_input())
+    {
+        with_frame_clock_tracker_mut(|tracker| tracker.input_tick_pending = false);
+        with_batched_state_writes(crate::async_dispatch::resume_input_frame_waiters);
+    }
+}
 pub(crate) fn frame_time() -> Instant {
     with_frame_clock_tracker(|tracker| tracker.current_frame_time).unwrap_or_else(Instant::now)
 }
@@ -1479,6 +1516,12 @@ pub(crate) fn begin_frame_layout_dirty_tracking() {
     });
 }
 
+pub(crate) fn request_transform_update(instance_key: u64) {
+    with_layout_dirty_tracker_mut(|tracker| {
+        tracker.pending_transform_dirty_nodes.insert(instance_key);
+    });
+}
+
 pub(crate) fn finalize_frame_layout_dirty_tracking() {
     with_layout_dirty_tracker_mut(|tracker| {
         tracker
@@ -1513,6 +1556,7 @@ pub(crate) fn take_layout_dirty_nodes() -> LayoutDirtyNodes {
             parent_data_nodes: std::mem::take(&mut tracker.pending_parent_data_dirty_nodes),
             transform_nodes: std::mem::take(&mut tracker.pending_transform_dirty_nodes),
             paint_nodes: std::mem::take(&mut tracker.pending_paint_dirty_nodes),
+            semantics_nodes: std::mem::take(&mut tracker.pending_semantics_dirty_nodes),
         }
     })
 }
@@ -1527,6 +1571,7 @@ pub(crate) fn has_pending_layout_invalidations() -> bool {
             || !tracker.pending_transform_dirty_nodes.is_empty()
             || !tracker.pending_paint_dirty_nodes.is_empty()
             || !tracker.pending_pointer_dirty_nodes.is_empty()
+            || !tracker.pending_semantics_dirty_nodes.is_empty()
     })
 }
 
@@ -1639,7 +1684,7 @@ impl<T> Hash for State<T> {
 impl<T> State<T> {
     fn from_slot(slot: SlotHandle, generation: u64) -> Self {
         Self {
-            session: crate::dispatcher::register_current(),
+            session: crate::dispatcher::current_session(),
             slot,
             generation,
             _marker: PhantomData,
@@ -1725,8 +1770,19 @@ where
     /// Execute a closure with a shared reference to the stored value.
     #[track_caller]
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        let key = StateReadDependencyKey {
+            session: self.session,
+            slot: self.slot,
+            generation: self.generation,
+        };
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if crate::session::current_session_identity() != Some(self.session)
+            && crate::owned_dialog::desktop::parent_session() == Some(self.session)
+        {
+            track_state_read_dependency(key);
+        }
         self.in_live_session(|| {
-            track_state_read_dependency(self.slot, self.generation);
+            track_state_read_dependency(key);
             let (value, guard) = borrow_state::<T>(self, false);
             // SAFETY: the guard holds a shared borrow count on this stable boxed
             // value. Removal marks the slot dead but defers its destruction until
@@ -1887,6 +1943,7 @@ where
                 keys.push(StateReadDependencyKey {
                     slot: state.slot,
                     generation: state.generation,
+                    session: state.session,
                 });
             }
 
@@ -1911,7 +1968,11 @@ where
 }
 
 fn publish_state_write(slot: SlotHandle, generation: u64) {
-    let key = StateReadDependencyKey { slot, generation };
+    let key = StateReadDependencyKey {
+        slot,
+        generation,
+        session: crate::session::current_session_identity().expect("active state session"),
+    };
     if with_state_write_batch(|batch| {
         if batch.depth == 0 {
             false
@@ -1963,6 +2024,32 @@ fn with_batched_state_writes<R>(run: impl FnOnce() -> R) -> R {
 }
 
 fn publish_state_writes(keys: &[StateReadDependencyKey]) {
+    invalidate_state_readers(keys);
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    with_runtime_globals(|globals| {
+        for &id in globals.owned_dialog_observers.borrow().iter() {
+            let keys = keys.to_vec();
+            crate::dispatcher::dispatch_to_session(id, move || invalidate_state_readers(&keys));
+        }
+    });
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+pub(crate) fn register_owned_dialog_observer(dialog: u128) {
+    with_runtime_globals(|globals| globals.owned_dialog_observers.borrow_mut().push(dialog));
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+pub(crate) fn unregister_owned_dialog_observer(dialog: u128) {
+    with_runtime_globals(|globals| {
+        globals
+            .owned_dialog_observers
+            .borrow_mut()
+            .retain(|id| *id != dialog)
+    });
+}
+
+fn invalidate_state_readers(keys: &[StateReadDependencyKey]) {
     if keys.is_empty() {
         return;
     }
@@ -1991,6 +2078,12 @@ fn publish_state_writes(keys: &[StateReadDependencyKey]) {
 }
 
 pub(crate) struct RuntimeGlobals {
+    #[cfg(any(
+        test,
+        feature = "testing",
+        all(feature = "headless", not(target_family = "wasm"))
+    ))]
+    pub(crate) frame_work: crate::work::FrameObserver,
     pub(crate) component_calls: ComponentCalls,
     pub(crate) context: ContextGlobals,
     slot_table: RefCell<SlotTable>,
@@ -2003,6 +2096,8 @@ pub(crate) struct RuntimeGlobals {
     frame_clock_tracker: RefCell<FrameClockTracker>,
     layout_dirty_tracker: RefCell<LayoutDirtyTracker>,
     state_write_batch: RefCell<StateWriteBatch>,
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    owned_dialog_observers: RefCell<Vec<u128>>,
     runtime: RefCell<CompostRuntime>,
 }
 
@@ -2020,6 +2115,12 @@ impl RuntimeGlobals {
     fn new() -> Self {
         Self {
             component_calls: ComponentCalls::default(),
+            #[cfg(any(
+                test,
+                feature = "testing",
+                all(feature = "headless", not(target_family = "wasm"))
+            ))]
+            frame_work: Default::default(),
             context: ContextGlobals::default(),
             slot_table: RefCell::new(SlotTable::default()),
             build_invalidation_tracker: RefCell::new(BuildInvalidationTracker::default()),
@@ -2033,6 +2134,8 @@ impl RuntimeGlobals {
             frame_clock_tracker: RefCell::new(FrameClockTracker::default()),
             layout_dirty_tracker: RefCell::new(LayoutDirtyTracker::default()),
             state_write_batch: RefCell::new(StateWriteBatch::default()),
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            owned_dialog_observers: RefCell::default(),
             runtime: RefCell::new(CompostRuntime::default()),
         }
     }
@@ -2118,6 +2221,7 @@ impl CompostRuntime {
         &mut self,
         accessibility: Option<AccessibilityNode>,
         handler: Option<AccessibilityActionHandler>,
+        observed_semantics: Option<Modifier>,
     ) {
         let Some(node_id) = current_node_id() else {
             debug_assert!(
@@ -2128,11 +2232,12 @@ impl CompostRuntime {
         };
         let metadatas = self.component_tree.metadatas_mut();
         if accessibility.is_some() || handler.is_some() {
-            metadatas
-                .entry_or_default(node_id)
-                .set_accessibility(accessibility, handler);
+            let metadata = metadatas.entry_or_default(node_id);
+            metadata.set_accessibility(accessibility, handler);
+            metadata.observed_semantics = observed_semantics;
         } else if let Some(metadata) = metadatas.get_mut(&node_id) {
             metadata.set_accessibility(None, None);
+            metadata.observed_semantics = None;
         }
     }
 
@@ -2232,6 +2337,12 @@ impl CompostRuntime {
             .focus_registration?;
         (registration.kind == FocusRegistrationKind::Group)
             .then(|| FocusGroupNode::from_handle_id(registration.id))
+    }
+
+    pub(crate) fn has_current_focus_registration(&self) -> bool {
+        self.component_tree
+            .current_node()
+            .is_some_and(|node| node.interaction().focus_registration.is_some())
     }
 
     pub(crate) fn set_current_focus_properties(&mut self, properties: FocusProperties) {
@@ -3496,6 +3607,13 @@ fn remember_render_slot_cell() -> (Rc<RenderSlotCell>, FunctorHandle, u64) {
 }
 
 pub(crate) fn invoke_callback_handle(handle: FunctorHandle) {
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    if crate::session::current_session_identity() != Some(handle.session)
+        && crate::owned_dialog::desktop::parent_session() == Some(handle.session)
+    {
+        crate::session::with_inactive_session(handle.session, || invoke_callback_handle(handle));
+        return;
+    }
     let callback = load_functor_cell::<CallbackCell>(handle).shared();
     callback();
 }
@@ -3514,6 +3632,11 @@ where
 pub(crate) fn invoke_render_slot_handle(handle: FunctorHandle) {
     let render = load_functor_cell::<RenderSlotCell>(handle).shared();
     render();
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+pub(crate) fn render_slot_snapshot(handle: FunctorHandle) -> Rc<dyn Fn()> {
+    load_functor_cell::<RenderSlotCell>(handle).shared()
 }
 
 pub(crate) fn remember_render_slot_with_handle<T, F>(render: F) -> FunctorHandle
@@ -3563,6 +3686,15 @@ where
     T: 'static,
     R: 'static,
 {
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    if crate::session::current_session_identity() != Some(handle.session)
+        && crate::owned_dialog::desktop::parent_session() == Some(handle.session)
+    {
+        return crate::session::with_inactive_session(handle.session, || {
+            invoke_callback_with_handle(handle, value)
+        })
+        .expect("owned dialog callback parent is closed");
+    }
     let callback = load_functor_cell::<CallbackWithCell<T, R>>(handle).shared();
     callback(value)
 }

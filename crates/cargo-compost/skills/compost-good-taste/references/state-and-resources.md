@@ -8,3 +8,4 @@
 - Tie composition-driven work to a key with `launch(key, future)` or `launch_once`. Start other work with `spawn(dispatcher, future)` and keep the returned `Task` where its lifetime belongs, such as a model field; dropping it cancels the work. Use `on(Dispatcher::Io, ...)` for blocking calls. States work the same on every thread, so set results directly; never block the UI thread on work that touches its states.
 - Keep mutable UI data in `State` or a model, and derive the UI from that data. Own external resources through components or services.
 - Drive custom animation with `launch` and `with_frame_time`, keyed by its target. Use event timestamps in input handlers and let components manage their own motion.
+- Await `with_input_frame_time` when the animation must incorporate pointer samples from the same frame before updating its value.

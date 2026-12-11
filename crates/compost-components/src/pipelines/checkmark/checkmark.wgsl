@@ -1,29 +1,32 @@
 struct CheckmarkInstance {
-    position: vec4f,
-    color: vec4f,
-    parameters: vec4f,
-    padding_screen: vec4f,
+    @location(0) position: vec4f,
+    @location(1) color: vec4f,
+    @location(2) parameters: vec4f,
+    @location(3) padding_screen: vec4f,
 };
 
-@group(0) @binding(0)
-var<storage, read> instances: array<CheckmarkInstance>;
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4f,
     @location(0) uv: vec2f,
-    @location(1) @interpolate(flat) instance: u32,
+    @location(1) @interpolate(flat) size: vec2f,
+    @location(2) @interpolate(flat) color: vec4f,
+    @location(3) @interpolate(flat) parameters: vec4f,
+    @location(4) @interpolate(flat) padding: vec2f,
 };
 
 @vertex
-fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32) -> VertexOutput {
+fn vs_main(@builtin(vertex_index) vertex: u32, data: CheckmarkInstance) -> VertexOutput {
     let quad = array<vec2f, 6>(vec2f(0.0, 1.0), vec2f(1.0, 1.0), vec2f(1.0, 0.0), vec2f(0.0, 1.0), vec2f(1.0, 0.0), vec2f(0.0, 0.0));
-    let data = instances[index];
     let uv = quad[vertex];
     let pixel = data.position.xy + uv * data.position.zw;
     var out: VertexOutput;
     out.clip_position = vec4f(pixel.x / data.padding_screen.z * 2.0 - 1.0, 1.0 - pixel.y / data.padding_screen.w * 2.0, 0.0, 1.0);
     out.uv = uv;
-    out.instance = index;
+    out.size = data.position.zw;
+    out.color = data.color;
+    out.parameters = data.parameters;
+    out.padding = data.padding_screen.xy;
     return out;
 }
 
@@ -67,20 +70,18 @@ fn get_path_length_at_point(p: vec2f, line1_start: vec2f, line1_end: vec2f, line
     }
 }
 
-@fragment
-fn fs_main(in: VertexOutput) -> @location(0) vec4f {
-    let data = instances[in.instance];
-    let size = data.position.zw;
-    let color = data.color;
-    let stroke_width = data.parameters.x;
-    let progress = data.parameters.y;
-    let padding = data.padding_screen.xy;
+fn fragment_color(in: VertexOutput) -> vec4f {
+    let size = in.size;
+    let color = in.color;
+    let stroke_width = in.parameters.x;
+    let progress = in.parameters.y;
+    let padding = in.padding;
 
-    if (data.parameters.w > 0.5) {
+    if (in.parameters.w > 0.5) {
         if (progress <= 0.0) {
             return vec4f(0.0);
         }
-        let morph = data.parameters.z;
+        let morph = in.parameters.z;
         let p = in.uv * size;
         let start = vec2f(0.25, 0.5) * size;
         let joint = mix(vec2f(0.4, 0.65), vec2f(0.5, 0.5), morph) * size;
@@ -103,7 +104,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     let scale = min(padded_size.x, padded_size.y);
     let center_offset = (padded_size - scale) * 0.5;
 
-    let morph = data.parameters.z;
+    let morph = in.parameters.z;
     let line1_start = mix(vec2f(-0.35, -0.1), vec2f(-0.375, 0.0), morph) * scale + center_offset;
     let line1_end = mix(vec2f(-0.05, -0.35), vec2f(0.0, 0.0), morph) * scale + center_offset;
 
@@ -129,4 +130,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     let final_alpha = select(0.0, alpha, should_draw) * color.a;
 
     return vec4f(color.rgb, final_alpha);
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4f {
+    return compost_scene_output(fragment_color(input));
 }

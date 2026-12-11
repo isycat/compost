@@ -3,7 +3,9 @@
 //! ## Usage
 //!
 //! Use to organize related destinations into a horizontal tab strip.
-use std::any::TypeId;
+use std::time::Duration;
+
+use std::cell::RefCell;
 
 use compost_foundation::{
     modifier::{InteractionState, ModifierExt as _, SemanticsArgs},
@@ -11,31 +13,37 @@ use compost_foundation::{
 };
 use compost_ui::{
     AxisConstraint, Callback, CallbackWith, Color, ComputedData, Constraint, Dp, FocusProperties,
-    FocusRequester, FocusState, LayoutResult, MeasurementError, Modifier, ParentDataMap,
-    ParentDataModifierNode, Px, PxPosition, RenderSlot, RenderSlotWith, State,
+    FocusRequester, FocusState, LayoutResult, MeasurementError, Modifier,
+    Px, PxPosition, RenderSlot, RenderSlotWith, State,
     accesskit::Role,
-    compost, focus, launch_once,
-    layout::MeasureScope,
+    compost,
+    context::provide_context,
+    focus, launch,
+    layout::{MeasureScope, layout},
     modifier::{FocusModifierExt as _, ModifierCapabilityExt as _},
     remember,
     time::Instant,
-    use_context,
+    use_context, with_frame_time,
 };
 
 use crate::{
-    alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
-    animation::{Animatable, run_frames},
+    alignment::Alignment,
+    animation::{
+        Animatable,
+        color_motion::ColorMotion,
+        cubic_bezier_easing,
+        material_motion::{Spec, TweenEasing},
+        run_frames,
+    },
     boxed::boxed,
-    column::column,
     md3::{
         icon::icon as icon_component,
         surface::surface,
-        text::text as text_component,
+        text::{TextAlign, text as text_component},
         theme::{ContentColor, MaterialAlpha, MaterialColorScheme, MaterialTheme},
     },
     painter::Painter,
     shape_def::{RoundedCorner, Shape},
-    spacer::spacer,
 };
 
 use navigation::{TabFocusData, TabListSemantics, TabNavigation};
@@ -68,6 +76,35 @@ pub enum TabActivationMode {
     Automatic,
 }
 
+/// Motion used for selection color and the indicator.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TabsMotion {
+    /// Use the Material spatial and effects springs.
+    #[default]
+    Spring,
+    /// Use the timed Material tab transitions.
+    Tween,
+}
+
+impl TabsMotion {
+    fn content_spec(self, selected: bool) -> Spec {
+        match (self, selected) {
+            (Self::Spring, true) => Spec::Effects,
+            (Self::Spring, false) => Spec::FastEffects,
+            (Self::Tween, true) => Spec::Tween {
+                delay: Duration::from_millis(100),
+                duration: Duration::from_millis(150),
+                easing: TweenEasing::Linear,
+            },
+            (Self::Tween, false) => Spec::Tween {
+                delay: Duration::ZERO,
+                duration: Duration::from_millis(100),
+                easing: TweenEasing::Linear,
+            },
+        }
+    }
+}
+
 /// Material Design 3 defaults for [`tabs`].
 pub struct TabsDefaults;
 
@@ -93,7 +130,7 @@ impl TabsDefaults {
     /// Default edge padding applied to scrollable tab rows.
     pub const SCROLLABLE_EDGE_PADDING: Dp = Dp(52.0);
     /// Default height for a tab that shows both icon and text.
-    pub const LARGE_TAB_HEIGHT: Dp = Dp(64.0);
+    pub const LARGE_TAB_HEIGHT: Dp = Dp(72.0);
 
     /// Default disabled content color.
     pub fn disabled_content_color(scheme: &MaterialColorScheme) -> Color {
@@ -113,6 +150,8 @@ struct Spring1D {
     value: f32,
     velocity: f32,
     target: f32,
+    origin: f32,
+    elapsed: f32,
 }
 
 impl Spring1D {
@@ -121,6 +160,8 @@ impl Spring1D {
             value,
             velocity: 0.0,
             target: value,
+            origin: value,
+            elapsed: 0.0,
         }
     }
 
@@ -128,10 +169,16 @@ impl Spring1D {
         self.value = value;
         self.target = value;
         self.velocity = 0.0;
+        self.origin = value;
+        self.elapsed = 0.0;
     }
 
     fn set_target(&mut self, target: f32) {
-        self.target = target;
+        if self.target != target {
+            self.origin = self.value;
+            self.elapsed = 0.0;
+            self.target = target;
+        }
     }
 
     fn update(&mut self, dt: f32, stiffness: f32, damping_ratio: f32) {
@@ -152,12 +199,28 @@ impl Spring1D {
         }
     }
 
+    fn update_tween(&mut self, dt: f32) {
+        self.elapsed += dt;
+        let progress = self.elapsed / 0.250;
+        if progress >= 1.0 {
+            self.snap_to(self.target);
+        } else {
+            let fraction = cubic_bezier_easing(progress, 0.4, 0.0, 0.2, 1.0);
+            self.value = self.origin + (self.target - self.origin) * fraction;
+        }
+    }
+
     fn value_px(self) -> Px {
         Px::saturating_from_f32(self.value)
     }
 
-    fn is_animating(self) -> bool {
-        (self.value - self.target).abs() >= 0.5 || self.velocity.abs() >= 0.5
+    fn is_animating(self, motion: TabsMotion) -> bool {
+        match motion {
+            TabsMotion::Spring => {
+                (self.value - self.target).abs() >= 0.5 || self.velocity.abs() >= 0.5
+            }
+            TabsMotion::Tween => self.value != self.target,
+        }
     }
 }
 
@@ -173,17 +236,15 @@ struct TabsController {
     focused_requester: Option<FocusRequester>,
     pending_focus: Option<FocusRequester>,
     activation_mode: TabActivationMode,
+    motion: TabsMotion,
     active_tab: usize,
-    indicator_x: Spring1D,
-    indicator_width: Spring1D,
-    tab_row_scroll_offset: Spring1D,
     tab_row_scroll_max: Px,
     tab_row_scroll_user_overridden: bool,
     tab_bar_height: Px,
-    last_frame: Option<Instant>,
     indicator_initialized: bool,
     tab_row_scroll_initialized: bool,
-    pending_retarget_frame: bool,
+    motion_request: u64,
+    animation: RefCell<TabsAnimation>,
 }
 
 impl TabsController {
@@ -194,17 +255,15 @@ impl TabsController {
             focused_requester: None,
             pending_focus: None,
             activation_mode: TabActivationMode::Manual,
+            motion: TabsMotion::default(),
             active_tab: initial_tab,
-            indicator_x: Spring1D::new(0.0),
-            indicator_width: Spring1D::new(0.0),
-            tab_row_scroll_offset: Spring1D::new(0.0),
             tab_row_scroll_max: Px(0),
             tab_row_scroll_user_overridden: false,
             tab_bar_height: Px(0),
-            last_frame: None,
             indicator_initialized: false,
             tab_row_scroll_initialized: false,
-            pending_retarget_frame: false,
+            motion_request: 0,
+            animation: RefCell::new(TabsAnimation::default()),
         }
     }
 
@@ -216,20 +275,21 @@ impl TabsController {
         if index != self.active_tab {
             self.active_tab = index;
             self.tab_row_scroll_user_overridden = false;
-            self.pending_retarget_frame = true;
-            self.last_frame = None;
+            self.animation.get_mut().last_frame = None;
         }
     }
 
     fn update_density(&mut self, density: f64) {
         let ratio = density / self.density;
+        let animation = self.animation.get_mut();
         for spring in [
-            &mut self.indicator_x,
-            &mut self.indicator_width,
-            &mut self.tab_row_scroll_offset,
+            &mut animation.indicator_x,
+            &mut animation.indicator_width,
+            &mut animation.tab_row_scroll_offset,
         ] {
             spring.value = (f64::from(spring.value) * ratio) as f32;
             spring.target = (f64::from(spring.target) * ratio) as f32;
+            spring.origin = (f64::from(spring.origin) * ratio) as f32;
             spring.velocity = (f64::from(spring.velocity) * ratio) as f32;
         }
         self.tab_row_scroll_max = Px((f64::from(self.tab_row_scroll_max.0) * ratio) as i32);
@@ -265,11 +325,8 @@ impl TabsController {
 
     fn set_tab_row_scroll_bounds(&mut self, max: Px) {
         self.tab_row_scroll_max = max.max(Px(0));
-        let clamped = self
-            .tab_row_scroll_offset
-            .value
-            .clamp(0.0, self.tab_row_scroll_max.to_f32());
-        self.tab_row_scroll_offset.snap_to(clamped);
+        let scroll = &mut self.animation.get_mut().tab_row_scroll_offset;
+        scroll.snap_to(scroll.value.clamp(0.0, self.tab_row_scroll_max.to_f32()));
     }
 
     fn tab_row_scroll_max(&self) -> Px {
@@ -286,72 +343,108 @@ impl TabsController {
 
     fn set_tab_row_scroll_immediate(&mut self, value: Px) {
         let value = value.max(Px(0)).min(self.tab_row_scroll_max);
-        self.tab_row_scroll_offset.snap_to(value.to_f32());
+        self.animation
+            .get_mut()
+            .tab_row_scroll_offset
+            .snap_to(value.to_f32());
         self.tab_row_scroll_initialized = true;
         self.tab_row_scroll_user_overridden = true;
     }
 
     fn set_tab_row_scroll_target(&mut self, target: Px) {
-        self.pending_retarget_frame = false;
         let target = target.max(Px(0)).min(self.tab_row_scroll_max);
+        let animation = self.animation.get_mut();
         if !self.tab_row_scroll_initialized {
-            self.tab_row_scroll_offset.snap_to(target.to_f32());
+            animation.tab_row_scroll_offset.snap_to(target.to_f32());
             self.tab_row_scroll_initialized = true;
         } else {
-            self.last_frame = None;
-            self.tab_row_scroll_offset.set_target(target.to_f32());
+            animation.last_frame = None;
+            animation.tab_row_scroll_offset.set_target(target.to_f32());
+            self.motion_request = self.motion_request.wrapping_add(1);
         }
-    }
-
-    fn tab_row_scroll_px(&self) -> Px {
-        self.tab_row_scroll_offset.value_px()
     }
 
     fn set_indicator_targets(&mut self, width: Px, x: Px) {
-        self.pending_retarget_frame = false;
         let width = width.max(Px(0)).to_f32();
         let x = x.to_f32();
+        let animation = self.animation.get_mut();
         if !self.indicator_initialized {
-            self.indicator_width.snap_to(width);
-            self.indicator_x.snap_to(x);
+            animation.indicator_width.snap_to(width);
+            animation.indicator_x.snap_to(x);
             self.indicator_initialized = true;
         } else {
-            self.last_frame = None;
-            self.indicator_width.set_target(width);
-            self.indicator_x.set_target(x);
+            animation.last_frame = None;
+            animation.indicator_width.set_target(width);
+            animation.indicator_x.set_target(x);
+            self.motion_request = self.motion_request.wrapping_add(1);
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct TabsAnimation {
+    indicator_x: Spring1D,
+    indicator_width: Spring1D,
+    tab_row_scroll_offset: Spring1D,
+    last_frame: Option<Instant>,
+}
+
+impl Default for TabsAnimation {
+    fn default() -> Self {
+        Self {
+            indicator_x: Spring1D::new(0.0),
+            indicator_width: Spring1D::new(0.0),
+            tab_row_scroll_offset: Spring1D::new(0.0),
+            last_frame: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct TabsGeometry {
+    indicator_x: Px,
+    indicator_width: Px,
+    scroll: Px,
+}
+
+impl TabsAnimation {
+    fn geometry(&self) -> TabsGeometry {
+        TabsGeometry {
+            indicator_x: self.indicator_x.value_px(),
+            indicator_width: self.indicator_width.value_px().max(Px(0)),
+            scroll: self.tab_row_scroll_offset.value_px(),
         }
     }
 
-    fn indicator_width_px(&self) -> Px {
-        self.indicator_width.value_px().max(Px(0))
-    }
-
-    fn indicator_x_px(&self) -> Px {
-        self.indicator_x.value_px()
-    }
-
-    fn advance(&mut self, now: Instant) {
-        let dt = self.last_frame.map_or(1.0 / 60.0, |last| {
+    fn advance(&mut self, motion: TabsMotion, now: Instant) {
+        let first = if motion == TabsMotion::Tween {
+            0.0
+        } else {
+            1.0 / 60.0
+        };
+        let dt = self.last_frame.map_or(first, |last| {
             now.saturating_duration_since(last).as_secs_f32()
         });
         self.last_frame = Some(now);
 
-        self.indicator_x
-            .update(dt, DEFAULT_SPATIAL_STIFFNESS, DEFAULT_SPATIAL_DAMPING_RATIO);
-        self.indicator_width
-            .update(dt, DEFAULT_SPATIAL_STIFFNESS, DEFAULT_SPATIAL_DAMPING_RATIO);
-        self.tab_row_scroll_offset.update(
-            dt,
-            DEFAULT_SPATIAL_STIFFNESS,
-            DEFAULT_SPATIAL_DAMPING_RATIO,
-        );
+        for axis in [
+            &mut self.indicator_x,
+            &mut self.indicator_width,
+            &mut self.tab_row_scroll_offset,
+        ] {
+            match motion {
+                TabsMotion::Spring => {
+                    axis.update(dt, DEFAULT_SPATIAL_STIFFNESS, DEFAULT_SPATIAL_DAMPING_RATIO)
+                }
+                TabsMotion::Tween => axis.update_tween(dt),
+            }
+        }
     }
 
-    fn has_pending_animation_frame(&self) -> bool {
-        self.pending_retarget_frame
-            || self.indicator_x.is_animating()
-            || self.indicator_width.is_animating()
-            || self.tab_row_scroll_offset.is_animating()
+    fn is_animating(&self, motion: TabsMotion) -> bool {
+        self.indicator_x.is_animating(motion)
+            || self.indicator_width.is_animating(motion)
+            || self.tab_row_scroll_offset.is_animating(motion)
     }
 }
 
@@ -368,10 +461,10 @@ struct TabsConfig {
     modifier: Modifier,
     variant: TabsVariant,
     indicator_color: Color,
+    indicator: Option<RenderSlot>,
     container_color: Color,
     active_content_color: Color,
     inactive_content_color: Color,
-    inactive_interaction_color: Color,
     indicator_height: Dp,
     indicator_min_width: Dp,
     indicator_max_width: Option<Dp>,
@@ -394,9 +487,9 @@ pub struct TabRow {
     enabled: bool,
     active_content_color: Color,
     inactive_content_color: Color,
-    inactive_interaction_color: Color,
     disabled_content_color: Color,
     ripple_color: Color,
+    motion: TabsMotion,
     min_tab_height: Dp,
     tab_padding: Dp,
 }
@@ -404,17 +497,16 @@ pub struct TabRow {
 #[derive(Clone, PartialEq)]
 enum TabTitle {
     Custom(RenderSlot),
-    Label { text: String, icon: Option<Painter> },
+    Label {
+        text: Option<String>,
+        icon: Option<Painter>,
+        text_content: Option<RenderSlot>,
+        icon_content: Option<RenderSlot>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq)]
 struct TabIndicatorPadding(Dp);
-
-impl ParentDataModifierNode for TabIndicatorPadding {
-    fn apply_parent_data(&self, data: &mut ParentDataMap) {
-        data.insert(TypeId::of::<Self>(), Box::new(*self));
-    }
-}
 
 #[derive(Clone, Copy, PartialEq)]
 struct TabActivation {
@@ -503,6 +595,8 @@ impl TabBuilder {
 ///   The slot owns its content padding.
 /// - `label` — built-in Material text label for the tab.
 /// - `icon` — built-in Material icon for the tab.
+/// - `text_content` and `icon_content` — custom content for the standard
+///   Material text and icon positions, used when no custom title is supplied.
 /// - `accessibility_label` — accessible name override. Authors must provide a
 ///   nonempty name for icon-only tabs and non-text custom titles.
 #[compost]
@@ -512,6 +606,8 @@ pub fn tab(
     #[prop(skip_setter)] title_slot: Option<RenderSlot>,
     #[prop(skip_setter)] label_text: Option<String>,
     #[prop(skip_setter)] label_icon: Option<Painter>,
+    text_content: Option<RenderSlot>,
+    icon_content: Option<RenderSlot>,
     on_click: Option<Callback>,
     #[prop(into)] accessibility_label: Option<String>,
 ) {
@@ -527,17 +623,16 @@ pub fn tab(
     if live_activation.with(|value| value != &activation) {
         live_activation.set(activation);
     }
-    let selected = controller.with(|controller| {
-        controller
+    let active_tab = controller.with(|controller| {
+        let index = controller
             .targets
             .iter()
-            .position(|target| target.requester == focus_requester)
-            == Some(controller.active_tab())
+            .position(|target| target.requester == focus_requester);
+        index.map(|index| index == controller.active_tab())
     });
+    let selected = active_tab.unwrap_or(false);
     let enabled = composition.enabled && enabled.unwrap_or(true);
     let interaction = remember(InteractionState::new);
-    let interacting = focus_requester.is_focus_visible()
-        || interaction.with(|interaction| interaction.is_hovered() || interaction.is_pressed());
     let activate = Callback::new(move || {
         let index = controller.with(|controller| {
             controller
@@ -560,36 +655,54 @@ pub fn tab(
     });
     let title = if let Some(title_slot) = title_slot {
         TabTitle::Custom(title_slot)
-    } else if label_text.is_some() || label_icon.is_some() {
+    } else if label_text.is_some()
+        || label_icon.is_some()
+        || text_content.is_some()
+        || icon_content.is_some()
+    {
         TabTitle::Label {
-            text: label_text.unwrap_or_default(),
+            text: label_text,
             icon: label_icon,
+            text_content,
+            icon_content,
         }
     } else {
-        panic!("tab requires title(), label(), icon(), or label_with_icon()");
+        panic!("tab requires title, text, or icon content");
     };
     let accessibility_label = accessibility_label.or_else(|| match &title {
-        TabTitle::Label { text, .. } if !text.trim().is_empty() => Some(text.clone()),
+        TabTitle::Label {
+            text: Some(text), ..
+        } if !text.trim().is_empty() => Some(text.clone()),
         _ => None,
     });
-    let label_color = if !enabled {
+    let target_color = if !enabled {
         composition.disabled_content_color
     } else if selected {
         composition.active_content_color
-    } else if interacting {
-        composition.inactive_interaction_color
     } else {
         composition.inactive_content_color
     };
-    let tab_height = match &title {
-        TabTitle::Label {
-            text,
-            icon: Some(_),
-        } if !text.is_empty() => Dp(TabsDefaults::LARGE_TAB_HEIGHT
-            .0
-            .max(composition.min_tab_height.0)),
-        _ => composition.min_tab_height,
-    };
+    let color = remember(|| ColorMotion::new(target_color));
+    let mounted_color = remember(|| active_tab.is_some());
+    if active_tab.is_some() && !mounted_color.get() {
+        mounted_color.set(true);
+        color.set(ColorMotion::new(target_color));
+    }
+    let motion = composition.motion;
+    launch((target_color, selected, enabled, motion), async move {
+        let spec = motion.content_spec(selected);
+        let now = with_frame_time(|now| now).await;
+        color.with_mut(|motion| motion.retarget(target_color, spec, now, !enabled));
+        if color.with(ColorMotion::is_animating) {
+            run_frames(color, |motion, now| {
+                motion.advance(now);
+                motion.is_animating()
+            })
+            .await;
+        }
+    });
+
+    let tab_height = composition.min_tab_height;
     tab_trigger().args(TabTriggerArgs {
         controller,
         interaction,
@@ -598,12 +711,9 @@ pub fn tab(
         selected,
         on_click: Some(activate),
         focus_requester,
-        label_color,
-        ripple_color: if selected {
-            composition.ripple_color
-        } else {
-            composition.inactive_interaction_color
-        },
+        animated_color: enabled.then_some(color),
+        target_color,
+        ripple_color: composition.ripple_color,
         tab_height,
         tab_padding: composition.tab_padding,
         accessibility_label,
@@ -645,132 +755,149 @@ pub fn tab(
 pub fn tab_label(
     #[prop(into)] text: Option<String>,
     #[prop(into)] icon: Option<Painter>,
+    text_content: Option<RenderSlot>,
+    icon_content: Option<RenderSlot>,
     horizontal_text_padding: Option<Dp>,
     icon_size: Option<Dp>,
 ) {
-    let text = text.unwrap_or_default();
-    let has_icon = icon.is_some();
-    let has_text = !text.is_empty();
+    let has_icon = icon_content.is_some() || icon.is_some();
+    let has_text = text_content.is_some() || text.is_some();
     let icon_size = icon_size.unwrap_or(Dp(24.0));
-    let horizontal_padding = horizontal_text_padding.unwrap_or(TabsDefaults::TAB_PADDING);
-    let current = TabLabelContent {
-        text,
-        icon,
-        icon_size,
-    };
-    let live = remember(|| current.clone());
-    if live.with(|value| value != &current) {
-        live.set(current);
-    }
-    let small_height = TabsDefaults::MIN_TAB_HEIGHT;
-    let large_height = TabsDefaults::LARGE_TAB_HEIGHT;
-    let container_height = if has_icon && has_text {
-        large_height
-    } else {
-        small_height
-    };
+    let padding = horizontal_text_padding.unwrap_or(TabsDefaults::TAB_PADDING);
+    let style = use_context::<MaterialTheme>()
+        .map(|theme| theme.get().typography.title_small)
+        .unwrap_or_else(|| MaterialTheme::default().typography.title_small);
 
-    let modifier = Modifier::new()
-        .constrain(
-            Some(AxisConstraint::NONE),
-            Some(AxisConstraint::exact(container_height.into())),
-        )
-        .padding_symmetric(horizontal_padding, Dp(0.0));
-
-    boxed()
-        .alignment(Alignment::Center)
-        .modifier(modifier)
-        .children(move || {
-            let current = live.get();
-            let has_icon = current.icon.is_some();
-            let has_text = !current.text.is_empty();
-            let content_color = use_context::<ContentColor>()
-                .map(|color| color.get().current)
-                .unwrap_or_else(|| ContentColor::default().current);
-            let style = use_context::<MaterialTheme>()
-                .expect("MaterialTheme must be provided")
-                .get()
-                .typography
-                .title_small;
-            {
-                if has_icon && has_text {
-                    column()
-                        .main_axis_alignment(MainAxisAlignment::Center)
-                        .cross_axis_alignment(CrossAxisAlignment::Center)
-                        .modifier(Modifier::new())
-                        .children(move || {
-                            let current = live.get();
-                            let content_color = use_context::<ContentColor>()
-                                .map(|color| color.get().current)
-                                .unwrap_or_else(|| ContentColor::default().current);
-                            let style = use_context::<MaterialTheme>()
-                                .expect("MaterialTheme must be provided")
-                                .get()
-                                .typography
-                                .title_small;
-                            {
-                                if let Some(ic) = current.icon {
-                                    icon_component()
-                                        .painter(ic)
-                                        .size(current.icon_size)
-                                        .tint(content_color);
-                                }
-                            };
-                            {
-                                spacer().modifier(Modifier::new().constrain(
-                                    Some(AxisConstraint::exact(Px(0))),
-                                    Some(AxisConstraint::exact(Dp(2.0).into())),
-                                ));
-                            };
-                            {
-                                text_component(current.text)
-                                    .color(content_color)
-                                    .style(style);
-                            };
+    layout(TabLabelLayout { has_text, has_icon }).child(move || {
+        if has_text {
+            let text_content = text_content.clone();
+            let text = text.clone();
+            boxed()
+                .modifier(Modifier::new().padding_symmetric(padding, Dp::ZERO))
+                .children(move || {
+                    let text_content = text_content.clone();
+                    let text = text.clone();
+                    provide_context(style, move || {
+                        let text_content = text_content.clone();
+                        let text = text.clone();
+                        provide_context(TextAlign::Center, move || {
+                            if let Some(content) = &text_content {
+                                content.render();
+                            } else if let Some(text) = &text {
+                                text_component(text.clone());
+                            }
                         });
-                } else if has_icon {
-                    if let Some(ic) = current.icon {
-                        icon_component()
-                            .painter(ic)
-                            .size(current.icon_size)
-                            .tint(content_color);
-                    }
-                } else if has_text {
-                    text_component(current.text)
-                        .color(content_color)
-                        .style(style);
+                    });
+                });
+        }
+        if has_icon {
+            let icon_content = icon_content.clone();
+            let icon = icon.clone();
+            boxed().children(move || {
+                if let Some(content) = &icon_content {
+                    content.render();
+                } else if let Some(icon) = &icon {
+                    icon_component().painter(icon.clone()).size(icon_size);
                 }
-            };
-        });
+            });
+        }
+    });
 }
 
 #[derive(Clone, PartialEq)]
-struct TabLabelContent {
-    text: String,
-    icon: Option<Painter>,
-    icon_size: Dp,
+struct TabLabelLayout {
+    has_text: bool,
+    has_icon: bool,
+}
+
+impl compost_ui::LayoutPolicy for TabLabelLayout {
+    fn measure_eq(&self, other: &Self) -> bool {
+        self == other
+    }
+
+    fn measure(&self, scope: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
+        let parent = scope.parent_constraint();
+        let width = parent.width();
+        let height = parent.height();
+        let children = scope.children();
+        let text = if self.has_text {
+            children
+                .first()
+                .map(|child| {
+                    child.measure(
+                        scope,
+                        &Constraint::new(
+                            width,
+                            AxisConstraint::new(Px::ZERO, height.resolve_max()),
+                        ),
+                    )
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        let icon = if self.has_icon {
+            children
+                .get(usize::from(self.has_text))
+                .map(|child| child.measure(scope, &Constraint::new(width, height)))
+                .transpose()?
+        } else {
+            None
+        };
+        let content_width = text
+            .map_or(Px::ZERO, |child| child.width)
+            .max(icon.map_or(Px::ZERO, |child| child.width));
+        let content_height = text.map_or(Px::ZERO, |child| child.height)
+            + icon.map_or(Px::ZERO, |child| child.height);
+        let spec_height = if text.is_some() && icon.is_some() {
+            TabsDefaults::LARGE_TAB_HEIGHT
+        } else {
+            TabsDefaults::MIN_TAB_HEIGHT
+        };
+        let icon_to_baseline = Dp(20.0).to_px();
+        let size = ComputedData {
+            width: width.clamp(content_width),
+            height: height.clamp(spec_height.to_px().max(content_height + icon_to_baseline)),
+        };
+        let mut result = LayoutResult::new(size);
+        match (text, icon) {
+            (Some(text), Some(icon)) => {
+                let text_baselines = text.text_baselines();
+                let first = text_baselines.first.unwrap_or(text.height);
+                let last = text_baselines.last.unwrap_or(first);
+                let baseline_to_indicator = if first == last { Dp(14.0) } else { Dp(6.0) };
+                let text_y = size.height - last - baseline_to_indicator.to_px() - Dp(3.0).to_px();
+                let icon_y = text_y + first - icon.height - icon_to_baseline;
+                result.place_child(
+                    text,
+                    PxPosition::new(Px((size.width.0 - text.width.0) / 2), text_y),
+                );
+                result.place_child(
+                    icon,
+                    PxPosition::new(Px((size.width.0 - icon.width.0) / 2), icon_y),
+                );
+            }
+            (Some(content), None) | (None, Some(content)) => {
+                let x = Px((size.width.0 - content.width.0) / 2);
+                let y = Px((size.height.0 - content.height.0) / 2);
+                result.place_child(content, PxPosition::new(x, y));
+            }
+            (None, None) => {}
+        }
+        Ok(result)
+    }
 }
 
 #[derive(Clone)]
 struct TabsLayout {
     args: TabsConfig,
+    geometry: State<TabsGeometry>,
     controller: State<TabsController>,
-    tab_row_scroll_px: Px,
-    indicator_x_px: Px,
-    indicator_width_px: Px,
-    focused_requester: Option<FocusRequester>,
-    active_tab: usize,
-    scroll_user_overridden: bool,
 }
 
 impl PartialEq for TabsLayout {
     fn eq(&self, other: &Self) -> bool {
-        self.tab_row_scroll_px == other.tab_row_scroll_px
-            && self.focused_requester == other.focused_requester
-            && self.active_tab == other.active_tab
-            && self.scroll_user_overridden == other.scroll_user_overridden
-            && self.indicator_x_px == other.indicator_x_px
-            && self.indicator_width_px == other.indicator_width_px
+        self.args.selected == other.args.selected
             && self.args.variant == other.args.variant
             && self.args.indicator_height == other.args.indicator_height
             && self.args.indicator_min_width == other.args.indicator_min_width
@@ -832,15 +959,7 @@ impl compost_ui::LayoutPolicy for TabsLayout {
         let indicator_min_width: Px = self.args.indicator_min_width.into();
         let available_width = parent_constraint.width.resolve_max();
 
-        let is_scrollable = self.args.scrollable
-            || available_width.is_none()
-            || available_width.is_some_and(|width| {
-                width.0
-                    < TabsDefaults::MIN_TAB_HEIGHT
-                        .to_px()
-                        .0
-                        .saturating_mul(num_tabs as i32)
-            });
+        let is_scrollable = self.args.scrollable || available_width.is_none();
         let match_content_size = matches!(self.args.variant, TabsVariant::Primary);
 
         let (
@@ -858,14 +977,7 @@ impl compost_ui::LayoutPolicy for TabsLayout {
             } else {
                 Px(final_width.0 / num_tabs as i32)
             };
-            let remainder = if num_tabs == 0 {
-                0
-            } else {
-                final_width.0 % num_tabs as i32
-            };
-            let tab_widths = (0..num_tabs)
-                .map(|index| tab_width + Px(i32::from((index as i32) < remainder)))
-                .collect::<Vec<_>>();
+            let tab_widths = vec![tab_width; num_tabs];
 
             let mut titles_max_height = Px(0);
             for (index, &title_id) in title_ids.iter().enumerate() {
@@ -987,11 +1099,8 @@ impl compost_ui::LayoutPolicy for TabsLayout {
                 if c.tab_row_scroll_max != max_scroll {
                     return true;
                 }
-                let clamped = c
-                    .tab_row_scroll_offset
-                    .value
-                    .clamp(0.0, max_scroll.to_f32());
-                (c.tab_row_scroll_offset.value - clamped).abs() > f32::EPSILON
+                let value = c.animation.borrow().tab_row_scroll_offset.value;
+                !(0.0..=max_scroll.to_f32()).contains(&value)
             });
             if should_update_scroll_bounds {
                 self.controller
@@ -1020,7 +1129,9 @@ impl compost_ui::LayoutPolicy for TabsLayout {
             let should_update_tab_row_scroll_target = self.controller.with(|c| {
                 !c.tab_row_scroll_user_overridden
                     && (!c.tab_row_scroll_initialized
-                        || (c.tab_row_scroll_offset.target - scroll_target.to_f32()).abs()
+                        || (c.animation.borrow().tab_row_scroll_offset.target
+                            - scroll_target.to_f32())
+                        .abs()
                             > f32::EPSILON)
             });
             if should_update_tab_row_scroll_target {
@@ -1029,13 +1140,7 @@ impl compost_ui::LayoutPolicy for TabsLayout {
             }
         }
 
-        let current_scroll_px = if is_scrollable {
-            self.controller.with(|c| c.tab_row_scroll_px())
-        } else {
-            Px(0)
-        };
-
-        let (indicator_width, indicator_x) = {
+        {
             let desired_width = indicator_widths.get(active_tab).copied().unwrap_or(Px(0));
             let clamped_width = clamp_px(
                 desired_width,
@@ -1057,19 +1162,25 @@ impl compost_ui::LayoutPolicy for TabsLayout {
             let centered_x = tab_left + Px((tab_width.0 - clamped_width.0) / 2);
 
             let should_update_indicator_targets = self.controller.with(|c| {
+                let animation = c.animation.borrow();
                 !c.indicator_initialized
-                    || (c.indicator_width.target - clamped_width.to_f32()).abs() > f32::EPSILON
-                    || (c.indicator_x.target - centered_x.to_f32()).abs() > f32::EPSILON
+                    || (animation.indicator_width.target - clamped_width.to_f32()).abs()
+                        > f32::EPSILON
+                    || (animation.indicator_x.target - centered_x.to_f32()).abs() > f32::EPSILON
             });
             if should_update_indicator_targets {
                 self.controller
                     .with_mut(|c| c.set_indicator_targets(clamped_width, centered_x));
             }
-            (
-                self.controller.with(|c| c.indicator_width_px()),
-                self.controller.with(|c| c.indicator_x_px()),
-            )
-        };
+        }
+        let current_geometry = self.controller.with(|c| c.animation.borrow().geometry());
+        self.geometry.set_if_changed(current_geometry);
+        let TabsGeometry {
+            indicator_width,
+            indicator_x,
+            scroll,
+        } = self.geometry.get();
+        let current_scroll_px = if is_scrollable { scroll } else { Px(0) };
 
         let indicator_height: Px = self.args.indicator_height.into();
         let indicator_constraint = Constraint::new(
@@ -1175,8 +1286,10 @@ impl compost_ui::DrawModifierNode for TabsLayout {
 /// - `variant` — visual variant of the tab row.
 /// - `activation_mode` — manual activation by default, or selection with
 ///   arrows.
+/// - `motion` — optional tab indicator and content color motion.
 /// - `selected` — index of the active tab.
 /// - `on_select` — invoked with the index of a newly activated tab.
+/// - `indicator` — optional custom content in the animated indicator bounds.
 /// - `indicator_color` — optional override for the active indicator color.
 /// - `container_color` — optional override for the tab row background color.
 /// - `active_content_color` — optional override for active tab content color.
@@ -1191,8 +1304,8 @@ impl compost_ui::DrawModifierNode for TabsLayout {
 /// - `disabled_content_color` — optional override for disabled tab content
 ///   color.
 /// - `divider_color` — optional override for the divider color.
-/// - `scrollable` — use content widths and horizontal scrolling; narrow fixed
-///   rows also scroll when equal tabs cannot retain 48dp targets.
+/// - `scrollable` — use content widths and horizontal scrolling. Fixed rows
+///   divide the available width equally among their tabs.
 /// - `edge_padding` — optional override for scrollable edge padding.
 /// - `min_scrollable_tab_width` — optional override for minimum scrollable tab
 ///   width.
@@ -1236,7 +1349,9 @@ pub fn tabs(
     modifier: Option<Modifier>,
     variant: Option<TabsVariant>,
     activation_mode: Option<TabActivationMode>,
+    motion: Option<TabsMotion>,
     indicator_color: Option<Color>,
+    indicator: Option<RenderSlot>,
     container_color: Option<Color>,
     active_content_color: Option<Color>,
     inactive_content_color: Option<Color>,
@@ -1266,13 +1381,13 @@ pub fn tabs(
         modifier,
         variant,
         indicator_color: indicator_color.unwrap_or(scheme.primary),
+        indicator,
         container_color: container_color.unwrap_or(scheme.surface),
         active_content_color: active_content_color.unwrap_or(match variant {
             TabsVariant::Primary => scheme.primary,
             TabsVariant::Secondary => scheme.on_surface,
         }),
         inactive_content_color: inactive_content_color.unwrap_or(scheme.on_surface_variant),
-        inactive_interaction_color: scheme.on_surface,
         indicator_height: indicator_height.unwrap_or(match variant {
             TabsVariant::Primary => TabsDefaults::INDICATOR_HEIGHT,
             TabsVariant::Secondary => TabsDefaults::SECONDARY_INDICATOR_HEIGHT,
@@ -1298,6 +1413,10 @@ pub fn tabs(
         controller.with_mut(|controller| controller.update_density(density));
     }
     let activation_mode = activation_mode.unwrap_or_default();
+    let motion = motion.unwrap_or_default();
+    if controller.with(|controller| controller.motion != motion) {
+        controller.with_mut(|controller| controller.motion = motion);
+    }
     if controller.with(|controller| controller.activation_mode != activation_mode) {
         controller.with_mut(|controller| controller.activation_mode = activation_mode);
     }
@@ -1311,13 +1430,24 @@ pub fn tabs(
     if controller.with(|controller| controller.active_tab()) != selected {
         controller.with_mut(|controller| controller.sync_selected(selected));
     }
-    if controller.with(|c| c.has_pending_animation_frame()) {
-        launch_once(run_frames(controller, |controller, now| {
-            controller.advance(now);
-            controller.has_pending_animation_frame()
-        }));
-    }
-    let body = tabs_content().args(config).controller(controller);
+    let geometry = remember(TabsGeometry::default);
+    let motion_request = controller.with(|controller| controller.motion_request);
+    launch((motion_request, motion), async move {
+        while controller.with(|controller| controller.animation.borrow().is_animating(motion)) {
+            let now = with_frame_time(|now| now).await;
+            let position = controller.with(|controller| {
+                let mut animation = controller.animation.borrow_mut();
+                animation.advance(motion, now);
+                animation.geometry()
+            });
+            geometry.set_if_changed(position);
+        }
+    });
+    let body = tabs_content()
+        .args(config)
+        .controller(controller)
+        .geometry(geometry)
+        .motion(motion);
     if let Some(content) = content {
         body.content_shared(content);
     }
@@ -1327,6 +1457,8 @@ pub fn tabs(
 fn tabs_content(
     args: Option<TabsConfig>,
     controller: Option<State<TabsController>>,
+    geometry: Option<State<TabsGeometry>>,
+    motion: Option<TabsMotion>,
     content: Option<RenderSlotWith<TabRow>>,
 ) {
     let args = args.expect("tabs_content requires args to be set");
@@ -1335,9 +1467,8 @@ fn tabs_content(
         live.set(args.clone());
     }
     let controller = controller.expect("tabs_content requires controller to be set");
-    let tab_row_scroll_px = controller.with(|c| c.tab_row_scroll_px());
-    let indicator_x_px = controller.with(|c| c.indicator_x_px());
-    let indicator_width_px = controller.with(|c| c.indicator_width_px());
+    let geometry = geometry.expect("tabs_content requires geometry");
+    let motion = motion.unwrap_or_default();
 
     let layout_args = args.clone();
     let modifier = args
@@ -1370,15 +1501,21 @@ fn tabs_content(
                         };
 
                         if cursor_in_tab_bar {
-                            let (dx, dy) = scroll.pixel_delta();
+                            let (dx, dy) = scroll.viewport_delta(compost_ui::PxSize {
+                                width: event.size.width,
+                                height: controller.with(|c| c.tab_bar_height()),
+                            });
                             let delta = if dx.abs() >= 0.01 { dx } else { dy };
                             if delta.abs() >= 0.01 {
                                 controller.with_mut(|c| {
-                                    let current = c.tab_row_scroll_offset.target;
+                                    let current = c.animation.borrow().tab_row_scroll_offset.target;
                                     let max = c.tab_row_scroll_max().to_f32();
                                     let next = (current - delta).clamp(0.0, max);
                                     c.set_tab_row_scroll_immediate(Px::saturating_from_f32(next));
                                 });
+                                geometry.set_if_changed(
+                                    controller.with(|c| c.animation.borrow().geometry()),
+                                );
                                 scroll.delta_x = 0.0;
                                 scroll.delta_y = 0.0;
                             }
@@ -1392,13 +1529,7 @@ fn tabs_content(
     let policy = TabsLayout {
         args: layout_args,
         controller,
-        tab_row_scroll_px,
-        indicator_x_px,
-        indicator_width_px,
-        focused_requester: controller.with(|controller| controller.focused_requester),
-        active_tab: controller.with(|controller| controller.active_tab),
-        scroll_user_overridden: controller
-            .with(|controller| controller.tab_row_scroll_user_overridden),
+        geometry,
     };
     compost_ui::layout::layout(policy.clone())
         .modifier(modifier)
@@ -1421,17 +1552,21 @@ fn tabs_content(
                 .shape(Shape::RECTANGLE)
                 .child(|| {});
 
-            surface()
-                .style(args.divider_color.into())
-                .modifier(Modifier::new().fill_max_size())
-                .shape(Shape::RECTANGLE)
-                .child(|| {});
+            super::divider::horizontal_divider()
+                .thickness(TabsDefaults::DIVIDER_HEIGHT)
+                .color(args.divider_color);
 
-            surface()
-                .style(args.indicator_color.into())
-                .modifier(Modifier::new().fill_max_size())
-                .shape(indicator_shape)
-                .child(|| {});
+            if let Some(indicator) = args.indicator.clone() {
+                crate::boxed::boxed()
+                    .modifier(Modifier::new().fill_max_size())
+                    .children_shared(indicator);
+            } else {
+                surface()
+                    .style(args.indicator_color.into())
+                    .modifier(Modifier::new().fill_max_size())
+                    .shape(indicator_shape)
+                    .child(|| {});
+            }
 
             let composition = TabRow {
                 controller,
@@ -1440,9 +1575,9 @@ fn tabs_content(
                 enabled: args.enabled,
                 active_content_color: args.active_content_color,
                 inactive_content_color: args.inactive_content_color,
-                inactive_interaction_color: args.inactive_interaction_color,
                 disabled_content_color: args.disabled_content_color,
                 ripple_color,
+                motion,
                 min_tab_height: args.min_tab_height,
                 tab_padding: args.tab_padding,
             };
@@ -1461,7 +1596,8 @@ struct TabTriggerArgs {
     selected: bool,
     on_click: Option<Callback>,
     focus_requester: FocusRequester,
-    label_color: Color,
+    animated_color: Option<State<ColorMotion>>,
+    target_color: Color,
     ripple_color: Color,
     tab_height: Dp,
     tab_padding: Dp,
@@ -1519,19 +1655,23 @@ fn tab_trigger(args: Option<TabTriggerArgs>) {
     let mut tab_modifier = Modifier::new()
         .semantics(SemanticsArgs {
             selected: Some(args.selected),
+            merge_descendants: true,
             ..Default::default()
         })
-        .constrain(None, Some(AxisConstraint::exact(args.tab_height.into())))
+        .constrain(None, Some(AxisConstraint::at_least(args.tab_height.into())))
         .focus_group(None)
         .focus_properties(
             FocusProperties::new()
                 .skip_traversal(!tab_stop)
                 .can_focus(args.enabled),
         )
-        .push_parent_data(target)
-        .push_parent_data(TabIndicatorPadding(match &args.title {
+        .push_parent_value(target)
+        .push_parent_value(TabIndicatorPadding(match &args.title {
             TabTitle::Custom(_) => Dp::ZERO,
-            TabTitle::Label { .. } => args.tab_padding,
+            TabTitle::Label {
+                text, text_content, ..
+            } if text.is_some() || text_content.is_some() => args.tab_padding,
+            TabTitle::Label { .. } => Dp::ZERO,
         }))
         .push_keyboard_input(TabNavigation {
             controller,
@@ -1550,7 +1690,6 @@ fn tab_trigger(args: Option<TabTriggerArgs>) {
     }
 
     let accessibility_label = args.accessibility_label.clone();
-    let label_color = args.label_color;
     let ripple_color = args.ripple_color;
     let focus_requester = args.focus_requester;
     let on_click = args.on_click;
@@ -1558,7 +1697,6 @@ fn tab_trigger(args: Option<TabTriggerArgs>) {
     surface()
         .style(Color::TRANSPARENT.into())
         .content_alignment(Alignment::Center)
-        .content_color(label_color)
         .modifier(tab_modifier)
         .ripple_color(ripple_color)
         .shape(Shape::RECTANGLE)
@@ -1573,29 +1711,41 @@ fn tab_trigger(args: Option<TabTriggerArgs>) {
             let args = live.get();
             tab_title_content()
                 .title(args.title)
-                .tab_padding(args.tab_padding);
+                .tab_padding(args.tab_padding)
+                .animated_color_optional(args.animated_color)
+                .target_color(args.target_color);
         });
 }
 
 #[compost]
-fn tab_title_content(title: Option<TabTitle>, tab_padding: Option<Dp>) {
+fn tab_title_content(
+    title: Option<TabTitle>,
+    tab_padding: Option<Dp>,
+    animated_color: Option<State<ColorMotion>>,
+    target_color: Option<Color>,
+) {
     let title = title.expect("tab_title_content requires title to be set");
     let tab_padding = tab_padding.unwrap_or(TabsDefaults::TAB_PADDING);
-    match title {
+    let current = animated_color
+        .map(|color| color.with(ColorMotion::value))
+        .or(target_color)
+        .unwrap_or_default();
+    provide_context(ContentColor { current }, move || match title {
         TabTitle::Custom(render) => render.render(),
         TabTitle::Label {
             text,
-            icon: Some(icon),
+            icon,
+            text_content,
+            icon_content,
         } => {
             tab_label()
-                .text(text)
                 .horizontal_text_padding(tab_padding)
-                .icon(icon);
+                .text_optional(text)
+                .icon_optional(icon)
+                .text_content_optional(text_content)
+                .icon_content_optional(icon_content);
         }
-        TabTitle::Label { text, icon: None } => {
-            tab_label().text(text).horizontal_text_padding(tab_padding);
-        }
-    }
+    });
 }
 
 #[cfg(test)]
@@ -1614,37 +1764,123 @@ mod tests {
         spacer::spacer,
     };
 
-    use super::{Spring1D, TabsController, tab, tabs};
+    use super::{Spring1D, TabsController, tab, tab_label, tabs};
+
+    #[derive(Clone, PartialEq)]
+    struct TabLabelTextFixture {
+        first: Px,
+        last: Px,
+    }
+
+    impl compost_ui::LayoutPolicy for TabLabelTextFixture {
+        fn measure(
+            &self,
+            _scope: &mut compost_ui::layout::MeasureScope<'_>,
+        ) -> Result<compost_ui::LayoutResult, compost_ui::MeasurementError> {
+            Ok(compost_ui::LayoutResult::new(compost_ui::ComputedData {
+                width: Dp(32.0).to_px(),
+                height: Dp(20.0).to_px(),
+            })
+            .with_text_baselines(self.first, self.last))
+        }
+    }
+
+    #[compost]
+    fn tab_label_baseline_fixture(multiline: bool) {
+        tab_label()
+            .text_content(move || {
+                crate::boxed::boxed()
+                    .modifier(Modifier::new().padding_all(Dp(2.0)))
+                    .children(move || {
+                        let (first, last) = if multiline { (7, 17) } else { (12, 12) };
+                        compost_ui::layout::layout(TabLabelTextFixture {
+                            first: Dp(f64::from(first)).to_px(),
+                            last: Dp(f64::from(last)).to_px(),
+                        })
+                        .modifier(Modifier::new().semantics(
+                            SemanticsArgs {
+                                test_tag: Some("baseline-label".into()),
+                                ..Default::default()
+                            },
+                        ));
+                    });
+            })
+            .icon_content(|| {
+                spacer().modifier(Modifier::new().size(Dp(24.0), Dp(24.0)).semantics(
+                    SemanticsArgs {
+                        test_tag: Some("baseline-icon".into()),
+                        ..Default::default()
+                    },
+                ));
+            });
+    }
+
+    #[test]
+    fn tab_label_slots_align_icon_and_text_to_nested_baselines() {
+        for (density, multiline, label, icon) in [
+            (1.0, false, (18, 43), (22, 11)),
+            (1.0, true, (18, 46), (22, 9)),
+            (1.5, false, (27, 64), (33, 16)),
+            (1.5, true, (27, 68), (33, 13)),
+        ] {
+            let snapshot = compost_ui::testing::UiTest::new()
+                .viewport(225, 150)
+                .scale_factor(density)
+                .content(move || {
+                    crate::boxed::boxed().children(move || {
+                        tab_label_baseline_fixture(multiline);
+                    });
+                })
+                .frame();
+            snapshot.node("baseline-label").position(label.0, label.1);
+            snapshot.node("baseline-icon").position(icon.0, icon.1);
+        }
+    }
 
     #[test]
     fn density_changes_preserve_in_flight_indicator_and_scroll_motion() {
         let mut original = TabsController::new(0);
-        original.indicator_x = Spring1D {
-            value: 10.0,
+        original.animation.get_mut().indicator_x = Spring1D {
             velocity: 20.0,
             target: 100.0,
+            ..Spring1D::new(10.0)
         };
-        original.indicator_width = Spring1D {
-            value: 24.0,
+        original.animation.get_mut().indicator_width = Spring1D {
             velocity: 3.0,
             target: 60.0,
+            ..Spring1D::new(24.0)
         };
-        original.tab_row_scroll_offset = Spring1D {
-            value: 40.0,
+        original.animation.get_mut().tab_row_scroll_offset = Spring1D {
             velocity: 10.0,
             target: 200.0,
+            ..Spring1D::new(40.0)
         };
         original.tab_row_scroll_max = Px(1000);
         original.tab_bar_height = Px(48);
-        original.last_frame = Some(test_instant(0));
+        original.animation.get_mut().last_frame = Some(test_instant(0));
         let mut scaled = original.clone();
         scaled.update_density(original.density * 1.5);
-        original.advance(test_instant(16_666_667));
-        scaled.advance(test_instant(16_666_667));
+        original
+            .animation
+            .get_mut()
+            .advance(original.motion, test_instant(16_666_667));
+        scaled
+            .animation
+            .get_mut()
+            .advance(scaled.motion, test_instant(16_666_667));
         for (before, after) in [
-            (original.indicator_x, scaled.indicator_x),
-            (original.indicator_width, scaled.indicator_width),
-            (original.tab_row_scroll_offset, scaled.tab_row_scroll_offset),
+            (
+                original.animation.borrow().indicator_x,
+                scaled.animation.borrow().indicator_x,
+            ),
+            (
+                original.animation.borrow().indicator_width,
+                scaled.animation.borrow().indicator_width,
+            ),
+            (
+                original.animation.borrow().tab_row_scroll_offset,
+                scaled.animation.borrow().tab_row_scroll_offset,
+            ),
         ] {
             assert!((after.value - before.value * 1.5).abs() < 0.0001);
             assert!((after.velocity - before.velocity * 1.5).abs() < 0.001);
@@ -1653,8 +1889,13 @@ mod tests {
         assert_eq!(scaled.tab_row_scroll_max, Px(1500));
         assert_eq!(scaled.tab_bar_height, Px(72));
         scaled.update_density(original.density);
-        assert!((scaled.indicator_x.value - original.indicator_x.value).abs() < 0.0001);
-        assert!(scaled.has_pending_animation_frame());
+        assert!(
+            (scaled.animation.borrow().indicator_x.value
+                - original.animation.borrow().indicator_x.value)
+                .abs()
+                < 0.0001
+        );
+        assert!(scaled.animation.borrow().is_animating(scaled.motion));
     }
 
     #[compost]
@@ -1680,6 +1921,70 @@ mod tests {
                 0
             );
         }
+    }
+
+    #[compost]
+    fn tab_animation_page() {
+        spacer().modifier(Modifier::new().height(Dp(11.0)));
+    }
+
+    #[compost]
+    fn animated_tab_row_fixture(selected: compost_ui::State<usize>) {
+        material_theme()
+            .theme(MaterialTheme::default)
+            .child(move || {
+                column().children(move || {
+                    tabs(selected.get())
+                        .motion(super::TabsMotion::Tween)
+                        .indicator(|| {
+                            spacer().modifier(Modifier::new().semantics(SemanticsArgs {
+                                test_tag: Some("animated-tab-indicator".into()),
+                                ..Default::default()
+                            }));
+                        })
+                        .content(|row| {
+                            tab(row).label("First");
+                            tab(row).label("Second");
+                        });
+                    tab_animation_page();
+                });
+            });
+    }
+
+    #[test]
+    fn moving_tab_indicator_does_not_rebuild_the_row_or_page() {
+        use std::time::Duration;
+
+        use compost_ui::testing::{UiTest, WorkPhase};
+
+        let ui = UiTest::new().viewport(320, 132).auto_advance(false);
+        let selected = ui.state(0);
+        let mut ui = ui.content(move || animated_tab_row_fixture(selected));
+        let initial = ui.frame().node("animated-tab-indicator").bounds().x;
+        selected.set(1);
+        ui.frame();
+
+        let mut previous = initial;
+        let mut moved = false;
+        for _ in 0..7 {
+            let snapshot = ui.advance(Duration::from_millis(32));
+            let x = snapshot.node("animated-tab-indicator").bounds().x;
+            if x != previous {
+                moved = true;
+                for name in [
+                    "tabs",
+                    "tabs_content",
+                    "tab",
+                    "tab_trigger",
+                    "tab_animation_page",
+                ] {
+                    assert_eq!(ui.work().count(name, WorkPhase::Build), 0, "{name}");
+                }
+            }
+            previous = x;
+        }
+        assert!(moved, "the indicator must move during the test");
+        assert!(previous > initial);
     }
 
     #[compost]
@@ -1729,6 +2034,32 @@ mod tests {
         session.frames(1);
         session.click_at(position);
         session.frames(37).node("hotels-active").exists();
+    }
+
+    #[test]
+    fn fixed_tabs_leave_undivided_pixels_at_the_end_of_the_row() {
+        let mut ui = compost_ui::testing::UiTest::new()
+            .viewport(322, 100)
+            .content(|| {
+                material_theme().child(|| {
+                    tabs(0).content(|row| {
+                        tab(row).label("Flights");
+                        tab(row).label("Hotels");
+                        tab(row).label("Trains");
+                    });
+                });
+            });
+        ui.frame();
+        let tree = ui.inspect_accessibility().unwrap();
+        let bounds: Vec<_> = tree
+            .reading_order()
+            .filter(|(_, node)| node.role() == compost_ui::accesskit::Role::Tab)
+            .map(|(_, node)| {
+                let rect = node.bounds().unwrap();
+                (rect.x0, rect.x1)
+            })
+            .collect();
+        assert_eq!(bounds, [(0.0, 107.0), (107.0, 214.0), (214.0, 321.0)]);
     }
 }
 
@@ -1788,7 +2119,10 @@ mod custom_title_tests {
             for (index, width) in [(0, 80), (1, 120)] {
                 selected.set(index);
                 session.frames(90);
-                assert_eq!(controller.with(|c| c.indicator_width.value_px()), Px(width));
+                assert_eq!(
+                    controller.with(|c| c.animation.borrow().geometry().indicator_width),
+                    Px(width)
+                );
             }
         }
     }
@@ -1916,7 +2250,7 @@ mod small_custom_title_tests {
                         assert_eq!(target.y1 - target.y0, 48.0);
                         let center = (target.x0 + target.x1) * 0.5;
                         assert_eq!(
-                            controller.with(|c| c.indicator_width_px()),
+                            controller.with(|c| c.animation.borrow().geometry().indicator_width),
                             Px(indicator_width)
                         );
                         let pixels = renderer.read_pixels();

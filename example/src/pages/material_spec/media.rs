@@ -4,12 +4,12 @@ use compost_components::{
     column::column,
     fonts::{Font, Fonts},
     image::image,
-    md3::{surface::surface, text::text},
+    md3::{surface::surface, text::text, theme::MaterialTheme},
     row::row,
     shape_def::Shape,
 };
 use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use compost_ui::{Dp, Modifier, accesskit::Role, compost};
+use compost_ui::{Dp, Modifier, accesskit::Role, compost, use_context};
 
 use crate::res::I18N;
 
@@ -469,7 +469,7 @@ pub(super) fn page_header(
         available
     };
     boxed()
-        .modifier(Modifier::new().fill_max_width().padding_all(Dp(8.0)))
+        .modifier(Modifier::new().width(width).padding_all(Dp(8.0)))
         .children(move || {
             let title = title.clone();
             let description = description.clone();
@@ -482,6 +482,7 @@ pub(super) fn page_header(
                             description.clone(),
                             Dp(cell_width),
                             compact,
+                            true,
                             true,
                         );
                         compost_components::spacer::spacer()
@@ -496,6 +497,7 @@ pub(super) fn page_header(
                         Dp(cell_width),
                         compact,
                         false,
+                        media.is_some(),
                     );
                     if media.is_some() {
                         gap(Dp(8.0));
@@ -507,14 +509,33 @@ pub(super) fn page_header(
 }
 
 #[compost]
-fn header_title(title: String, description: String, width: Dp, compact: bool, wide: bool) {
-    let inset = if compact { Dp(32.0) } else { Dp(56.0) };
+fn header_title(
+    title: String,
+    description: String,
+    width: Dp,
+    compact: bool,
+    wide: bool,
+    has_media: bool,
+) {
+    let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
+    let (panel, ink) = if scheme.is_dark {
+        (scheme.surface_container_low, scheme.on_surface)
+    } else {
+        (PANEL, INK)
+    };
+    let inset = if compact {
+        Dp(32.0)
+    } else if has_media {
+        Dp(56.0)
+    } else {
+        Dp(32.0)
+    };
     let mut modifier = Modifier::new().width(width);
     if wide {
         modifier = modifier.height(Dp(544.0));
     }
     surface()
-        .style(PANEL.into())
+        .style(panel.into())
         .shape(Shape::rounded_rectangle(Dp(24.0)))
         .modifier(modifier)
         .content_alignment(if wide {
@@ -539,10 +560,12 @@ fn header_title(title: String, description: String, width: Dp, compact: bool, wi
                                     type_style(45.0, 52.0)
                                 } else if wide {
                                     type_style(96.0, 96.0)
-                                } else {
+                                } else if has_media {
                                     type_style(88.0, 96.0)
+                                } else {
+                                    type_style(45.0, 52.0)
                                 })
-                                .color(INK)
+                                .color(ink)
                                 .modifier(Modifier::new().semantics(SemanticsArgs {
                                     role: Some(Role::Heading),
                                     heading_level: Some(1),
@@ -555,7 +578,7 @@ fn header_title(title: String, description: String, width: Dp, compact: bool, wi
                                 } else {
                                     type_style(22.0, 30.0)
                                 })
-                                .color(INK);
+                                .color(ink);
                         });
                 });
         });

@@ -34,3 +34,43 @@ pub fn toggle_maximize() {
 pub fn close() {
     let _ = with_desktop(|desktop| desktop.request_close());
 }
+
+/// Opens an HTTP or HTTPS URL with the host's default browser.
+///
+/// Returns whether a supported host accepted the launch request.
+pub fn open_external_url(url: &str) -> bool {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return false;
+    }
+    open_web_url(url)
+}
+
+#[cfg(target_family = "wasm")]
+fn open_web_url(url: &str) -> bool {
+    web_sys::window().is_some_and(|window| {
+        window
+            .open_with_url_and_target_and_features(url, "_blank", "noopener")
+            .is_ok()
+    })
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+fn open_web_url(url: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(target_os = "linux")]
+    let program = "xdg-open";
+    std::process::Command::new(program).arg(url).spawn().is_ok()
+}
+
+#[cfg(not(any(
+    target_family = "wasm",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "linux"
+)))]
+fn open_web_url(_url: &str) -> bool {
+    false
+}

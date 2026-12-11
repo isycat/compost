@@ -29,16 +29,25 @@
 pub(crate) mod compute;
 pub(crate) mod drawer;
 
+/// Converts a positive physical Gaussian blur radius to standard deviation.
+pub fn blur_radius_to_sigma(radius_px: f32) -> f32 {
+    if radius_px.is_finite() && radius_px > 0.0 {
+        radius_px * 0.57735 + 0.5
+    } else {
+        0.0
+    }
+}
+
 pub use crate::{
-    clip::{ClipRegion, ClipShape, ui_stencil_state},
+    clip::{CircularClip, ClipRegion, ClipShape, ui_stencil_state},
     graphics::{
         FrameBuffer, GraphicsDevice, GraphicsWork, GraphicsWorkDiagnostics, ScratchFit,
         ScratchTexture, ScratchTextureDescriptor, TrackedBuffer,
     },
     pipeline_context::PipelineContext,
     render_graph::{DrawGeometry, RenderFragment, RenderFragmentOp, RenderGraph, RenderGraphOp},
-    render_module::RenderModule,
-    render_scene::{Command, DrawRegion, PaddingRect, SampleRegion},
+    render_module::{RenderModule, SceneBlendSpace},
+    render_scene::{AlphaMask, Command, DrawRegion, PaddingRect, SampleRegion},
     renderer::core::{OffscreenReadbackError, RenderCore, RenderResources},
 };
 

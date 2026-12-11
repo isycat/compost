@@ -3,6 +3,7 @@ use etagere::{size2, Allocation, BucketedAtlasAllocator};
 use lru::LruCache;
 use rustc_hash::FxHasher;
 use std::hash::BuildHasherDefault;
+use std::sync::atomic::{AtomicU64, Ordering};
 use wgpu::{
     BindGroup, DepthStencilState, Device, Extent3d, MultisampleState, Queue, RenderPipeline,
     Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
@@ -10,6 +11,11 @@ use wgpu::{
 };
 
 type Hasher = BuildHasherDefault<FxHasher>;
+
+fn next_allocation_revision() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 #[allow(dead_code)]
 pub(crate) struct InnerAtlas {
@@ -23,6 +29,7 @@ pub(crate) struct InnerAtlas {
     /// equals this value has been touched since the last `trim` and is
     /// considered in use for the current frame.
     pub generation: usize,
+    pub(crate) allocation_revision: u64,
     pub max_texture_dimension_2d: u32,
 }
 
@@ -65,6 +72,7 @@ impl InnerAtlas {
             size,
             glyph_cache,
             generation: 0,
+            allocation_revision: next_allocation_revision(),
             max_texture_dimension_2d,
         }
     }
@@ -101,6 +109,7 @@ impl InnerAtlas {
 
             let (_, value) = self.glyph_cache.pop_lru().unwrap();
             self.packer.deallocate(value.atlas_id.unwrap());
+            self.allocation_revision = next_allocation_revision();
         }
     }
 

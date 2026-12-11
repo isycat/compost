@@ -29,10 +29,30 @@ use std::{cell::RefCell, rc::Rc};
 #[cfg(target_os = "android")]
 mod android_egl;
 mod clip;
+mod alpha_mask;
 mod frame;
+#[cfg(any(
+    target_os = "android",
+    target_os = "ios",
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "windows",
+    target_family = "wasm"
+))]
+mod scene_surface;
+#[cfg(any(
+    target_os = "android",
+    target_os = "ios",
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "windows",
+    target_family = "wasm"
+))]
+use scene_surface::SceneSurface;
 #[cfg(all(feature = "profiling", not(target_arch = "wasm32")))]
 mod gpu_timing;
 mod init;
+pub(crate) mod layer_blur;
 
 struct RenderPipelines {
     clipper: clip::ShapeClipper,
@@ -97,11 +117,15 @@ impl std::fmt::Display for OffscreenReadbackError {
 impl std::error::Error for OffscreenReadbackError {}
 
 struct BlitState {
+    alpha_mask: std::sync::OnceLock<alpha_mask::MaskPipeline>,
     clear_pipeline: wgpu::RenderPipeline,
     present_pipeline: wgpu::RenderPipeline,
     pipeline_rgba: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    linear_sampler: wgpu::Sampler,
+    full_source: wgpu::Buffer,
+    presentation_source: std::sync::OnceLock<wgpu::BindGroup>,
     #[cfg(feature = "debug-dirty-overlay")]
     dirty_overlay_pipeline: wgpu::RenderPipeline,
 }
@@ -118,6 +142,7 @@ pub struct RenderCore {
     config: wgpu::SurfaceConfiguration,
     draw_config: wgpu::SurfaceConfiguration,
     size: winit::dpi::PhysicalSize<u32>,
+    viewport: super::viewport::SurfaceViewport,
     size_changed: bool,
     pipelines: RenderPipelines,
     pipeline_factories: FxHashMap<(PipelineKind, TypeId), PipelineFactory>,
@@ -138,28 +163,30 @@ pub struct RenderCore {
     #[cfg(target_os = "android")]
     android_egl: Option<android_egl::SlicePresenter>,
     #[cfg(target_os = "ios")]
-    ios_slice_surfaces: Vec<IosSliceTarget>,
+    ios_slice_surfaces: Vec<SceneSurface>,
     #[cfg(target_os = "ios")]
     ios_composition_active: bool,
     #[cfg(target_os = "macos")]
-    macos_slice_surfaces: Vec<MacosSliceTarget>,
+    macos_slice_surfaces: Vec<SceneSurface>,
     #[cfg(target_os = "macos")]
     macos_composition_active: bool,
     #[cfg(target_os = "windows")]
-    windows_slice_surfaces: Vec<WindowsSliceTarget>,
+    windows_slice_surfaces: Vec<SceneSurface>,
     #[cfg(target_os = "windows")]
     windows_composition_active: bool,
     #[cfg(target_os = "linux")]
-    linux_slice_surfaces: Vec<wgpu::Surface<'static>>,
+    linux_slice_surfaces: Vec<SceneSurface>,
     #[cfg(target_os = "linux")]
     linux_composition_active: bool,
     #[cfg(target_family = "wasm")]
-    web_slice_surfaces: Vec<wgpu::Surface<'static>>,
+    web_slice_surfaces: Vec<SceneSurface>,
 
     targets: FrameTargets,
     blit: BlitState,
     frame_index: u64,
+    surface_retry: frame::SurfaceRetry,
     previous_graph: Option<crate::render::RenderGraph>,
+    previous_upload_generation: u64,
     #[cfg(target_os = "android")]
     android_platform_view_host: Option<crate::android::platform_views::PlatformViewHost>,
     #[cfg(target_os = "ios")]
@@ -169,6 +196,8 @@ pub struct RenderCore {
     #[cfg(target_os = "windows")]
     windows_platform_views:
         Option<Rc<RefCell<crate::windows_platform_views::WindowsPlatformViews>>>,
+    #[cfg(target_os = "windows")]
+    compositor_scales_scene: bool,
     #[cfg(target_os = "linux")]
     linux_platform_views: Option<Rc<RefCell<crate::linux_platform_views::LinuxPlatformViews>>>,
     #[cfg(target_family = "wasm")]
@@ -187,28 +216,8 @@ struct AndroidSliceTarget {
 
 #[cfg(target_os = "android")]
 enum AndroidSliceOutput {
-    Wgpu(wgpu::Surface<'static>),
+    Wgpu(SceneSurface),
     Egl(android_egl::SliceSurface),
-}
-
-#[cfg(target_os = "ios")]
-struct IosSliceTarget {
-    _layer: objc2::rc::Retained<objc2_quartz_core::CAMetalLayer>,
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
-}
-
-#[cfg(target_os = "macos")]
-struct MacosSliceTarget {
-    _layer: objc2::rc::Retained<objc2_quartz_core::CAMetalLayer>,
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
-}
-
-#[cfg(target_os = "windows")]
-struct WindowsSliceTarget {
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
 }
 
 /// Shared GPU resources used when creating pipelines.
@@ -225,6 +234,13 @@ pub struct RenderResources<'a> {
     pub pipeline_cache: Option<&'a wgpu::PipelineCache>,
     /// MSAA sample count for render pipelines.
     pub sample_count: u32,
+}
+
+impl RenderResources<'_> {
+    /// Encoding used by the scene render target and sampled scene textures.
+    pub fn scene_blend_space(&self) -> crate::render::SceneBlendSpace {
+        self.graphics.scene_blend_space()
+    }
 }
 
 impl RenderCore {
@@ -245,10 +261,7 @@ impl RenderCore {
             let canvas = host
                 .borrow_mut()
                 .create_slice_canvas([self.config.width, self.config.height])?;
-            let surface = match self
-                .instance
-                .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
-            {
+            let surface = match SceneSurface::create(&self.instance, &canvas) {
                 Ok(surface) => surface,
                 Err(error) => {
                     host.borrow_mut().discard_last_slice();
@@ -278,16 +291,11 @@ impl RenderCore {
             config.width = self.config.width.max(1);
             config.height = self.config.height.max(1);
             surface.configure(&self.device, &config);
-            self.web_slice_surfaces.push(surface);
+            self.web_slice_surfaces
+                .push(SceneSurface::configured(canvas, surface));
         }
-        for surface in &self.web_slice_surfaces[..count] {
-            if let Some(mut config) = surface.get_configuration()
-                && (config.width != self.config.width || config.height != self.config.height)
-            {
-                config.width = self.config.width.max(1);
-                config.height = self.config.height.max(1);
-                surface.configure(&self.device, &config);
-            }
+        for target in &mut self.web_slice_surfaces[..count] {
+            target.resize(&self.device, self.config.width, self.config.height);
         }
         Ok(())
     }
@@ -383,14 +391,6 @@ impl RenderCore {
         self.macos_platform_views = Some(platform_views);
     }
 
-    #[cfg(target_os = "windows")]
-    pub(crate) fn set_windows_platform_views(
-        &mut self,
-        platform_views: Option<Rc<RefCell<crate::windows_platform_views::WindowsPlatformViews>>>,
-    ) {
-        self.windows_platform_views = platform_views;
-    }
-
     #[cfg(target_os = "linux")]
     pub(crate) fn set_linux_platform_views(
         &mut self,
@@ -428,13 +428,8 @@ impl RenderCore {
                     .map_or(1.0, |window| window.scale_factor()),
             );
             root_layer.addSublayer(&layer);
-            let surface = unsafe {
-                self.instance
-                    .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
-                        objc2::rc::Retained::as_ptr(&layer).cast_mut().cast(),
-                    ))
-            }
-            .map_err(|error| error.to_string())?;
+            let surface =
+                SceneSurface::create(&self.instance, &layer).map_err(|error| error.to_string())?;
             let capabilities = surface.get_capabilities(&self.adapter);
             let format = capabilities
                 .formats
@@ -464,20 +459,11 @@ impl RenderCore {
                 desired_maximum_frame_latency: 2,
             };
             surface.configure(&self.device, &config);
-            self.ios_slice_surfaces.push(IosSliceTarget {
-                _layer: layer,
-                surface,
-                config,
-            });
+            self.ios_slice_surfaces
+                .push(SceneSurface::configured(layer, surface));
         }
         for target in &mut self.ios_slice_surfaces[..count] {
-            if target.config.width != self.config.width
-                || target.config.height != self.config.height
-            {
-                target.config.width = self.config.width;
-                target.config.height = self.config.height;
-                target.surface.configure(&self.device, &target.config);
-            }
+            target.resize(&self.device, self.config.width, self.config.height);
         }
         Ok(())
     }
@@ -488,7 +474,7 @@ impl RenderCore {
     ) -> Vec<objc2::rc::Retained<objc2_quartz_core::CALayer>> {
         self.ios_slice_surfaces
             .iter()
-            .map(|target| target._layer.clone().into_super())
+            .map(|target| target.source.clone().into_super())
             .collect()
     }
 
@@ -514,13 +500,8 @@ impl RenderCore {
                     .map_or(1.0, |window| window.scale_factor()),
             );
             root_layer.addSublayer(&layer);
-            let surface = unsafe {
-                self.instance
-                    .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
-                        objc2::rc::Retained::as_ptr(&layer).cast_mut().cast(),
-                    ))
-            }
-            .map_err(|error| error.to_string())?;
+            let surface =
+                SceneSurface::create(&self.instance, &layer).map_err(|error| error.to_string())?;
             let capabilities = surface.get_capabilities(&self.adapter);
             let format = capabilities
                 .formats
@@ -550,20 +531,11 @@ impl RenderCore {
                 desired_maximum_frame_latency: 2,
             };
             surface.configure(&self.device, &config);
-            self.macos_slice_surfaces.push(MacosSliceTarget {
-                _layer: layer,
-                surface,
-                config,
-            });
+            self.macos_slice_surfaces
+                .push(SceneSurface::configured(layer, surface));
         }
         for target in &mut self.macos_slice_surfaces[..count] {
-            if target.config.width != self.config.width
-                || target.config.height != self.config.height
-            {
-                target.config.width = self.config.width;
-                target.config.height = self.config.height;
-                target.surface.configure(&self.device, &target.config);
-            }
+            target.resize(&self.device, self.config.width, self.config.height);
         }
         Ok(())
     }
@@ -574,7 +546,7 @@ impl RenderCore {
     ) -> Vec<objc2::rc::Retained<objc2_quartz_core::CALayer>> {
         self.macos_slice_surfaces
             .iter()
-            .map(|target| target._layer.clone().into_super())
+            .map(|target| target.source.clone().into_super())
             .collect()
     }
 
@@ -586,11 +558,8 @@ impl RenderCore {
             .ok_or_else(|| "DirectComposition host is unavailable".to_owned())?;
         while self.windows_slice_surfaces.len() < count {
             let visual = host.borrow_mut().create_slice_visual()?;
-            let surface = unsafe {
-                self.instance
-                    .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CompositionVisual(visual))
-            }
-            .map_err(|error| error.to_string())?;
+            let surface =
+                SceneSurface::create(&self.instance, &visual).map_err(|error| error.to_string())?;
             let capabilities = surface.get_capabilities(&self.adapter);
             let format = capabilities
                 .formats
@@ -615,16 +584,10 @@ impl RenderCore {
             };
             surface.configure(&self.device, &config);
             self.windows_slice_surfaces
-                .push(WindowsSliceTarget { surface, config });
+                .push(SceneSurface::configured(visual, surface));
         }
         for target in &mut self.windows_slice_surfaces[..count] {
-            if target.config.width != self.config.width
-                || target.config.height != self.config.height
-            {
-                target.config.width = self.config.width;
-                target.config.height = self.config.height;
-                target.surface.configure(&self.device, &target.config);
-            }
+            target.resize(&self.device, self.config.width, self.config.height);
         }
         Ok(())
     }
@@ -639,8 +602,14 @@ impl RenderCore {
             let handles = host
                 .borrow_mut()
                 .create_slice_window([self.config.width, self.config.height])?;
-            match self.create_linux_overlay_surface(handles) {
-                Ok(surface) => self.linux_slice_surfaces.push(surface),
+            let source = scene_surface::SliceSource {
+                handles,
+                _host: Rc::clone(host),
+            };
+            match self.create_linux_overlay_surface(&source) {
+                Ok(surface) => self
+                    .linux_slice_surfaces
+                    .push(SceneSurface::configured(source, surface)),
                 Err(error) => {
                     host.borrow_mut().discard_last_slice();
                     return Err(error);
@@ -649,14 +618,8 @@ impl RenderCore {
         }
         host.borrow()
             .prepare_slices(count, [self.config.width, self.config.height], scale)?;
-        for surface in &self.linux_slice_surfaces[..count] {
-            if let Some(mut config) = surface.get_configuration()
-                && (config.width != self.config.width || config.height != self.config.height)
-            {
-                config.width = self.config.width;
-                config.height = self.config.height;
-                surface.configure(&self.device, &config);
-            }
+        for target in &mut self.linux_slice_surfaces[..count] {
+            target.resize(&self.device, self.config.width, self.config.height);
         }
         Ok(())
     }
@@ -664,20 +627,10 @@ impl RenderCore {
     #[cfg(target_os = "linux")]
     fn create_linux_overlay_surface(
         &self,
-        (display, window): (
-            winit::raw_window_handle::RawDisplayHandle,
-            winit::raw_window_handle::RawWindowHandle,
-        ),
+        source: &scene_surface::SliceSource,
     ) -> Result<wgpu::Surface<'static>, String> {
-        // SAFETY: The host retains the child and display until after this WGPU surface drops.
-        let surface = unsafe {
-            self.instance
-                .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
-                    raw_display_handle: Some(display),
-                    raw_window_handle: window,
-                })
-        }
-        .map_err(|error| error.to_string())?;
+        let surface =
+            SceneSurface::create(&self.instance, source).map_err(|error| error.to_string())?;
         let caps = surface.get_capabilities(&self.adapter);
         if !caps.formats.contains(&self.config.format) {
             return Err("Linux overlay does not support the presentation format".to_owned());
@@ -727,15 +680,13 @@ impl RenderCore {
                 let output = if let Some(presenter) = &self.android_egl {
                     AndroidSliceOutput::Egl(presenter.create_surface(&native, (width, height))?)
                 } else {
-                    let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-                        raw_display_handle: Some(
-                            winit::raw_window_handle::RawDisplayHandle::Android(
-                                winit::raw_window_handle::AndroidDisplayHandle::new(),
-                            ),
+                    let target = (
+                        winit::raw_window_handle::RawDisplayHandle::Android(
+                            winit::raw_window_handle::AndroidDisplayHandle::new(),
                         ),
-                        raw_window_handle: native.raw_window_handle(),
-                    };
-                    let surface = unsafe { self.instance.create_surface_unsafe(target) }
+                        native.raw_window_handle(),
+                    );
+                    let surface = SceneSurface::create(&self.instance, &target)
                         .map_err(|error| error.to_string())?;
                     Self::configure_android_slice(
                         &surface,
@@ -743,7 +694,7 @@ impl RenderCore {
                         &self.device,
                         &self.config,
                     )?;
-                    AndroidSliceOutput::Wgpu(surface)
+                    AndroidSliceOutput::Wgpu(SceneSurface::configured(target, surface))
                 };
                 slots.push(AndroidSliceTarget {
                     output,
@@ -774,12 +725,7 @@ impl RenderCore {
                         })?;
                     match &mut target.output {
                         AndroidSliceOutput::Wgpu(surface) => {
-                            Self::configure_android_slice(
-                                surface,
-                                &self.adapter,
-                                &self.device,
-                                &self.config,
-                            )?;
+                            surface.resize(&self.device, extent.0, extent.1)
                         }
                         AndroidSliceOutput::Egl(surface) => {
                             surface.resize(&target._native, extent)?

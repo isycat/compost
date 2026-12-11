@@ -77,6 +77,23 @@ impl SampleRegion {
     }
 }
 
+/// An effect applied to the composited pixels of an isolated drawing layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AlphaMask {
+    /// Composites an isolated target through its draw geometry.
+    #[doc(hidden)]
+    Transformed,
+    /// Applies the same opacity throughout the layer.
+    Uniform(f32),
+    /// Fades in to the first stop and out from the second stop.
+    Vertical([f32; 2]),
+    /// Convolves the isolated layer with a Gaussian using transparent edges.
+    Blur {
+        /// Gaussian standard deviation in physical pixels.
+        sigma_px: f32,
+    },
+}
+
 /// Unified command enum that can represent either a draw or compute operation.
 pub enum Command {
     /// A graphics rendering command processed by draw pipelines.
@@ -92,6 +109,12 @@ pub enum Command {
     ShapeClipPush(crate::render::ClipRegion),
     /// A command to pop the most recent clipping rectangle from the stack.
     ClipPop,
+    /// Begins an isolated transparent layer.
+    #[doc(hidden)]
+    AlphaMaskPush(AlphaMask),
+    /// Composites the most recently opened masked layer.
+    #[doc(hidden)]
+    AlphaMaskPop,
 }
 
 impl Command {
@@ -110,7 +133,8 @@ impl Command {
             Self::Draw(command) => command.sample_region(),
             // Currently, compute can only be used for after effects,
             Self::Compute(command) => Some(command.barrier()),
-            Self::ClipPush(_) | Self::ShapeClipPush(_) | Self::ClipPop | Self::PlatformView(_) => {
+            Self::ClipPush(_) | Self::ShapeClipPush(_) | Self::ClipPop | Self::PlatformView(_)
+            | Self::AlphaMaskPush(_) | Self::AlphaMaskPop => {
                 None
             }
         }
@@ -126,6 +150,8 @@ impl Clone for Command {
             Self::ClipPush(rect) => Self::ClipPush(*rect),
             Self::ShapeClipPush(region) => Self::ShapeClipPush(*region),
             Self::ClipPop => Self::ClipPop,
+            Self::AlphaMaskPush(stops) => Self::AlphaMaskPush(*stops),
+            Self::AlphaMaskPop => Self::AlphaMaskPop,
         }
     }
 }

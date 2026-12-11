@@ -6,9 +6,12 @@
 
 use std::{
     any::{Any, TypeId},
+    cell::RefCell,
     collections::HashMap,
     hash::{Hash, Hasher},
 };
+
+use rustc_hash::FxHashSet;
 
 use crate::{
     ComputedData, Constraint, MeasurementError, ParentConstraint, Px, RenderSlot,
@@ -28,14 +31,76 @@ use crate::{
 pub(crate) struct ChildMeasure {
     pub constraint: Constraint,
     pub size: ComputedData,
+    pub baselines: TextBaselines,
+    pub observes_baselines: bool,
     pub consistent: bool,
     pub consumed_insets: crate::Insets,
+}
+
+thread_local! {
+    static MEASURED_BASELINE_READS: RefCell<Option<FxHashSet<u64>>> = const { RefCell::new(None) };
+}
+
+pub(crate) struct MeasuredBaselineReads(Option<FxHashSet<u64>>);
+
+impl MeasuredBaselineReads {
+    pub(crate) fn begin() -> Self {
+        Self(MEASURED_BASELINE_READS.replace(Some(FxHashSet::default())))
+    }
+
+    pub(crate) fn apply(
+        &self,
+        measures: &mut HashMap<crate::NodeId, ChildMeasure>,
+        tree: &ComponentNodeTree,
+    ) {
+        MEASURED_BASELINE_READS.with_borrow(|reads| {
+            if let Some(reads) = reads.as_ref().filter(|reads| !reads.is_empty()) {
+                for (id, child) in measures {
+                    child.observes_baselines = reads.contains(&tree[*id].get().instance_key);
+                }
+            }
+        });
+    }
+}
+
+impl Drop for MeasuredBaselineReads {
+    fn drop(&mut self) {
+        MEASURED_BASELINE_READS.set(self.0.take());
+    }
 }
 
 pub(crate) struct ChildProbe {
     consumed_insets: crate::Insets,
     constraint: Constraint,
     size: ComputedData,
+    baselines: TextBaselines,
+}
+
+/// Vertical positions of the first and last text baselines relative to a layout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TextBaselines {
+    /// The uppermost first baseline from placed text.
+    pub first: Option<Px>,
+    /// The lowermost last baseline from placed text.
+    pub last: Option<Px>,
+}
+
+impl TextBaselines {
+    pub(crate) fn translated(self, y: Px) -> Self {
+        Self {
+            first: self.first.map(|line| line + y),
+            last: self.last.map(|line| line + y),
+        }
+    }
+
+    pub(crate) fn merge(&mut self, other: Self) {
+        if let Some(first) = other.first {
+            self.first = Some(self.first.map_or(first, |value| value.min(first)));
+        }
+        if let Some(last) = other.last {
+            self.last = Some(self.last.map_or(last, |value| value.max(last)));
+        }
+    }
 }
 
 /// Input for a pure layout policy.
@@ -123,6 +188,7 @@ impl LayoutChild {
             &mut snapshots,
             &mut diagnostics,
             scope.layout_ctx,
+            false,
         );
         let size = measure_node(
             self.node_id,
@@ -135,6 +201,7 @@ impl LayoutChild {
             instance_key: self.instance_key,
             width: size.width,
             height: size.height,
+            baselines: metadatas.get(&self.node_id).map_or_else(TextBaselines::default, |value| value.baselines),
         })
     }
 
@@ -153,16 +220,59 @@ impl LayoutChild {
 }
 
 /// A measured child returned from [`LayoutChild::measure`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy)]
 pub struct MeasuredChild {
     instance_key: u64,
-    /// The measured width of the child.
+    /// The width allocated to the child under its parent's constraint.
     pub width: Px,
-    /// The measured height of the child.
+    /// The height allocated to the child under its parent's constraint.
     pub height: Px,
+    baselines: TextBaselines,
+}
+
+impl PartialEq for MeasuredChild {
+    fn eq(&self, other: &Self) -> bool {
+        self.instance_key == other.instance_key
+            && self.width == other.width
+            && self.height == other.height
+            && self.text_baselines() == other.text_baselines()
+    }
+}
+
+impl Eq for MeasuredChild {}
+
+impl Hash for MeasuredChild {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.instance_key.hash(state);
+        self.width.hash(state);
+        self.height.hash(state);
+        self.text_baselines().hash(state);
+    }
+}
+
+impl std::fmt::Debug for MeasuredChild {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MeasuredChild")
+            .field("instance_key", &self.instance_key)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("baselines", &self.text_baselines())
+            .finish()
+    }
 }
 
 impl MeasuredChild {
+    /// Returns the text baselines within this child's measured bounds.
+    /// A measured layout that reads them updates when the lines change.
+    pub fn text_baselines(&self) -> TextBaselines {
+        MEASURED_BASELINE_READS.with_borrow_mut(|reads| {
+            if let Some(reads) = reads {
+                reads.insert(self.instance_key);
+            }
+        });
+        self.baselines
+    }
+
     /// Returns the measured size for this child.
     pub const fn size(&self) -> ComputedData {
         ComputedData {
@@ -223,6 +333,15 @@ impl<'a> MeasureScope<'a> {
         self.parent_constraint
     }
 
+    /// Publishes the incoming constraints for content that depends on measurement.
+    /// A changed value rebuilds the content and settles layout before input dispatch.
+    /// Intrinsic probes leave the last committed constraints in place.
+    pub fn resolve_content_constraints(&self, constraints: crate::State<Option<Constraint>>) {
+        if let Some(context) = self.layout_ctx {
+            context.resolve_constraint_slot(constraints, *self.parent_constraint.as_ref());
+        }
+    }
+
     /// Calculates child positions without affecting measured sizes or
     /// constraints.
     ///
@@ -238,6 +357,11 @@ impl<'a> MeasureScope<'a> {
     /// Returns whether this pass is probing natural content dimensions.
     pub fn is_intrinsic(&self) -> bool {
         self.layout_ctx.is_some_and(|context| context.intrinsic)
+    }
+
+    /// Returns whether this pass is querying the minimum height at a width.
+    pub fn is_min_intrinsic_height(&self) -> bool {
+        self.layout_ctx.is_some_and(|context| context.min_intrinsic_height)
     }
 
     /// Returns copyable child identities. Measurement borrows this scope by
@@ -305,13 +429,15 @@ impl<'a> MeasureScope<'a> {
             && probe.consumed_insets == consumed_insets
         {
             let size = probe.size;
+            let baselines = probe.baselines;
             if record {
-                self.record_measure(node_id, *constraint, size);
+                self.record_measure(node_id, *constraint, size, baselines);
             }
             return Ok(MeasuredChild {
                 instance_key,
                 width: size.width,
                 height: size.height,
+                baselines,
             });
         }
 
@@ -322,21 +448,27 @@ impl<'a> MeasureScope<'a> {
             self.metadatas,
             self.layout_ctx,
         )?;
+        let baselines = self
+            .metadatas
+            .get(&node_id)
+            .map_or_else(TextBaselines::default, ComponentNodeMetaData::parent_baselines);
         self.probes.insert(
             node_id,
             ChildProbe {
                 consumed_insets,
                 constraint: *constraint,
                 size,
+                baselines,
             },
         );
         if record {
-            self.record_measure(node_id, *constraint, size);
+            self.record_measure(node_id, *constraint, size, baselines);
         }
         Ok(MeasuredChild {
             instance_key,
             width: size.width,
             height: size.height,
+            baselines,
         })
     }
 
@@ -345,6 +477,7 @@ impl<'a> MeasureScope<'a> {
         node_id: crate::NodeId,
         constraint: Constraint,
         size: ComputedData,
+        baselines: TextBaselines,
     ) {
         let consumed_insets = self
             .layout_ctx
@@ -353,9 +486,11 @@ impl<'a> MeasureScope<'a> {
             let consistent = entry.consistent
                 && entry.constraint == constraint
                 && entry.size == size
+                && entry.baselines == baselines
                 && entry.consumed_insets == consumed_insets;
             entry.constraint = constraint;
             entry.size = size;
+            entry.baselines = baselines;
             entry.consistent = consistent;
             entry.consumed_insets = consumed_insets;
         } else {
@@ -365,6 +500,8 @@ impl<'a> MeasureScope<'a> {
                     consumed_insets,
                     constraint,
                     size,
+                    baselines,
+                    observes_baselines: false,
                     consistent: true,
                 },
             );
@@ -488,27 +625,6 @@ impl<'a> LayoutInput<'a> {
         self.intrinsic_dependencies
     }
 
-    pub(crate) fn extend_measured_children(
-        &mut self,
-        children: HashMap<crate::NodeId, ChildMeasure>,
-    ) {
-        for (child_id, measurement) in children {
-            if let Some(entry) = self.measured_children.get_mut(&child_id) {
-                let consistent = entry.consistent
-                    && entry.constraint == measurement.constraint
-                    && entry.size == measurement.size
-                    && entry.consumed_insets == measurement.consumed_insets
-                    && measurement.consistent;
-                entry.constraint = measurement.constraint;
-                entry.size = measurement.size;
-                entry.consumed_insets = measurement.consumed_insets;
-                entry.consistent = consistent;
-            } else {
-                self.measured_children.insert(child_id, measurement);
-            }
-        }
-    }
-
     pub(crate) fn measure_scope<'s>(
         &'s mut self,
         metadatas: &'s mut ComponentNodeMetaDatas,
@@ -554,6 +670,8 @@ pub struct LayoutResult {
     pub size: ComputedData,
     /// Child placements keyed by instance_key.
     pub placements: Vec<(u64, PxPosition)>,
+    /// Text baselines defined directly by this layout.
+    pub text_baselines: TextBaselines,
 }
 
 impl LayoutResult {
@@ -562,7 +680,14 @@ impl LayoutResult {
         Self {
             size,
             placements: Vec::new(),
+            text_baselines: TextBaselines { first: None, last: None },
         }
+    }
+
+    /// Declares text baselines relative to this layout's local origin.
+    pub const fn with_text_baselines(mut self, first: Px, last: Px) -> Self {
+        self.text_baselines = TextBaselines { first: Some(first), last: Some(last) };
+        self
     }
 
     /// Places a child relative to the current node origin.
@@ -682,6 +807,9 @@ pub struct RenderInput<'a> {
     current_node_id: crate::NodeId,
     metadatas: &'a mut ComponentNodeMetaDatas,
     pub(crate) draw_bounds: DrawLayoutBounds,
+    clip_event_count: usize,
+    child_clip_order: Option<usize>,
+    clip_scopes: smallvec::SmallVec<[crate::render_graph::FragmentClip; 1]>,
 }
 
 impl<'a> RenderInput<'a> {
@@ -696,6 +824,9 @@ impl<'a> RenderInput<'a> {
         Self {
             current_node_id,
             metadatas,
+            clip_scopes: Default::default(),
+            clip_event_count: 0,
+            child_clip_order: None,
             draw_bounds: DrawLayoutBounds {
                 position: PxPosition::ZERO,
                 size,
@@ -722,6 +853,73 @@ impl<'a> RenderInput<'a> {
             .fragment
             .ops()
             .len()
+    }
+
+    pub(crate) fn mark_content(&mut self) {
+        self.child_clip_order.get_or_insert(self.clip_event_count);
+        self.metadata_mut().fragment_mut().mark_content();
+    }
+
+    /// Clips the continuation at this point in the modifier chain. An absent
+    /// region clips to the measured rectangle.
+    pub fn draw_clipped(
+        &mut self,
+        region: Option<crate::render::ClipRegion>,
+        content: &mut dyn DrawModifierContent,
+    ) {
+        let bounds = self.draw_bounds;
+        let rectangular = region.is_none();
+        let mut region = region.unwrap_or(crate::render::ClipRegion {
+            position: PxPosition::ZERO,
+            size: [bounds.size.width.to_f32(), bounds.size.height.to_f32()],
+            shape: crate::render::ClipShape::RoundedRectangle {
+                radii: [0.0; 4],
+                exponents: [2.0; 4],
+            },
+        });
+        region.position = region.position + bounds.position;
+        let start = self.recorded_op_count();
+        let fragment = &self.metadatas.get(&self.current_node_id).expect("record metadata").fragment;
+        let mut scope = crate::render_graph::FragmentClip {
+            region, rectangular, start, end: start,
+            encloses_children: !fragment.has_recorded_children(),
+            enter_order: self.clip_event_count, exit_order: 0,
+        };
+        self.clip_event_count += 1;
+        let index = self.clip_scopes.len();
+        self.clip_scopes.push(scope);
+        content.draw(self);
+        scope.end = self.recorded_op_count();
+        scope.exit_order = self.clip_event_count;
+        self.clip_event_count += 1;
+        scope.encloses_children &= self.metadatas.get(&self.current_node_id)
+            .expect("record metadata").fragment.has_recorded_children();
+        self.clip_scopes[index] = scope;
+    }
+
+    pub(crate) fn finish_scoped_clips(&mut self) -> bool {
+        let metadata = self.metadatas.get_mut(&self.current_node_id).expect("record metadata");
+        let global = metadata.clips_children;
+        let mut child_clips = self.clip_scopes.iter().filter(|scope| scope.encloses_children);
+        if !global && let Some(scope) = child_clips.next() {
+            metadata.clips_children = true;
+            if !scope.rectangular || scope.region.position != PxPosition::ZERO ||
+                metadata.computed_data.is_none_or(|size|
+                    scope.region.size != [size.width.to_f32(), size.height.to_f32()])
+            {
+                metadata.set_clip_region(Some(scope.region));
+            }
+        }
+        let changed = metadata.update_nested_clips(child_clips.map(|scope| scope.region));
+        metadata.fragment.apply_clip_scopes(&self.clip_scopes, global, self.child_clip_order.unwrap_or(self.clip_event_count));
+        changed
+    }
+
+    /// Draws content into an isolated layer and then applies a layer effect.
+    pub fn draw_layer(&mut self, mask: crate::render::AlphaMask, content: &mut dyn crate::modifier::DrawModifierContent) {
+        self.metadata_mut().fragment_mut().push_layer_boundary(crate::render::Command::AlphaMaskPush(mask));
+        content.draw(self);
+        self.metadata_mut().fragment_mut().push_layer_boundary(crate::render::Command::AlphaMaskPop);
     }
 
     pub(crate) fn draw_layers(&self) -> &[Option<DrawLayoutBounds>] {
@@ -1066,6 +1264,46 @@ where
     LayoutNode { _private: () }
 }
 
+/// Lays out content built from this node's incoming measurement constraints.
+///
+/// The slot participates in the same frame's build and layout. Its children
+/// stack at the origin. Intrinsic measurement reads the last committed content
+/// without expanding a new slot.
+#[crate::compost]
+pub fn constraint_box(content: crate::RenderSlotWith<Constraint>, modifier: Option<Modifier>) {
+    let resolved = crate::remember(|| None::<Constraint>);
+    let constraint = resolved.get();
+    layout(ConstraintBoxLayout(resolved))
+        .modifier(modifier.unwrap_or_default())
+        .child(move || {
+            if let Some(constraint) = constraint {
+                content.render(constraint);
+            }
+        });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ConstraintBoxLayout(crate::State<Option<Constraint>>);
+
+impl LayoutPolicy for ConstraintBoxLayout {
+    fn measure(&self, scope: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
+        scope.resolve_content_constraints(self.0);
+        let parent = scope.parent_constraint();
+        let constraints = parent.without_min();
+        let mut size = ComputedData::min_from_constraint(parent.as_ref());
+        let mut result = LayoutResult::new(size);
+        for index in 0..scope.children().len() {
+            let child = scope.measure_at(index, &constraints)?;
+            let child_size = child.size();
+            size.width = size.width.max(child_size.width);
+            size.height = size.height.max(child_size.height);
+            result.place_child(child, PxPosition::ZERO);
+        }
+        result.size = size;
+        Ok(result)
+    }
+}
+
 /// Attaches node-local semantics, focus, or input to the current component's
 /// content without introducing a layout boundary.
 ///
@@ -1082,6 +1320,18 @@ pub struct LayoutNode {
 }
 
 impl LayoutNode {
+    /// Isolates this node and its descendants and masks their combined alpha.
+    ///
+    /// Positions are fractions of the measured height. Opacity increases from
+    /// zero to one before `fade_in_end`, stays at one until
+    /// `fade_out_start`, then falls to zero at the bottom edge.
+    /// Apply to a dedicated layout node to isolate only a portion of your UI.
+    /// Native platform views cannot be drawn into the masked layer.
+    pub fn vertical_alpha_mask(self, fade_in_end: f32, fade_out_start: f32) -> Self {
+        assert!(0.0 <= fade_in_end && fade_in_end <= fade_out_start && fade_out_start <= 1.0);
+        self.draw(VerticalAlphaMask([fade_in_end, fade_out_start]))
+    }
+
     /// Records the node's drawing; defaults to [`NoopDrawModifier`].
     pub fn draw(self, draw: impl DrawModifierNode + PartialEq) -> Self {
         set_emitted_node_draw(draw);
@@ -1097,6 +1347,19 @@ impl LayoutNode {
     /// Expands the content laid out by this node.
     pub fn child(self, child: impl Into<RenderSlot>) {
         child.into().render();
+    }
+}
+
+#[derive(PartialEq)]
+struct VerticalAlphaMask([f32; 2]);
+
+impl DrawModifierNode for VerticalAlphaMask {
+    fn draw(
+        &self,
+        ctx: &mut crate::modifier::DrawModifierContext<'_, '_>,
+        content: &mut dyn crate::modifier::DrawModifierContent,
+    ) {
+        ctx.render_input.draw_layer(crate::render::AlphaMask::Vertical(self.0), content);
     }
 }
 

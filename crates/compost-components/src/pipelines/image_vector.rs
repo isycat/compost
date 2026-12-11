@@ -1,6 +1,7 @@
 //! Image pipeline for vector (SVG) assets.
 
 pub mod command;
+mod mask;
 pub mod pipeline;
 
 #[cfg(all(test, not(target_family = "wasm")))]

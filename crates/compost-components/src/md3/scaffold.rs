@@ -9,7 +9,9 @@ use compost_ui::{
     RenderSlot, WindowInsets, compost, layout::MeasureScope, use_context,
 };
 
-use crate::{alignment::Alignment, md3::theme::MaterialTheme, modifier::ModifierExt as _};
+use crate::{
+    alignment::Alignment, boxed::boxed, md3::theme::MaterialTheme, modifier::ModifierExt as _,
+};
 
 fn center_axis(container: Px, child: Px) -> Px {
     (container - child) / 2
@@ -327,19 +329,19 @@ pub fn scaffold(
     .modifier(modifier)
     .child(move || {
         if let Some(content) = content {
-            content.render();
+            boxed().children_shared(content);
         }
         if let Some(bottom_bar) = bottom_bar {
-            bottom_bar.render();
+            boxed().children_shared(bottom_bar);
         }
         if let Some(top_bar) = top_bar {
-            top_bar.render();
+            boxed().children_shared(top_bar);
         }
         if let Some(snackbar_host) = snackbar_host {
-            snackbar_host.render();
+            boxed().children_shared(snackbar_host);
         }
         if let Some(floating_action_button) = floating_action_button {
-            floating_action_button.render();
+            boxed().children_shared(floating_action_button);
         }
     });
 }
@@ -415,7 +417,7 @@ mod tests {
     fn scaffold_positions_top_bottom_and_content_slots() {
         let layout = compost_ui::testing::UiTest::new()
             .viewport(120, 100)
-            .content(scaffold_layout_case)
+            .content(|| super::boxed().children(scaffold_layout_case))
             .frame();
         layout.node("scaffold_top").rect(0, 0, 100, 10);
         layout.node("scaffold_content").rect(0, 10, 20, 8);
@@ -427,16 +429,47 @@ mod tests {
         let layout = compost_ui::testing::UiTest::new()
             .viewport(120, 100)
             .content(|| {
-                scaffold_layout_case().insets(WindowInsets::Fixed(Insets::new(
-                    Dp::ZERO,
-                    Dp(10.0),
-                    Dp::ZERO,
-                    Dp(7.0),
-                )))
+                super::boxed().children(|| {
+                    scaffold_layout_case().insets(WindowInsets::Fixed(Insets::new(
+                        Dp::ZERO,
+                        Dp(10.0),
+                        Dp::ZERO,
+                        Dp(7.0),
+                    )));
+                })
             })
             .frame();
         layout.node("scaffold_top").rect(0, 10, 100, 10);
         layout.node("scaffold_content").rect(0, 20, 20, 8);
         layout.node("scaffold_bottom").rect(0, 61, 100, 12);
+    }
+
+    #[test]
+    fn scaffold_keeps_empty_and_multiple_bar_children_in_their_own_slots() {
+        let ui = compost_ui::testing::UiTest::new().viewport(100, 80).auto_advance(false);
+        let show_bottom = ui.state(false);
+        let mut ui = ui.content(move || {
+            scaffold()
+                .top_bar(|| {
+                    fixed_test_box().tag("title".to_owned()).width(100).height(8);
+                    fixed_test_box().tag("overlay".to_owned()).width(100).height(12);
+                })
+                .bottom_bar(move || {
+                    if show_bottom.get() {
+                        fixed_test_box().tag("footer".to_owned()).width(100).height(9);
+                    }
+                })
+                .content(|| {
+                    fixed_test_box().tag("body".to_owned()).width(20).height(7);
+                });
+        });
+        let layout = ui.frame();
+        layout.node("title").rect(0, 0, 100, 8);
+        layout.node("overlay").rect(0, 0, 100, 12);
+        layout.node("body").rect(0, 12, 20, 7);
+        ui.run(|| show_bottom.set(true));
+        let layout = ui.frame();
+        layout.node("footer").rect(0, 71, 100, 9);
+        layout.node("body").rect(0, 12, 20, 7);
     }
 }

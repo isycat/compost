@@ -12,7 +12,10 @@ use crate::{px::PxRect, render::Command};
 
 use super::{OpCategory, OpInfo, RenderGraphOp, is_state_change};
 
-pub(super) fn order_indices(ops: &[RenderGraphOp], infos: &[OpInfo]) -> Vec<usize> {
+pub(super) fn order_indices(
+    ops: &[RenderGraphOp<impl std::borrow::Borrow<crate::render::Command>>],
+    infos: &[OpInfo],
+) -> Vec<usize> {
     let mut sequence: Vec<_> = (0..ops.len()).collect();
     if !infos
         .windows(2)
@@ -23,7 +26,7 @@ pub(super) fn order_indices(ops: &[RenderGraphOp], infos: &[OpInfo]) -> Vec<usiz
 
     let mut depth = 0;
     for &index in &sequence {
-        match ops[index].command {
+        match ops[index].command.borrow() {
             Command::ClipPush(_) | Command::ShapeClipPush(_) => depth += 1,
             Command::ClipPop if depth == 0 => return sequence,
             Command::ClipPop => depth -= 1,

@@ -29,6 +29,9 @@ var mask_atlas_texture: texture_2d<f32>;
 @group(0) @binding(2)
 var atlas_sampler: sampler;
 
+@group(0) @binding(3)
+var<uniform> text_masks: array<vec4<u32>, 128>;
+
 @group(1) @binding(0)
 var<uniform> params: Params;
 
@@ -98,11 +101,10 @@ fn vs_main(in_vert: VertexInput) -> VertexOutput {
             dim = textureDimensions(color_atlas_texture);
             break;
         }
-        case 1u: {
+        default: {
             dim = textureDimensions(mask_atlas_texture);
             break;
         }
-        default: {}
     }
 
     vert_output.content_type = content_type;
@@ -112,17 +114,33 @@ fn vs_main(in_vert: VertexInput) -> VertexOutput {
     return vert_output;
 }
 
+fn premultiply(color: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(color.rgb * color.a, color.a);
+}
+
+fn mask_paint(color: vec4<f32>, coverage: f32) -> vec4<f32> {
+    let paint = round(premultiply(color) * 255.0);
+    return paint * (coverage / 255.0);
+}
+
 @fragment
 fn fs_main(in_frag: VertexOutput) -> @location(0) vec4<f32> {
     switch in_frag.content_type {
         case 0u: {
-            return textureSampleLevel(color_atlas_texture, atlas_sampler, in_frag.uv, 0.0);
+            return premultiply(textureSampleLevel(color_atlas_texture, atlas_sampler, in_frag.uv, 0.0));
         }
         case 1u: {
-            return vec4<f32>(in_frag.color.rgb, in_frag.color.a * textureSampleLevel(mask_atlas_texture, atlas_sampler, in_frag.uv, 0.0).x);
+            return premultiply(in_frag.color) * textureSampleLevel(mask_atlas_texture, atlas_sampler, in_frag.uv, 0.0).x;
+        }
+        case 10u: {
+            return mask_paint(in_frag.color, textureSampleLevel(mask_atlas_texture, atlas_sampler, in_frag.uv, 0.0).x);
         }
         default: {
-            return vec4<f32>(0.0);
+            let raw = u32(round(textureSampleLevel(mask_atlas_texture, atlas_sampler, in_frag.uv, 0.0).x * 255.0));
+            let index = (in_frag.content_type - 2u) * 256u + raw;
+            let packed = text_masks[index >> 4u][(index >> 2u) & 3u];
+            let coverage = f32((packed >> ((index & 3u) * 8u)) & 255u) / 255.0;
+            return mask_paint(in_frag.color, coverage);
         }
     }
 }

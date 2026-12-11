@@ -11,7 +11,7 @@ use crate::{
     shape_def::{ResolvedShape, Shape},
 };
 
-fn shape_background_command(color: Color, shape: Shape, size: PxSize) -> ShapeCommand {
+pub(super) fn shape_background_command(color: Color, shape: Shape, size: PxSize) -> ShapeCommand {
     match shape.resolve_for_size(size) {
         ResolvedShape::Rounded {
             corner_radii,
@@ -25,8 +25,20 @@ fn shape_background_command(color: Color, shape: Shape, size: PxSize) -> ShapeCo
     }
 }
 
+pub(crate) fn border_width_px(width: Dp, size: PxSize) -> f32 {
+    if !(width.0 >= 0.0) {
+        return 0.0;
+    }
+    let shortest = size.width.to_f32().min(size.height.to_f32());
+    width
+        .to_pixels_f32()
+        .ceil()
+        .max(1.0)
+        .min((shortest * 0.5).ceil())
+}
+
 fn shape_border_command(color: Color, width: Dp, shape: Shape, size: PxSize) -> ShapeCommand {
-    let border_width = width.to_pixels_f32();
+    let border_width = border_width_px(width, size);
     match shape.resolve_for_size(size) {
         ResolvedShape::Rounded {
             corner_radii,
@@ -133,6 +145,7 @@ mod tests {
     use compost_foundation::modifier::ModifierExt as _;
     use compost_ui::{
         Modifier, State, compost, remember,
+        modifier::ModifierCapabilityExt as _,
         testing::{TestProbe, UiTest},
     };
 
@@ -206,7 +219,7 @@ mod tests {
         observed.get().opacity.expect("fixture state").set(0.0);
         renderer.frames(3);
         let invisible = renderer.read_pixels();
-        assert!(invisible != half_opacity);
+        assert_eq!(invisible, half_opacity, "the only child lies outside the isolated layer");
         observed.get().opacity.expect("fixture state").set(1.0);
         renderer.frames(3);
         let visible = renderer.read_pixels();
@@ -232,6 +245,45 @@ mod tests {
         );
     }
 
+    #[test]
+    #[ignore = "Requires a native GPU adapter"]
+    fn half_opacity_composites_overlapping_children_once_and_preserves_modifier_order() {
+        let decode = |byte: u8| ((f32::from(byte) / 255.0 + 0.055) / 1.055).powf(2.4);
+        let underlay = Color::from_rgb(decode(24), decode(34), decode(56));
+        for background_before in [true, false] {
+            let mut ui = UiTest::new()
+                .viewport(80, 56)
+                .rendered(crate::CompostComponents)
+                .content(move || {
+                    boxed().modifier(Modifier::new().fill_max_size().background(underlay)).children(move || {
+                        let bounds = Modifier::new().offset(Dp(16.0), Dp(14.0)).size(Dp(40.0), Dp(24.0));
+                        let layer = if background_before {
+                            bounds.background(Color::GREEN).alpha(0.5)
+                        } else {
+                            bounds.alpha(0.5).background(Color::GREEN)
+                        };
+                        boxed().modifier(layer).children(|| {
+                            boxed().modifier(Modifier::new().offset(Dp(2.0), Dp(2.0)).size(Dp(24.0), Dp(16.0)).background(Color::RED));
+                            boxed().modifier(Modifier::new().offset(Dp(14.0), Dp(2.0)).size(Dp(24.0), Dp(16.0)).background(Color::BLUE));
+                        });
+                    });
+                });
+            ui.frame();
+            let rgba = ui.read_pixels();
+            let pixel = |x: usize, y: usize| &rgba[(y * 80 + x) * 4..(y * 80 + x + 1) * 4];
+            assert_eq!(pixel(4, 4), [24, 34, 56, 255]);
+            assert_eq!(pixel(35, 22), pixel(49, 22));
+            if background_before {
+                assert_eq!(pixel(35, 22), [0, 127, 128, 255]);
+                assert_eq!(pixel(20, 34), [0, 255, 0, 255]);
+            } else {
+                assert_eq!(pixel(22, 22), [140, 17, 28, 255]);
+                assert_eq!(pixel(35, 22), [12, 17, 156, 255]);
+                assert_eq!(pixel(20, 34), [12, 145, 28, 255]);
+            }
+        }
+    }
+
     #[compost]
     fn shape_fixture(probe: TestProbe<FixtureHandles>) {
         let stage = remember(|| 0u8);
@@ -248,7 +300,7 @@ mod tests {
                 .children(move || {
                     let mut modifier = Modifier::new()
                         .size(Dp(100.0), Dp(80.0))
-                        .offset(Dp(10.25), Dp(10.75));
+                        .push_placement(crate::test_utils::PixelOffset(10.25, 10.75));
                     if stage.get() != 2 {
                         modifier = modifier.clip_shape(Shape::Ellipse);
                     }
@@ -296,7 +348,7 @@ mod tests {
                     boxed().modifier(
                         Modifier::new()
                             .size(Dp(20.0), Dp(20.0))
-                            .offset(Dp(-19.75), Dp(200.25))
+                            .push_placement(crate::test_utils::PixelOffset(-19.75, 200.25))
                             .background(Color::RED),
                     );
                     boxed()
@@ -315,6 +367,35 @@ mod tests {
                         });
                 });
         });
+    }
+
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn nested_clips_preserve_backgrounds_drawn_outside_each_scope() {
+        let mut renderer = UiTest::new()
+            .viewport(32, 32)
+            .rendered(crate::CompostComponents)
+            .content(|| {
+                boxed()
+                    .modifier(
+                        Modifier::new().fill_max_size()
+                            .background(Color::RED)
+                            .clip_shape(Shape::Ellipse)
+                            .background(Color::GREEN)
+                            .padding_all(Dp(8.0))
+                            .clip_shape(Shape::Ellipse),
+                    )
+                    .children(|| {
+                        boxed().modifier(Modifier::new().fill_max_size().background(Color::BLUE));
+                    });
+            });
+        renderer.frames(2);
+        let pixels = renderer.read_pixels();
+        let pixel = |x: usize, y: usize| &pixels[(y * 32 + x) * 4..][..4];
+        assert_eq!(pixel(1, 1), [255, 0, 0, 255]);
+        assert_eq!(pixel(5, 16), [0, 255, 0, 255]);
+        assert_eq!(pixel(9, 9), [0, 255, 0, 255]);
+        assert_eq!(pixel(16, 16), [0, 0, 255, 255]);
     }
 
     fn check_shape_clipping(samples: u32) {
@@ -418,5 +499,37 @@ mod tests {
     #[ignore = "Requires a native GPU adapter"]
     fn shape_clips_survive_nested_masks_barriers_and_input_at_four_samples() {
         check_shape_clipping(4);
+    }
+    #[test]
+    #[ignore = "Requires a native GPU adapter for border pixels"]
+    fn border_pixels_match_compose_at_integer_and_fractional_density() {
+        for (width, name) in [(0.0, "0.0"), (1.0, "1.0"), (1.5, "1.5")] {
+            for extent in [16_u32, 24] {
+                let mut ui = UiTest::new()
+                    .viewport(extent, extent)
+                    .scale_factor(f64::from(extent) / 16.0)
+                    .rendered(crate::CompostComponents)
+                    .content(move || {
+                        boxed()
+                            .modifier(
+                                Modifier::new()
+                                    .fill_max_size()
+                                    .background(Color::BLACK)
+                                    .border(Dp(width), Color::WHITE),
+                            )
+                            .children(|| {});
+                    });
+                ui.frames(3);
+                let actual = ui.read_pixels();
+                let expected = ::image::open(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                        "tests/fixtures/compose-border/kotlin-border-{name}-{extent}.png"
+                    )),
+                )
+                .unwrap()
+                .to_rgba8();
+                assert_eq!(actual, *expected.as_raw(), "{name} dp at {extent} px");
+            }
+        }
     }
 }

@@ -699,7 +699,7 @@ mod tests {
                 drops: drops.clone(),
             }));
             let materialized = source.materialize(1, &[]);
-            assert_eq!(materialized.ordered_actions().len(), 1);
+            assert_eq!(materialized.ordered_actions().count(), 1);
             let mut chain = AttachedModifierChain::default();
             update(&mut chain, materialized);
             assert_eq!(records.borrow().len(), 1);

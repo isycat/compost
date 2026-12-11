@@ -1,22 +1,23 @@
 struct Instance {
-    position: vec4<f32>,
-    color: vec4<f32>,
-    curve: vec4<f32>,
-    wave: vec4<f32>,
-    screen: vec4<f32>,
+    @location(0) position: vec4<f32>,
+    @location(1) color: vec4<f32>,
+    @location(2) curve: vec4<f32>,
+    @location(3) wave: vec4<f32>,
+    @location(4) screen: vec4<f32>,
 }
 
-@group(0) @binding(0) var<storage, read> instances: array<Instance>;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
-    @location(0) @interpolate(flat) instance: u32,
+    @location(0) @interpolate(flat) bounds: vec4f,
+    @location(1) @interpolate(flat) color: vec4f,
+    @location(2) @interpolate(flat) curve: vec4f,
+    @location(3) @interpolate(flat) wave: vec4f,
 }
 
 @vertex
-fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32) -> VertexOutput {
+fn vs_main(@builtin(vertex_index) vertex: u32, instance: Instance) -> VertexOutput {
     let corners = array<vec2<f32>, 6>(vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0));
-    let instance = instances[index];
     let radius = instance.curve.z * 0.5;
     let vertical = abs(instance.wave.x) * 0.5 + radius + 1.0;
     let low = max(vec2(0.0), vec2(instance.curve.x - radius - 1.0, instance.position.w * 0.5 - vertical));
@@ -28,7 +29,10 @@ fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u
     let point = instance.position.xy + local;
     var output: VertexOutput;
     output.position = vec4(point / instance.screen.xy * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
-    output.instance = index;
+    output.bounds = instance.position;
+    output.color = instance.color;
+    output.curve = instance.curve;
+    output.wave = instance.wave;
     return output;
 }
 
@@ -71,7 +75,7 @@ fn quadratic_distance(point: vec2<f32>, length: f32, control: f32, low: f32, hig
     return sqrt(max(distance, 0.0));
 }
 
-fn endpoint(instance: Instance, x: f32) -> vec4<f32> {
+fn endpoint(instance: VertexOutput, x: f32) -> vec4<f32> {
     let half_wave = instance.curve.w * 0.5;
     let cell = floor((x + instance.wave.y) / half_wave);
     let control = select(instance.wave.x, -instance.wave.x, i32(cell) % 2 != 0);
@@ -79,43 +83,46 @@ fn endpoint(instance: Instance, x: f32) -> vec4<f32> {
     return vec4(x, 2.0 * control * t * (1.0 - t), normalize(vec2(half_wave, 2.0 * control * (1.0 - 2.0 * t))));
 }
 
-@fragment
-fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let instance = instances[input.instance];
-    var point = input.position.xy - instance.position.xy;
-    if instance.wave.w != 0.0 {
-        point = instance.position.zw - point;
+fn fragment_color(input: VertexOutput) -> vec4f {
+    var point = input.position.xy - input.bounds.xy;
+    if input.wave.w != 0.0 {
+        point = input.bounds.zw - point;
     }
-    point.y -= instance.position.w * 0.5;
-    let start = instance.curve.x;
-    let end = instance.curve.y;
-    let radius = instance.curve.z * 0.5;
+    point.y -= input.bounds.w * 0.5;
+    let start = input.curve.x;
+    let end = input.curve.y;
+    let radius = input.curve.z * 0.5;
     var distance = 1000000.0;
-    if abs(instance.wave.x) < 0.001 || instance.curve.w <= 0.000001 {
-        if instance.wave.z != 0.0 {
+    if abs(input.wave.x) < 0.001 || input.curve.w <= 0.000001 {
+        if input.wave.z != 0.0 {
             distance = length(point - vec2(clamp(point.x, start, end), 0.0)) - radius;
         } else {
             let delta = abs(point - vec2((start + end) * 0.5, 0.0)) - vec2((end - start) * 0.5, radius);
             distance = length(max(delta, vec2(0.0))) + min(max(delta.x, delta.y), 0.0);
         }
     } else {
-        let half_wave = instance.curve.w * 0.5;
-        let cell = i32(floor((clamp(point.x, start, end) + instance.wave.y) / half_wave));
+        let half_wave = input.curve.w * 0.5;
+        let cell = i32(floor((clamp(point.x, start, end) + input.wave.y) / half_wave));
         for (var offset = -1; offset <= 1; offset += 1) {
             let index = cell + offset;
-            let origin = f32(index) * half_wave - instance.wave.y;
+            let origin = f32(index) * half_wave - input.wave.y;
             let low = max(0.0, (start - origin) / half_wave);
             let high = min(1.0, (end - origin) / half_wave);
             if high >= low {
-                let control = select(instance.wave.x, -instance.wave.x, index % 2 != 0);
+                let control = select(input.wave.x, -input.wave.x, index % 2 != 0);
                 distance = min(distance, quadratic_distance(point - vec2(origin, 0.0), half_wave, control, low, high) - radius);
             }
         }
-        if instance.wave.z == 0.0 {
-            let first = endpoint(instance, start);
-            let last = endpoint(instance, end);
+        if input.wave.z == 0.0 {
+            let first = endpoint(input, start);
+            let last = endpoint(input, end);
             distance = max(distance, max(-dot(point - first.xy, first.zw), dot(point - last.xy, last.zw)));
         }
     }
-    return vec4(instance.color.rgb, instance.color.a * clamp(0.5 - distance, 0.0, 1.0));
+    return vec4(input.color.rgb, input.color.a * clamp(0.5 - distance, 0.0, 1.0));
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4f {
+    return compost_scene_output(fragment_color(input));
 }

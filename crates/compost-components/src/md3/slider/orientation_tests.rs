@@ -3,7 +3,7 @@ use compost_ui::{
     Color, MOUSE_POINTER_ID, Modifier, PlacementModifierNode, PressKeyEventType, PxPosition, State,
     accesskit::{Orientation, Rect, Role},
     compost, focus,
-    modifier::ModifierCapabilityExt as _,
+    modifier::{FocusModifierExt as _, ModifierCapabilityExt as _},
     remember,
     testing::{UiTest, text_matches},
 };
@@ -17,6 +17,387 @@ use crate::{
 
 use super::{SliderOrientation, SliderSize, centered_slider, range_slider, slider};
 
+#[compost]
+fn replaceable_slider_controller(controller: State<super::SliderController>) {
+    material_theme().child(move || {
+        slider(0.5)
+            .controller(controller)
+            .accessibility_label("Replaceable slider");
+    });
+}
+
+#[test]
+fn slider_rebinds_focus_after_controller_replacement() {
+    let ui = UiTest::new().viewport(320, 80);
+    let controller = ui.state(super::SliderController::new());
+    let mut ui = ui.content(move || replaceable_slider_controller(controller));
+    ui.frame();
+    let (id, _) = ui.accessibility_node("Replaceable slider");
+    assert!(ui.accessibility_action(id, compost_ui::accesskit::Action::Focus));
+    ui.frame();
+    assert!(ui.run(|| controller.with(super::SliderController::is_focused)));
+
+    ui.run(|| controller.set(super::SliderController::new()));
+    ui.frame();
+    let (id, _) = ui.accessibility_node("Replaceable slider");
+    assert!(ui.accessibility_action(id, compost_ui::accesskit::Action::Focus));
+    ui.frame();
+    assert!(ui.run(|| controller.with(super::SliderController::is_focused)));
+}
+
+#[compost]
+fn slider_bounds_fixture(
+    orientation: SliderOrientation,
+    explicit_cross: Option<super::Dp>,
+    observed: compost_ui::testing::TestProbe<Option<compost_ui::FloatRect>>,
+) {
+    let modifier = match (orientation, explicit_cross) {
+        (SliderOrientation::Horizontal, Some(cross)) => {
+            Modifier::new().fill_max_width().height(cross)
+        }
+        (SliderOrientation::Horizontal, None) => Modifier::new().fill_max_width(),
+        (SliderOrientation::Vertical, Some(cross)) => {
+            Modifier::new().fill_max_height().width(cross)
+        }
+        (SliderOrientation::Vertical, None) => Modifier::new().fill_max_height(),
+    };
+    material_theme().child(move || {
+        let observed = observed.clone();
+        let modifier = modifier.clone();
+        boxed().children(move || {
+            let observed = observed.clone();
+            slider(1.0)
+                .orientation(orientation)
+                .value_range(0.0..=3.0)
+                .accessibility_label("Slider geometry")
+                .modifier(modifier.clone().on_layout_coordinates(
+                    move |coordinates: compost_ui::LayoutCoordinates| {
+                        observed.set(Some(coordinates.window_bounds()));
+                    },
+                ));
+        });
+    });
+}
+
+#[test]
+fn slider_semantics_extension_respects_rectangular_parent_clip() {
+    let observed = compost_ui::testing::TestProbe::default();
+    let mut ui = UiTest::new()
+        .viewport(320, 100)
+        .record_scene()
+        .content(|| {
+            let observed = observed.clone();
+            boxed()
+                .modifier(Modifier::new().clip_to_bounds())
+                .children(move || {
+                    slider_bounds_fixture(SliderOrientation::Horizontal, observed.clone());
+                });
+        });
+    ui.frames(2);
+    let (_, node) = ui.accessibility_node("Slider geometry");
+    let bounds = node.bounds().expect("slider semantics bounds");
+    assert_eq!((bounds.x0, bounds.y0, bounds.x1, bounds.y1), (0.0, 2.0, 320.0, 46.0));
+}
+
+#[test]
+fn slider_outer_layout_and_semantics_use_separate_bounds() {
+    for (orientation, explicit_cross, viewport, layout, semantics) in [
+        (
+            SliderOrientation::Horizontal, None, (320, 100), (320.0, 48.0),
+            (-10.0, 2.0, 330.0, 46.0),
+        ),
+        (
+            SliderOrientation::Horizontal, Some(super::Dp(48.0)), (320, 100), (320.0, 48.0),
+            (-10.0, 2.0, 330.0, 46.0),
+        ),
+        (
+            SliderOrientation::Horizontal, Some(super::Dp(60.0)), (320, 100), (320.0, 60.0),
+            (-10.0, 8.0, 330.0, 52.0),
+        ),
+        (
+            SliderOrientation::Horizontal, None, (320, 40), (320.0, 48.0),
+            (-10.0, 0.0, 330.0, 40.0),
+        ),
+        (
+            SliderOrientation::Vertical, None, (100, 320), (48.0, 320.0),
+            (2.0, -10.0, 46.0, 330.0),
+        ),
+    ] {
+        let observed = compost_ui::testing::TestProbe::default();
+        let mut ui = UiTest::new()
+            .viewport(viewport.0, viewport.1)
+            .content(|| {
+                slider_bounds_fixture(orientation, observed.clone())
+                    .explicit_cross_optional(explicit_cross);
+            });
+        ui.frames(2);
+        let bounds = observed.get().expect("slider layout coordinates");
+        let y = if viewport.1 == 40 { -4.0 } else { 0.0 };
+        assert_eq!((bounds.x, bounds.y, bounds.width, bounds.height), (0.0, y, layout.0, layout.1));
+        let (_, node) = ui.accessibility_node("Slider geometry");
+        let bounds = node.bounds().expect("slider semantics bounds");
+        assert_eq!((bounds.x0, bounds.y0, bounds.x1, bounds.y1), semantics);
+    }
+}
+
+#[derive(Clone, Default)]
+struct KotlinSliderTrace {
+    values: Vec<f32>,
+    finished: usize,
+}
+
+#[compost]
+fn kotlin_slider_trace_fixture(trace: compost_ui::testing::TestProbe<KotlinSliderTrace>) {
+    let value = remember(|| 1.0_f32);
+    material_theme().child(move || {
+        let changes = trace.clone();
+        let finished = trace.clone();
+        crate::column::column().children(move || {
+            crate::spacer::spacer().modifier(Modifier::new().height(super::Dp(20.0)));
+            slider(value)
+                .modifier(Modifier::new().size(super::Dp(320.0), super::Dp(48.0)))
+                .accessibility_label("Synergy Weight")
+                .value_range(0.0..=3.0)
+                .on_change({
+                    let changes = changes.clone();
+                    move |next| {
+                        value.set(next);
+                        changes.with_mut(|trace| trace.values.push(next));
+                    }
+                })
+                .on_change_finished({
+                    let finished = finished.clone();
+                    move || finished.with_mut(|trace| trace.finished += 1)
+                });
+        });
+    });
+}
+
+#[test]
+fn slider_replays_pinned_kotlin_mouse_tap_and_drag_callbacks() {
+    let trace = compost_ui::testing::TestProbe::default();
+    let mut ui = UiTest::new()
+        .viewport(320, 132)
+        .content(|| kotlin_slider_trace_fixture(trace.clone()));
+    ui.frame();
+
+    let point = |x: f32| PxPosition::from_f32_xy(x, 44.0);
+    let expected = [0.693038_f32, 0.96716774, 1.6875, 2.2535377];
+    let check = |count, finished| {
+        let observed = trace.get();
+        assert_eq!(observed.values, &expected[..count]);
+        assert_eq!(observed.finished, finished);
+    };
+
+    ui.pointer_move(MOUSE_POINTER_ID, point(75.0));
+    ui.frame();
+    check(0, 0);
+    ui.pointer_press(MOUSE_POINTER_ID, point(75.0), PressKeyEventType::Left);
+    ui.frame();
+    check(0, 0);
+    ui.pointer_release(MOUSE_POINTER_ID, point(75.0), PressKeyEventType::Left);
+    ui.frame();
+    check(1, 1);
+    ui.pointer_move(MOUSE_POINTER_ID, point(100.0));
+    ui.frame();
+    check(1, 1);
+    ui.pointer_press(MOUSE_POINTER_ID, point(100.0), PressKeyEventType::Left);
+    ui.frame();
+    check(1, 1);
+    for (x, count) in [(104.0, 2), (180.0, 3), (240.0, 4)] {
+        ui.pointer_move(MOUSE_POINTER_ID, point(x));
+        ui.frame();
+        check(count, 1);
+    }
+    ui.pointer_release(MOUSE_POINTER_ID, point(240.0), PressKeyEventType::Left);
+    ui.frame();
+    check(4, 2);
+}
+
+#[compost]
+fn observed_slider_fixture() {
+    let value = remember(|| 0.25_f32);
+    material_theme().child(move || {
+        slider(value)
+            .modifier(Modifier::new().width(super::Dp(300.0)))
+            .accessibility_label("Observed weight")
+            .on_change(move |next| value.set(next));
+    });
+}
+
+#[compost]
+fn drag_extent_fixture() {
+    let value = remember(|| 1.0);
+    crate::column::column()
+        .modifier(Modifier::new().fill_max_size().padding_all(super::Dp(12.0)))
+        .children(move || {
+            slider(value)
+                .modifier(Modifier::new().fill_max_width())
+                .value_range(0.0..=3.0)
+                .on_change(move |next| value.set(next));
+        });
+}
+
+#[test]
+fn dragging_preserves_track_extent_and_centers_the_pressed_thumb_at_fractional_density() {
+    for (density, x, track_width, width, end_x, start_x) in [
+        (1.0, 14, 1172, 2, 966, 200),
+        (1.25, 17, 1165, 3, 966, 199),
+        (1.5, 21, 1158, 3, 966, 200),
+        (1.75, 24, 1151, 4, 965, 199),
+    ] {
+        let mut ui = UiTest::new().viewport(1200, 240).scale_factor(density).content(|| {
+            material_theme().child(|| { drag_extent_fixture(); });
+        });
+        ui.frames(3);
+        let track = ui.node("spacer").bounds();
+        assert_eq!((track.x.0, track.width.0), (x, track_width));
+        let point = |x| PxPosition::from_f32_xy(x, 40.0);
+        ui.pointer_move(MOUSE_POINTER_ID, point(200.0));
+        ui.pointer_press(MOUSE_POINTER_ID, point(200.0), PressKeyEventType::Left);
+        ui.frame();
+        ui.pointer_move(MOUSE_POINTER_ID, point(216.0));
+        ui.frame();
+        for (position, expected) in [(968.0, end_x), (200.0, start_x)] {
+            ui.pointer_move(MOUSE_POINTER_ID, point(position));
+            ui.frame();
+            let thumb = ui.node("surface").bounds();
+            assert_eq!((thumb.x.0, thumb.width.0), (expected, width));
+            assert_eq!(ui.node("spacer").bounds(), track);
+        }
+        ui.pointer_release(MOUSE_POINTER_ID, point(200.0), PressKeyEventType::Left);
+        ui.frame();
+    }
+}
+
+#[test]
+fn observed_slider_updates_accessible_progress_during_drag_without_composing() {
+    use compost_ui::testing::WorkPhase;
+
+    let mut ui = UiTest::new()
+        .viewport(340, 90)
+        .auto_advance(false)
+        .content(observed_slider_fixture);
+    ui.frame();
+    let (_, control) = ui.accessibility_node("Observed weight");
+    assert_eq!(control.numeric_value(), Some(0.25));
+    let bounds = control.bounds().expect("visible slider bounds");
+    let point = |fraction| {
+        PxPosition::from_f32_xy(
+            (bounds.x0 + (bounds.x1 - bounds.x0) * fraction) as f32,
+            ((bounds.y0 + bounds.y1) / 2.0) as f32,
+        )
+    };
+    ui.pointer_press(MOUSE_POINTER_ID, point(0.25), PressKeyEventType::Left);
+    ui.frame();
+    ui.pointer_move(MOUSE_POINTER_ID, point(0.45));
+    ui.frame();
+    assert_eq!(ui.work().phase(WorkPhase::Build).count(), 0);
+    ui.pointer_move(MOUSE_POINTER_ID, point(0.75));
+    ui.frame();
+    assert_eq!(ui.work().phase(WorkPhase::Build).count(), 0);
+    assert_eq!(
+        ui.work().executed::<super::Slider>(WorkPhase::Measure),
+        0,
+        "moving a pressed thumb only changes its placement and track drawing"
+    );
+    let (_, control) = ui.accessibility_node("Observed weight");
+    let current = control.numeric_value().expect("normalized slider progress");
+    assert!((0.74..0.78).contains(&current), "progress was {current}");
+}
+
+#[compost]
+fn ranged_slider_fixture(events: compost_ui::testing::TestProbe<Vec<(f32, bool)>>) {
+    let value = remember(|| 30.0_f32);
+    material_theme().child(move || {
+        slider(value)
+            .modifier(Modifier::new().width(super::Dp(300.0)))
+            .accessibility_label("Ranged slider")
+            .value_range(20.0..=60.0)
+            .steps(3)
+            .on_change({
+                let events = events.clone();
+                move |next| {
+                    value.set(next);
+                    events.with_mut(|events| events.push((next, false)));
+                }
+            })
+            .on_change_finished({
+                let events = events.clone();
+                move || events.with_mut(|events| events.push((value.get(), true)))
+            });
+    });
+}
+
+#[test]
+fn ranged_slider_reports_application_units_and_finishes_each_input_action_once() {
+    use compost_ui::{
+        KeyboardEvent,
+        accesskit::Action,
+        testing::WorkPhase,
+        winit::{event::ElementState, keyboard::NamedKey},
+    };
+
+    let events = compost_ui::testing::TestProbe::default();
+    let mut ui = UiTest::new()
+        .viewport(340, 90)
+        .auto_advance(false)
+        .content(|| ranged_slider_fixture(events.clone()));
+    ui.frame();
+    let (id, slider) = ui.accessibility_node("Ranged slider");
+    assert_eq!(slider.numeric_value(), Some(30.0));
+    assert_eq!(slider.min_numeric_value(), Some(20.0));
+    assert_eq!(slider.max_numeric_value(), Some(60.0));
+    let bounds = slider.bounds().expect("slider bounds");
+    let point = |fraction| {
+        PxPosition::from_f32_xy(
+            (bounds.x0 + (bounds.x1 - bounds.x0) * fraction) as f32,
+            ((bounds.y0 + bounds.y1) / 2.0) as f32,
+        )
+    };
+
+    ui.pointer_press(MOUSE_POINTER_ID, point(0.25), PressKeyEventType::Left);
+    ui.frame();
+    ui.pointer_move(MOUSE_POINTER_ID, point(0.30));
+    ui.frame();
+    assert_eq!(ui.work().phase(WorkPhase::Build).count(), 0);
+    assert!(events.get().is_empty());
+    ui.pointer_move(MOUSE_POINTER_ID, point(0.5));
+    ui.frame();
+    assert_eq!(ui.work().phase(WorkPhase::Build).count(), 0);
+    assert_eq!(events.get(), vec![(40.0, false)]);
+    ui.pointer_release(MOUSE_POINTER_ID, point(0.5), PressKeyEventType::Left);
+    ui.frames(2);
+    assert_eq!(events.get(), vec![(40.0, false), (40.0, true)]);
+
+    ui.press_key(NamedKey::ArrowRight);
+    ui.frame();
+    assert_eq!(events.get().last(), Some(&(50.0, false)));
+    ui.inject_key_event(KeyboardEvent::named(
+        NamedKey::ArrowRight,
+        ElementState::Released,
+    ));
+    ui.frame();
+    assert_eq!(events.get().last(), Some(&(50.0, true)));
+
+    assert!(ui.accessibility_action(id, Action::Increment));
+    ui.frame();
+    assert_eq!(&events.get()[4..], &[(60.0, false), (60.0, true)]);
+    assert_eq!(
+        ui.accessibility_node("Ranged slider").1.numeric_value(),
+        Some(60.0)
+    );
+    assert!(ui.accessibility_action(id, Action::Increment));
+    ui.frame();
+    assert_eq!(events.get().len(), 6);
+
+    ui.pointer_press(MOUSE_POINTER_ID, point(0.25), PressKeyEventType::Left);
+    ui.frame();
+    ui.pointer_release(MOUSE_POINTER_ID, point(0.25), PressKeyEventType::Left);
+    ui.frames(2);
+    assert_eq!(&events.get()[6..], &[(30.0, false), (30.0, true)]);
+}
+
 const OVERRIDE_ACTIVE: Color = Color::new(0.0, 1.0, 1.0, 1.0);
 const OVERRIDE_INACTIVE: Color = Color::new(1.0, 0.0, 1.0, 1.0);
 const OVERRIDE_ACTIVE_TICK: Color = Color::new(1.0, 0.3, 0.0, 1.0);
@@ -29,6 +410,23 @@ enum Kind {
     Single,
     Centered,
     Range,
+}
+
+impl Kind {
+    fn layout_bounds(self, ui: &mut UiTest) -> Rect {
+        let component = match self {
+            Self::Single => "slider_content",
+            Self::Centered => "centered_slider_content",
+            Self::Range => "range_slider_content",
+        };
+        let bounds = ui.node(component).bounds();
+        Rect {
+            x0: bounds.x.0 as f64,
+            y0: bounds.y.0 as f64,
+            x1: (bounds.x + bounds.width).0 as f64,
+            y1: (bounds.y + bounds.height).0 as f64,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -471,7 +869,11 @@ fn check_orientation() {
         });
         renderer.frames(1);
         let rect = control(&renderer, "Value").bounds().unwrap();
-        assert_eq!((rect.x0, rect.y0), (60.5, 60.75));
+        let expected = match orientation {
+            SliderOrientation::Horizontal => (45.5, 63.75),
+            SliderOrientation::Vertical => (63.5, 45.75),
+        };
+        assert_eq!((rect.x0, rect.y0), expected);
         let first = renderer.read_pixels();
         renderer.frames(12);
         assert_pixels_near(&first, &renderer.read_pixels(), 500);
@@ -492,8 +894,8 @@ fn check_orientation() {
         let vertical_icon = renderer.read_pixels();
         for y in 0..36 {
             for x in 0..36 {
-                let source = ((81 + y) * 500 + 69 + x) * 4;
-                let target = (((if reversed { 435 } else { 69 }) + y) * 500 + 81 + x) * 4;
+                let source = ((81 + y) * 500 + 72 + x) * 4;
+                let target = (((if reversed { 432 } else { 72 }) + y) * 500 + 81 + x) * 4;
                 for channel in 0..4 {
                     assert!(
                         horizontal_icon[source + channel].abs_diff(vertical_icon[target + channel])
@@ -535,7 +937,7 @@ fn check_orientation() {
         );
         if fraction == 0.0 {
             assert_eq!(
-                first_ink, 100,
+                first_ink, 91,
                 "a zero-value M inset icon starts 6dp after the handle and its trailing gap"
             );
         }
@@ -554,16 +956,7 @@ fn check_orientation() {
             observed.get().value.unwrap().set(0.25);
             observed.get().range.unwrap().set((0.25, 0.75));
             renderer.frames(2);
-            let rect: Rect = control(
-                &renderer,
-                if matches!(kind, Kind::Range) {
-                    "Interval"
-                } else {
-                    "Value"
-                },
-            )
-            .bounds()
-            .unwrap();
+            let rect = kind.layout_bounds(&mut renderer);
             let x = (rect.x0 + rect.x1) / 2.0;
             let minimum = if reversed {
                 rect.y1 - 2.0
@@ -615,21 +1008,11 @@ fn check_orientation() {
                 assert_eq!(observed.get().value.unwrap().get(), 1.0);
             }
             let before = renderer.read_pixels();
-            for (length, pixels) in [(0.0, 0.0), (1.0, 1.0), (280.0, 420.0)] {
+            for (length, pixels) in [(0.0, 0.0), (1.0, 2.0), (280.0, 420.0)] {
                 settings.with_mut(|settings| settings.length = Some(length));
                 renderer.frames(2);
                 assert_eq!(
-                    control(
-                        &renderer,
-                        if matches!(kind, Kind::Range) {
-                            "Interval"
-                        } else {
-                            "Value"
-                        }
-                    )
-                    .bounds()
-                    .unwrap()
-                    .height(),
+                    kind.layout_bounds(&mut renderer).height(),
                     pixels
                 );
             }
@@ -678,16 +1061,7 @@ fn check_color_states_and_markers(
                             });
                             focus::clear_focus(true);
                             renderer.frames(1);
-                            let rect = control(
-                                renderer,
-                                if matches!(kind, Kind::Range) {
-                                    "Interval"
-                                } else {
-                                    "Value"
-                                },
-                            )
-                            .bounds()
-                            .unwrap();
+                            let rect = kind.layout_bounds(renderer);
                             let point = |main: usize, cross: usize| {
                                 let main = if reversed { 419 - main } else { main };
                                 let (x, y) = if orientation == SliderOrientation::Horizontal {
@@ -716,15 +1090,18 @@ fn check_color_states_and_markers(
                                 Kind::Range => 200,
                             };
                             let active_tick = match kind {
-                                Kind::Single => 161,
+                                Kind::Single => 163,
                                 Kind::Centered => 260,
                                 Kind::Range => 210,
                             };
                             let inactive_tick = if matches!(kind, Kind::Single) {
-                                359
+                                352
                             } else {
                                 62
                             };
+                            let single = matches!(kind, Kind::Single);
+                            let stop = if single { 399 } else { 402 };
+                            let endpoint_tick = if single { 399 } else { 408 };
                             let mut probes = vec![
                                 (
                                     active_main,
@@ -733,7 +1110,7 @@ fn check_color_states_and_markers(
                                     "active track",
                                 ),
                                 (350, 27, if disabled { 6 } else { 1 }, "inactive track"),
-                                (309, 39, if disabled { 7 } else { 2 }, "handle"),
+                                (if single { 314 } else { 309 }, 39, if disabled { 7 } else { 2 }, "handle"),
                                 (active_tick, 39, if disabled { 8 } else { 3 }, "active tick"),
                                 (
                                     inactive_tick,
@@ -741,7 +1118,7 @@ fn check_color_states_and_markers(
                                     if disabled { 9 } else { 4 },
                                     "inactive tick",
                                 ),
-                                (402, 39, if disabled { 9 } else { 4 }, "end stop"),
+                                (stop, 39, if disabled { 9 } else if single { 0 } else { 4 }, "end stop"),
                                 (
                                     408,
                                     39,
@@ -773,7 +1150,7 @@ fn check_color_states_and_markers(
                             settings.with_mut(|settings| settings.stops = Some(false));
                             renderer.frames(2);
                             let without_stops = renderer.read_pixels();
-                            let (x, y) = point(408, 39);
+                            let (x, y) = point(endpoint_tick, 39);
                             let index = if disabled { 9 } else { 4 };
                             let expected = pixel(
                                 &without_stops,
@@ -793,7 +1170,7 @@ fn check_color_states_and_markers(
                                 let (x, y) = point(309, 39);
                                 click(renderer, x as f64, y as f64);
                                 let focused = renderer.read_pixels();
-                                let (x, y) = point(307, 39);
+                                let (x, y) = point(if single { 307 } else { 305 }, 39);
                                 assert_eq!(
                                     pixel(&focused, x, y),
                                     pixel(&focused, 250, 250),
@@ -806,7 +1183,7 @@ fn check_color_states_and_markers(
                             observed.get().range.unwrap().set((0.0, 1.0));
                             renderer.frames(2);
                             let endpoints = renderer.read_pixels();
-                            let (x, y) = point(402, 39);
+                            let (x, y) = point(if single { 409 } else { 402 }, 39);
                             assert_eq!(
                                 pixel(&endpoints, x, y),
                                 pixel(&endpoints, 250, 250),
@@ -1015,7 +1392,7 @@ fn check_value_indicators() {
     assert_eq!(bounds.height.0, 66, "44dp label height");
     assert_eq!(
         (bounds.y + bounds.height).0,
-        114,
+        117,
         "4dp gap above the handle"
     );
     let snapshot = renderer.accessibility_snapshot().unwrap();
@@ -1155,7 +1532,7 @@ fn check_value_indicators() {
     let vertical = observed_labels(&renderer)[0].1;
     assert_eq!(
         (vertical.x + vertical.width).0,
-        114,
+        117,
         "4dp gap beside the vertical handle"
     );
     assert!(
@@ -1174,7 +1551,7 @@ fn check_value_indicators() {
         assert_eq!(observed_labels(&renderer).len(), 1);
         assert_eq!(
             (observed_labels(&renderer)[0].1.y + observed_labels(&renderer)[0].1.height).0,
-            114
+            117
         );
     }
     settings.with_mut(|s| {
@@ -1305,6 +1682,9 @@ fn presentation_uses_native_handle_geometry_without_starting_interaction() {
                         2,
                         "pressed handle uses the native two-pixel width"
                     );
+                    settings.with_mut(|settings| settings.presentation_state = None);
+                    renderer.frames(3);
+                    let resting = renderer.read_pixels();
                     settings.with_mut(|settings| {
                         settings.presentation_state = Some(InteractionVisualState::Focus)
                     });
@@ -1312,7 +1692,7 @@ fn presentation_uses_native_handle_geometry_without_starting_interaction() {
                     let focus_preview = renderer.read_pixels();
                     let changed: Vec<_> = focus_preview
                         .chunks_exact(4)
-                        .zip(pressed.chunks_exact(4))
+                        .zip(resting.chunks_exact(4))
                         .enumerate()
                         .filter(|(_, (focused, pressed))| !pixel_near(focused, pressed))
                         .map(|(index, _)| (index % 500, index / 500))

@@ -1,6 +1,6 @@
 use std::{
     hash::{Hash, Hasher},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 use compost_ui::render::DrawCommand;
@@ -25,8 +25,24 @@ impl ImageData {
     pub fn from_rgba(data: impl Into<Arc<Vec<u8>>>, width: u32, height: u32) -> Self {
         let mut data: Arc<Vec<u8>> = data.into();
         if data.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 255) {
-            premultiply(Arc::make_mut(&mut data).as_mut_slice());
+            premultiply(Arc::make_mut(&mut data).as_mut_slice(), AlphaSource::Straight);
         }
+        Self::from_premultiplied(data, width, height)
+    }
+
+    pub(crate) fn from_webp(mut pixels: Vec<u8>, width: u32, height: u32) -> Self {
+        premultiply(&mut pixels, AlphaSource::WebP);
+        Self::from_premultiplied(Arc::new(pixels), width, height)
+    }
+
+    pub(crate) fn from_canvas(bitmap: tiny_skia::Pixmap) -> Self {
+        let (width, height) = (bitmap.width(), bitmap.height());
+        let mut bytes = bitmap.take();
+        premultiply(&mut bytes, AlphaSource::Canvas);
+        Self::from_premultiplied(Arc::new(bytes), width, height)
+    }
+
+    fn from_premultiplied(data: Arc<Vec<u8>>, width: u32, height: u32) -> Self {
         let content_hash = content_hash(data.as_ref());
         Self {
             data,
@@ -37,25 +53,65 @@ impl ImageData {
     }
 }
 
-fn premultiply(pixels: &mut [u8]) {
+#[derive(Clone, Copy)]
+enum AlphaSource {
+    Straight,
+    Canvas,
+    WebP,
+}
+
+fn premultiply(pixels: &mut [u8], source: AlphaSource) {
+    static STRAIGHT: [OnceLock<[u8; 256]>; 256] = [const { OnceLock::new() }; 256];
+    static PREMULTIPLIED: [OnceLock<[u8; 256]>; 256] = [const { OnceLock::new() }; 256];
+    static WEBP: [OnceLock<[u8; 256]>; 256] = [const { OnceLock::new() }; 256];
+    let rows = match source {
+        AlphaSource::Straight => &STRAIGHT,
+        AlphaSource::Canvas => &PREMULTIPLIED,
+        AlphaSource::WebP => &WEBP,
+    };
     for pixel in pixels.as_chunks_mut::<4>().0 {
-        let alpha = f32::from(pixel[3]) / 255.0;
-        if alpha == 1.0 {
-            continue;
+        let a = pixel[3];
+        match a {
+            255 => continue,
+            0 => {
+                pixel[..3].fill(0);
+                continue;
+            }
+            _ => {}
         }
+        let row = rows[usize::from(a)].get_or_init(|| {
+            std::array::from_fn(|i| {
+                let srgb = match source {
+                    AlphaSource::Straight => i as f32 / 255.0,
+                    AlphaSource::Canvas => {
+                        f32::from(
+                            tiny_skia::PremultipliedColorU8::from_rgba((i as u8).min(a), 0, 0, a)
+                                .unwrap()
+                                .demultiply()
+                                .red(),
+                        ) / 255.0
+                    }
+                    AlphaSource::WebP => {
+                        // The WebP decoder truncates each eight-bit sRGB channel when applying alpha.
+                        let premultiplied = i as u16 * u16::from(a) / 255;
+                        f32::from(premultiplied) / f32::from(a)
+                    }
+                };
+                let linear = if srgb <= 0.04045 {
+                    srgb / 12.92
+                } else {
+                    ((srgb + 0.055) / 1.055).powf(2.4)
+                } * (f32::from(a) / 255.0);
+                let encoded = if linear <= 0.0031308 {
+                    linear * 12.92
+                } else {
+                    1.055 * linear.powf(1.0 / 2.4) - 0.055
+                };
+                (encoded * 255.0).round() as u8
+            })
+        });
         for channel in &mut pixel[..3] {
-            let srgb = f32::from(*channel) / 255.0;
-            let linear = if srgb <= 0.04045 {
-                srgb / 12.92
-            } else {
-                ((srgb + 0.055) / 1.055).powf(2.4)
-            } * alpha;
-            let encoded = if linear <= 0.0031308 {
-                linear * 12.92
-            } else {
-                1.055 * linear.powf(1.0 / 2.4) - 0.055
-            };
-            *channel = (encoded * 255.0).round() as u8;
+            *channel = row[usize::from(*channel)];
         }
     }
 }
@@ -92,9 +148,25 @@ pub struct ImageCommand {
     pub data: ImageData,
     /// Opacity multiplier applied to the sampled image.
     pub opacity: f32,
+    /// Raster sampling quality.
+    pub filter_quality: crate::image::FilterQuality,
+    /// Optional color filter applied after sampling.
+    pub tint: Option<(compost_ui::Color, crate::image_vector::TintMode)>,
 }
 
 impl DrawCommand for ImageCommand {
+    fn supports_circular_clip(&self) -> bool {
+        true
+    }
+
+    fn supports_rotation(&self) -> bool {
+        true
+    }
+
+    fn supports_partial_redraw(&self) -> bool {
+        true
+    }
+
     fn apply_opacity(&mut self, opacity: f32) {
         self.opacity = (self.opacity * opacity).clamp(0.0, 1.0);
     }

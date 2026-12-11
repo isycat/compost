@@ -4,10 +4,7 @@
 //!
 //! Return background results to a live UI owner before its next build.
 
-use std::{
-    collections::{HashMap, VecDeque},
-    sync::{Arc, Mutex as StdMutex, OnceLock, Weak},
-};
+use std::{collections::VecDeque, sync::Arc};
 
 use parking_lot::Mutex;
 
@@ -18,6 +15,7 @@ struct QueueState {
     open: bool,
     pending: VecDeque<UiWork>,
     ready: Vec<crate::async_dispatch::TaskKey>,
+    ready_generation: u64,
     wake: Option<Wake>,
 }
 
@@ -39,30 +37,18 @@ impl DispatchQueue {
     }
 
     pub(crate) fn take_ready(&self, keys: &mut Vec<crate::async_dispatch::TaskKey>) {
-        std::mem::swap(keys, &mut self.0.lock().ready);
+        let mut state = self.0.lock();
+        if !state.ready.is_empty() {
+            state.ready_generation = state.ready_generation.wrapping_add(1);
+        }
+        std::mem::swap(keys, &mut state.ready);
     }
 }
 
-fn queues() -> &'static StdMutex<HashMap<u128, Weak<DispatchQueue>>> {
-    static QUEUES: OnceLock<StdMutex<HashMap<u128, Weak<DispatchQueue>>>> = OnceLock::new();
-    QUEUES.get_or_init(|| StdMutex::new(HashMap::new()))
-}
-
-fn register(session: u128, queue: &Arc<DispatchQueue>) {
-    let mut queues = queues()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    queues.retain(|_, queue| queue.strong_count() > 0);
-    queues.insert(session, Arc::downgrade(queue));
-}
-
 pub(crate) fn dispatch_to_session(session: u128, work: impl FnOnce() + Send + 'static) -> bool {
-    let queue = queues()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&session)
-        .and_then(Weak::upgrade);
-    let Some(queue) = queue else { return false };
+    let Some(queue) = crate::session::dispatch_queue(session) else {
+        return false;
+    };
     let wake = {
         let mut state = queue.0.lock();
         if !state.open {
@@ -77,30 +63,31 @@ pub(crate) fn dispatch_to_session(session: u128, work: impl FnOnce() + Send + 's
     true
 }
 
-impl Default for DispatchQueue {
-    fn default() -> Self {
+impl DispatchQueue {
+    pub(crate) fn new(open: bool) -> Self {
         Self(Mutex::new(QueueState {
-            open: crate::RuntimeSession::current().is_some_and(|session| session.accepts_work()),
+            open,
             pending: VecDeque::new(),
             ready: Vec::new(),
+            ready_generation: 0,
             wake: None,
         }))
     }
 }
 
-pub(crate) fn register_current() -> u128 {
-    let queue = crate::shared_runtime_resource::<DispatchQueue>();
-    let identity = crate::session::current_session_identity().expect("active UI session");
-    register(identity, &queue);
-    identity
+pub(crate) fn current_session() -> u128 {
+    crate::session::current_session_identity().expect("active UI session")
 }
 
 pub(crate) fn current_queue() -> Arc<DispatchQueue> {
-    crate::shared_runtime_resource::<DispatchQueue>()
+    crate::RuntimeSession::current().map_or_else(
+        || Arc::new(DispatchQueue::new(false)),
+        |session| session.dispatch_queue(),
+    )
 }
 
 pub(crate) fn set_waker(wake: Option<Wake>) {
-    let queue = crate::shared_runtime_resource::<DispatchQueue>();
+    let queue = current_queue();
     let (previous, pending) = {
         let mut state = queue.0.lock();
         let previous = std::mem::replace(&mut state.wake, wake.clone());
@@ -116,16 +103,22 @@ pub(crate) fn set_waker(wake: Option<Wake>) {
 }
 
 pub(crate) fn has_pending() -> bool {
-    crate::RuntimeSession::current().is_some() && {
-        let queue = crate::shared_runtime_resource::<DispatchQueue>();
+    crate::RuntimeSession::current().is_some_and(|session| {
+        let queue = session.dispatch_queue();
         let state = queue.0.lock();
         !state.pending.is_empty() || !state.ready.is_empty()
-    }
+    })
+}
+
+pub(crate) fn pending_task_batch() -> Option<u64> {
+    let queue = current_queue();
+    let state = queue.0.lock();
+    (!state.ready.is_empty()).then_some(state.ready_generation)
 }
 
 pub(crate) fn flush() {
     crate::session::serve_other_threads();
-    let queue = crate::shared_runtime_resource::<DispatchQueue>();
+    let queue = current_queue();
     let work = std::mem::take(&mut queue.0.lock().pending);
     for work in work {
         work();
@@ -134,13 +127,7 @@ pub(crate) fn flush() {
 }
 
 pub(crate) fn close() {
-    let queue = crate::shared_runtime_resource::<DispatchQueue>();
-    if let Some(session) = crate::session::current_session_identity() {
-        queues()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&session);
-    }
+    let queue = current_queue();
     let removed = {
         let mut state = queue.0.lock();
         state.open = false;

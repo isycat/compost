@@ -27,7 +27,7 @@ fn append_draw(builder: &mut RenderGraphBuilder, paint: u32, x: i32, sample: Opt
     );
 }
 
-fn paint(op: &RenderGraphOp) -> u32 {
+fn paint(op: &RecordedOp) -> u32 {
     op.command.downcast_draw_ref::<Draw>().unwrap().paint
 }
 
@@ -78,8 +78,8 @@ fn frame_updates_respect_sampling_dependencies_and_clip_scope() {
     let current = frame(0, 40, true);
     let mut ops = current.ordered_ops(Some(&previous));
     assert_eq!(paint(ops.next().unwrap()), 1);
-    assert!(matches!(ops.next().unwrap().command, Command::ClipPush(rect) if rect == clip));
+    assert!(matches!(*ops.next().unwrap().command, Command::ClipPush(rect) if rect == clip));
     assert_eq!(paint(ops.next().unwrap()), 2);
-    assert!(matches!(ops.next().unwrap().command, Command::ClipPop));
+    assert!(matches!(*ops.next().unwrap().command, Command::ClipPop));
     assert!(ops.next().is_none());
 }

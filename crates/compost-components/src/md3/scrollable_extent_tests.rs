@@ -72,6 +72,38 @@ fn fixture(observed: compost_ui::testing::TestProbe<FixtureHandles>) {
 }
 
 #[test]
+fn wheel_lines_scale_with_the_viewport_and_pixel_samples_keep_their_distance() {
+    crate::test_utils::run_isolated_test(
+        "md3::scrollable::extent_tests::wheel_lines_scale_with_the_viewport_and_pixel_samples_keep_their_distance",
+        || {
+            let observed = compost_ui::testing::TestProbe::default();
+            let mut renderer = UiTest::new()
+                .viewport(1024, 800)
+                .content(|| fixture(observed.clone()));
+            renderer.frames(12);
+            let scroll = observed.get().scroll.unwrap();
+            let point = PxPosition::from_f32_xy(40.0, 100.0);
+            for (height, unit, expected) in [
+                (800, ScrollDeltaUnit::Line, -16.0),
+                (160, ScrollDeltaUnit::Line, -24.0),
+                (160, ScrollDeltaUnit::Pixel, -25.0),
+            ] {
+                renderer.resize(1024, height);
+                renderer.frames(2);
+                renderer.pointer_scroll_event(MOUSE_POINTER_ID, point, ScrollEventContent {
+                    delta_x: 0.0,
+                    delta_y: -1.0,
+                    unit,
+                    source: ScrollEventSource::Wheel,
+                });
+                renderer.frames(120);
+                assert_eq!(scroll.with(|s| s.child_position().y), expected);
+            }
+        },
+    );
+}
+
+#[test]
 fn wheel_bottom_is_clamped_during_resize_before_further_input() {
     crate::test_utils::run_isolated_test(
         "md3::scrollable::extent_tests::wheel_bottom_is_clamped_during_resize_before_further_input",

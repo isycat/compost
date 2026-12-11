@@ -346,6 +346,8 @@ pub struct FocusProperties {
     pub can_focus: bool,
     /// Whether this node may be the target of focus requests.
     pub can_request_focus: bool,
+    /// Clear focus when a primary pointer press lands outside this target.
+    pub clear_on_pointer_outside: bool,
     /// Whether traversal should skip this node.
     /// A directly focused skipped target still anchors subsequent traversal.
     pub skip_traversal: bool,
@@ -384,6 +386,12 @@ impl FocusProperties {
     /// Sets whether this node may be the target of focus requests.
     pub fn can_request_focus(mut self, can_request_focus: bool) -> Self {
         self.can_request_focus = can_request_focus;
+        self
+    }
+
+    /// Sets whether a primary pointer press outside this target clears focus.
+    pub fn clear_on_pointer_outside(mut self, enabled: bool) -> Self {
+        self.clear_on_pointer_outside = enabled;
         self
     }
 
@@ -454,6 +462,7 @@ impl Default for FocusProperties {
         Self {
             can_focus: true,
             can_request_focus: true,
+            clear_on_pointer_outside: false,
             skip_traversal: false,
             preferred_tab_stop: false,
             next: None,
@@ -997,6 +1006,7 @@ enum KeyboardLayoutBarrier {
     None,
     Requested,
     Layout,
+    PendingEffects(u64),
 }
 
 type FocusOrderPath = Vec<(u64, usize)>;
@@ -1071,9 +1081,18 @@ impl FocusOwner {
     }
 
     pub(crate) fn finish_layout(&mut self) {
-        if self.keyboard_barrier == KeyboardLayoutBarrier::Layout {
-            self.keyboard_barrier = KeyboardLayoutBarrier::None;
-        }
+        self.keyboard_barrier = match self.keyboard_barrier {
+            KeyboardLayoutBarrier::Layout => crate::dispatcher::pending_task_batch()
+                .map_or(KeyboardLayoutBarrier::None, KeyboardLayoutBarrier::PendingEffects),
+            KeyboardLayoutBarrier::PendingEffects(batch)
+                if crate::dispatcher::pending_task_batch() != Some(batch) => KeyboardLayoutBarrier::None,
+            barrier => barrier,
+        };
+    }
+
+    pub(crate) fn awaiting_keyboard_effects(&self) -> bool {
+        matches!(self.keyboard_barrier, KeyboardLayoutBarrier::PendingEffects(batch)
+            if crate::dispatcher::pending_task_batch() == Some(batch))
     }
 
     pub(crate) fn keyboard_is_deferred(&self) -> bool {
@@ -1114,6 +1133,15 @@ impl FocusOwner {
             .get(&active)
             .and_then(|node| node.attachment)
             .and_then(|attachment| attachment.live_node_id)
+    }
+
+    pub(crate) fn clear_on_pointer_outside(&self) -> Option<FocusHandleId> {
+        let id = self.active?;
+        self.nodes
+            .get(&id)?
+            .props
+            .clear_on_pointer_outside
+            .then_some(id)
     }
 
     pub(crate) fn component_node_id_of(&self, id: FocusHandleId) -> Option<NodeId> {

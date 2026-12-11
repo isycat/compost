@@ -36,13 +36,7 @@ use super::{
     gap, spec_table, srgb, subheading, type_style,
 };
 
-const SIZES: [SliderSize; 5] = [
-    SliderSize::ExtraSmall,
-    SliderSize::Small,
-    SliderSize::Medium,
-    SliderSize::Large,
-    SliderSize::ExtraLarge,
-];
+const SIZES: [SliderSize; 5] = SliderSize::ALL;
 
 #[compost]
 pub(super) fn slider_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
@@ -57,6 +51,11 @@ pub(super) fn slider_spec(route: Option<crate::pages::material_spec::article::Ar
     ]).route_optional(route.clone()).hero(hero).pages(vec![
         ArticlePage{title:"ui-overview",intro:Some(RenderSlot::new(||{
             prose("ui-sliders-select-a-value-or-range-along-a-track-use-standard-centered-or-range-variants-show");gap(Dp(32.0));variants();
+            gap(Dp(32.0));subheading("ui-size".into());gap(Dp(16.0));
+            for (name, size) in ["XS", "S", "M", "L", "XL"].into_iter().zip(SIZES) {
+                sample(name.into(), 0, size, false, 0);
+                gap(Dp(12.0));
+            }
         })),sections:vec![]},
         ArticlePage{title:"ui-guidelines",intro:None,sections:vec![
             section("ui-usage",RenderSlot::new(||{prose("ui-use-sliders-to-adjust-continuous-settings-such-as-volume-brightness-or-filter-intensity-ap");gap(Dp(24.0));immediate_example();gap(Dp(24.0));prose("ui-standard-sliders-start-at-a-minimum-centered-sliders-place-zero-in-the-middle-range-slider");gap(Dp(24.0));variants();})),

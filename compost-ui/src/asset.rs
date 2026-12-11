@@ -156,6 +156,12 @@ impl<T> PartialEq for Resource<T> {
 }
 impl<T> Eq for Resource<T> {}
 
+impl<T> Hash for Resource<T> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Rc::as_ptr(&self.0).hash(state);
+    }
+}
+
 impl<T: Clone + Send + 'static> Resource<T> {
     /// Reads `source` and decodes it on [`crate::Dispatcher::Io`].
     ///
@@ -216,7 +222,7 @@ impl<T: Clone + Send + 'static> Resource<T> {
 
     fn deliverer(&self) -> impl FnOnce(io::Result<T>) + Send + 'static {
         let state = self.0.state;
-        let session = crate::dispatcher::register_current();
+        let session = crate::dispatcher::current_session();
         let label = self.0.label.clone();
         // Results return through the session queue so a UI thread waiting for
         // loads never blocks the delivery.

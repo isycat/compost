@@ -154,7 +154,10 @@ impl PointerInputModifierNode for MenuHierarchyPointer {
             && input
                 .pointer_changes
                 .iter()
-                .any(|change| matches!(change.content, CursorEventContent::Pressed(_)))
+                .any(|change| {
+                    matches!(change.content, CursorEventContent::Pressed(_))
+                        && !change.content.is_navigation_button()
+                })
             && let Some(controller) = input
                 .cursor_position_abs()
                 .and_then(|point| self.0.panel_at(point))

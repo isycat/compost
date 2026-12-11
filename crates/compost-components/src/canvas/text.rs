@@ -1,0 +1,247 @@
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+
+use compost_ui::{Color, Dp, RuntimeSession, RuntimeSessionId};
+use glyphon::{
+    CacheKey, Command, FontSystem, SwashCache, SwashContent, SwashImage, TextMaskTable,
+    cosmic_text::CacheKeyFlags,
+};
+use smallvec::SmallVec;
+use tiny_skia::{
+    ColorU8, FillRule, FilterQuality, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Transform,
+};
+
+use crate::pipelines::text::{
+    command::TextConstraint,
+    font_metrics::LineFaces,
+    pipeline::{
+        TextData, TextFormat, TextMeasureInfo, color_to_glyphon, font_revision, shaping_fonts,
+    },
+};
+
+/// Retains recently measured canvas paragraphs for reuse across paints.
+#[derive(Default)]
+pub struct TextMeasurer {
+    cache: RefCell<MeasurementCache>,
+}
+
+#[derive(Default)]
+struct MeasurementCache {
+    fonts: Option<(RuntimeSessionId, u32)>,
+    paragraphs: VecDeque<Rc<MeasuredText>>,
+}
+
+impl TextMeasurer {
+    /// Shapes text at the active density and reuses measurements while its fonts are current.
+    pub fn measure(&self, text: &str, size: Dp, weight: u16) -> Rc<MeasuredText> {
+        let session = RuntimeSession::current().expect("canvas text requires an active UI session");
+        let fonts = (session.identity(), font_revision());
+        let format = TextFormat::new(size, size, weight, Dp::ZERO, None);
+        let mut cache = self.cache.borrow_mut();
+        if cache.fonts != Some(fonts) {
+            cache.paragraphs.clear();
+            cache.fonts = Some(fonts);
+        }
+        let entry = if let Some(position) = cache
+            .paragraphs
+            .iter()
+            .position(|entry| entry.data.matches_text(text, format))
+        {
+            cache
+                .paragraphs
+                .remove(position)
+                .expect("matched paragraph")
+        } else {
+            if cache.paragraphs.len() == 8 {
+                cache.paragraphs.pop_back();
+            }
+            Rc::new(MeasuredText::with_format(text, size, format))
+        };
+        cache.paragraphs.push_front(Rc::clone(&entry));
+        entry
+    }
+}
+
+/// Text shaped using the session fonts and density.
+#[derive(Clone)]
+pub struct MeasuredText {
+    pub(super) data: TextData,
+    pub(super) paint_baselines: SmallVec<[f32; 2]>,
+    metrics: TextMeasureInfo,
+}
+
+impl MeasuredText {
+    pub(super) fn shares_layout(&self, other: &Self) -> bool {
+        self.data.shares_layout(&other.data) && self.paint_baselines == other.paint_baselines
+    }
+
+    pub(super) fn short_line(&self) -> bool {
+        let lines = &self.data.selection_layout().lines;
+        lines.len() == 1 && lines[0].text().len() <= 256
+    }
+
+    /// Shapes an unconstrained paragraph using its fonts' natural line heights.
+    pub fn new(text: &str, size: Dp, weight: u16) -> Self {
+        Self::with_format(
+            text,
+            size,
+            TextFormat::new(size, size, weight, Dp::ZERO, None),
+        )
+    }
+
+    fn with_format(text: &str, size: Dp, format: TextFormat) -> Self {
+        let data = TextData::shape(
+            text.to_owned(),
+            Color::WHITE,
+            format,
+            TextConstraint::default(),
+        );
+        let mut metrics = data.measure_info();
+        let buffer = data.selection_layout();
+        let mut fonts = shaping_fonts();
+        let mut faces = LineFaces::default();
+        let mut default_extents = None;
+        let mut paint_baselines = SmallVec::new();
+        let mut height = 0.0;
+        metrics.first_baseline = 0.0;
+        metrics.last_baseline = 0.0;
+        for line in buffer
+            .lines
+            .iter()
+            .flat_map(|line| line.layout_opt().into_iter().flatten())
+        {
+            let mut ascent = 0.0_f32;
+            let mut descent = 0.0_f32;
+            faces.for_each(line, &mut fonts, |above, below| {
+                ascent = ascent.max(above);
+                descent = descent.max(below);
+            });
+            if ascent + descent == 0.0 {
+                (ascent, descent) = *default_extents.get_or_insert_with(|| {
+                    data.natural_font_extents(&mut fonts)
+                        .unwrap_or((size.to_pixels_f32(), 0.0))
+                });
+            }
+            let first = paint_baselines.is_empty();
+            paint_baselines.push(height + ascent.round());
+            height += (ascent + descent).round();
+            metrics.last_baseline = if text.is_empty() {
+                ascent
+            } else {
+                height - descent
+            };
+            if first {
+                metrics.first_baseline = metrics.last_baseline;
+            }
+        }
+        metrics.size[1] = height as u32;
+        if !text.is_empty() {
+            metrics.size[0] = metrics.size[0].max(1);
+        }
+        Self {
+            data,
+            paint_baselines,
+            metrics,
+        }
+    }
+
+    /// Returns pixel dimensions and first and last baselines.
+    pub fn metrics(&self) -> TextMeasureInfo {
+        self.metrics
+    }
+
+    pub(super) fn draw(&self, surface: &mut Pixmap, transform: Transform, ink: Color) {
+        let mut fonts = shaping_fonts();
+        let session = RuntimeSession::current().expect("canvas text requires an active UI session");
+        let coverage = session.resource::<TextMaskTable>();
+        let mut cache = SwashCache::new();
+        let ink = color_to_glyphon(ink);
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(ink.r(), ink.g(), ink.b(), ink.a());
+        paint.anti_alias = true;
+        let transformed = transform.has_scale() || transform.has_skew();
+        let buffer = self.data.selection_layout();
+        for (run, baseline) in buffer.layout_runs().zip(&self.paint_baselines) {
+            for glyph in run.glyphs {
+                let physical = glyph.physical((0.0, *baseline), 1.0);
+                let key = physical.cache_key;
+                let x = glyph.x + glyph.font_size * glyph.x_offset;
+                let y = physical.y as f32;
+                let position = transform.pre_translate(x, y);
+                if transformed && let Some(path) = glyph_outline(&mut fonts, &mut cache, key) {
+                    surface.fill_path(&path, &paint, FillRule::Winding, position, None);
+                    continue;
+                }
+                let Some(image) = cache.get_image(&mut fonts, key) else {
+                    continue;
+                };
+                let Some(bitmap) = glyph_bitmap(image, ink, coverage.for_color(ink)) else {
+                    continue;
+                };
+                let position = transform.pre_translate(
+                    physical.x as f32 + image.placement.left as f32,
+                    physical.y as f32 - image.placement.top as f32,
+                );
+                surface.draw_pixmap(
+                    0,
+                    0,
+                    bitmap.as_ref(),
+                    &PixmapPaint {
+                        quality: FilterQuality::Bilinear,
+                        opacity: f32::from(ink.a()) / 255.0,
+                        ..Default::default()
+                    },
+                    position,
+                    None,
+                );
+            }
+        }
+    }
+}
+
+fn glyph_outline(
+    fonts: &mut FontSystem,
+    cache: &mut SwashCache,
+    mut key: CacheKey,
+) -> Option<Path> {
+    let font = fonts.get_font(key.font_id, key.font_weight)?;
+    let face = font.as_swash();
+    if face.color_palettes().next().is_some() || face.color_strikes().next().is_some() {
+        return None;
+    }
+    key.flags.insert(CacheKeyFlags::DISABLE_HINTING);
+    let mut path = PathBuilder::new();
+    for &command in cache.get_outline_commands(fonts, key)? {
+        match command {
+            Command::MoveTo(p) => path.move_to(p.x, -p.y),
+            Command::LineTo(p) => path.line_to(p.x, -p.y),
+            Command::QuadTo(a, b) => path.quad_to(a.x, -a.y, b.x, -b.y),
+            Command::CurveTo(a, b, c) => path.cubic_to(a.x, -a.y, b.x, -b.y, c.x, -c.y),
+            Command::Close => path.close(),
+        }
+    }
+    path.finish()
+}
+
+fn glyph_bitmap(image: &SwashImage, ink: glyphon::Color, coverage: &[u8; 256]) -> Option<Pixmap> {
+    let mut bitmap = Pixmap::new(image.placement.width, image.placement.height)?;
+    match image.content {
+        SwashContent::Mask => {
+            for (pixel, &alpha) in bitmap.pixels_mut().iter_mut().zip(&image.data) {
+                *pixel =
+                    ColorU8::from_rgba(ink.r(), ink.g(), ink.b(), coverage[usize::from(alpha)])
+                        .premultiply();
+            }
+        }
+        SwashContent::Color => {
+            for (pixel, rgba) in bitmap
+                .pixels_mut()
+                .iter_mut()
+                .zip(image.data.chunks_exact(4))
+            {
+                *pixel = ColorU8::from_rgba(rgba[0], rgba[1], rgba[2], rgba[3]).premultiply();
+            }
+        }
+        SwashContent::SubpixelMask => return None,
+    }
+    Some(bitmap)
+}

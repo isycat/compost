@@ -6,7 +6,7 @@ use winit::window::Window;
 
 use crate::{
     pipeline_cache::initialize_cache,
-    render::{ComputePipelineRegistry, drawer::Drawer},
+    render::{ComputePipelineRegistry, SceneBlendSpace, drawer::Drawer},
     renderer::window_drawable_size,
 };
 
@@ -18,6 +18,29 @@ struct RenderContext {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
+}
+
+fn presentation_shader(
+    space: SceneBlendSpace,
+    format: TextureFormat,
+    alpha_mode: wgpu::CompositeAlphaMode,
+) -> &'static str {
+    let straight = alpha_mode == wgpu::CompositeAlphaMode::PostMultiplied;
+    match (space, format.is_srgb(), straight) {
+        (SceneBlendSpace::Linear, true, _) | (SceneBlendSpace::Srgb, false, false) => "fs_main",
+        (SceneBlendSpace::Linear, false, _) => "fs_main_srgb",
+        (SceneBlendSpace::Srgb, true, false) => "fs_encoded_to_srgb_attachment",
+        (SceneBlendSpace::Srgb, false, true) => "fs_encoded_straight",
+        (SceneBlendSpace::Srgb, true, true) => "fs_encoded_straight_srgb_attachment",
+    }
+}
+
+fn encoded_scene_format(presentation: TextureFormat) -> Option<TextureFormat> {
+    use TextureFormat::*;
+    match presentation {
+        Rgba8Unorm | Rgba8UnormSrgb | Bgra8Unorm | Bgra8UnormSrgb => Some(Rgba8Unorm),
+        _ => None,
+    }
 }
 
 impl RenderCore {
@@ -116,6 +139,9 @@ impl RenderCore {
             descriptor.backends.remove(wgpu::Backends::VULKAN);
         }
 
+        #[cfg(target_family = "wasm")]
+        let instance = wgpu::util::new_instance_with_webgpu_detection(descriptor).await;
+        #[cfg(not(target_family = "wasm"))]
         let instance = wgpu::Instance::new(descriptor);
         #[cfg(target_os = "windows")]
         let surface = if let Some(host) = windows_platform_views {
@@ -185,21 +211,26 @@ impl RenderCore {
         adapter: &wgpu::Adapter,
         max_bindings: u32,
     ) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
-        let mut required_limits = if cfg!(target_arch = "wasm32") {
-            wgpu::Limits::downlevel_webgl2_defaults()
-        } else {
-            wgpu::Limits::default()
+        let adapter_limits = adapter.limits();
+        let mut required_limits = match adapter.get_info().backend {
+            wgpu::Backend::BrowserWebGpu => adapter_limits.clone(),
+            wgpu::Backend::Gl if cfg!(target_family = "wasm") => {
+                wgpu::Limits::downlevel_webgl2_defaults()
+                    .using_resolution(adapter_limits.clone())
+                    .using_alignment(adapter_limits.clone())
+            }
+            _ => wgpu::Limits::default(),
         };
         // D3D12 reserves the entire descriptor heap when the device is created.
         required_limits.max_non_sampler_bindings =
-            max_bindings.min(adapter.limits().max_non_sampler_bindings);
+            max_bindings.min(adapter_limits.max_non_sampler_bindings);
         required_limits.max_uniform_buffer_binding_size = required_limits
             .max_uniform_buffer_binding_size
-            .min(adapter.limits().max_uniform_buffer_binding_size);
+            .min(adapter_limits.max_uniform_buffer_binding_size);
         required_limits.max_inter_stage_shader_variables = required_limits
             .max_inter_stage_shader_variables
-            .min(adapter.limits().max_inter_stage_shader_variables);
-        let base_features = wgpu::Features::CLEAR_TEXTURE;
+            .min(adapter_limits.max_inter_stage_shader_variables);
+        let base_features = adapter.features() & wgpu::Features::CLEAR_TEXTURE;
         #[cfg(all(feature = "profiling", not(target_arch = "wasm32")))]
         let base_features = if super::gpu_timing::GpuTimingProbe::requested() {
             let features = super::gpu_timing::GpuTimingProbe::FEATURES;
@@ -283,6 +314,7 @@ impl RenderCore {
         sample_count: u32,
         window_transparent: bool,
         max_bindings: u32,
+        scene_blend_space: SceneBlendSpace,
         #[cfg(target_os = "windows")] windows_platform_views: Option<
             std::rc::Rc<std::cell::RefCell<crate::windows_platform_views::WindowsPlatformViews>>,
         >,
@@ -297,18 +329,37 @@ impl RenderCore {
             sample_count,
             window_transparent,
             max_bindings,
+            scene_blend_space,
             #[cfg(target_os = "windows")]
             windows_platform_views,
         )
         .await
     }
 
-    #[cfg(all(feature = "headless", not(target_family = "wasm")))]
+    #[cfg(all(test, feature = "headless", not(target_family = "wasm")))]
     pub(crate) async fn new_offscreen(
         size: winit::dpi::PhysicalSize<u32>,
         format: TextureFormat,
         sample_count: u32,
         max_bindings: u32,
+    ) -> Self {
+        Self::new_offscreen_with_blend_space(
+            size,
+            format,
+            sample_count,
+            max_bindings,
+            SceneBlendSpace::Linear,
+        )
+        .await
+    }
+
+    #[cfg(all(feature = "headless", not(target_family = "wasm")))]
+    pub(crate) async fn new_offscreen_with_blend_space(
+        size: winit::dpi::PhysicalSize<u32>,
+        format: TextureFormat,
+        sample_count: u32,
+        max_bindings: u32,
+        scene_blend_space: SceneBlendSpace,
     ) -> Self {
         Self::new_inner(
             None,
@@ -318,6 +369,7 @@ impl RenderCore {
             sample_count,
             false,
             max_bindings,
+            scene_blend_space,
             #[cfg(target_os = "windows")]
             None,
         )
@@ -332,6 +384,7 @@ impl RenderCore {
         sample_count: u32,
         window_transparent: bool,
         max_bindings: u32,
+        requested_blend_space: SceneBlendSpace,
         #[cfg(target_os = "windows")] windows_platform_views: Option<
             std::rc::Rc<std::cell::RefCell<crate::windows_platform_views::WindowsPlatformViews>>,
         >,
@@ -393,6 +446,22 @@ impl RenderCore {
         } else {
             sample_count
         };
+        let viewport = crate::renderer::viewport::SurfaceViewport::for_window(window.as_deref(), size);
+        #[cfg(target_os = "windows")]
+        let compositor_scales_scene = windows_platform_views.as_ref().is_some_and(|host| {
+            host.borrow_mut().configure_scene_geometry(
+                viewport.raster.into(),
+                viewport.layer.into(),
+                viewport.origin.into(),
+            )
+        });
+        let surface_size = size;
+        #[cfg(target_os = "windows")]
+        let surface_size = if compositor_scales_scene {
+            viewport.raster
+        } else {
+            surface_size
+        };
         // Offscreen cores have no surface capabilities to query.
         let config = match &surface {
             Some(surface) => {
@@ -421,8 +490,8 @@ impl RenderCore {
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     format,
                     color_space: wgpu::SurfaceColorSpace::Auto,
-                    width: size.width.max(1),
-                    height: size.height.max(1),
+                    width: surface_size.width.max(1),
+                    height: surface_size.height.max(1),
                     present_mode,
                     alpha_mode,
                     view_formats: vec![],
@@ -444,18 +513,36 @@ impl RenderCore {
             },
         };
         let mut draw_config = config.clone();
+        draw_config.width = viewport.raster.width.max(1);
+        draw_config.height = viewport.raster.height.max(1);
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST;
+        let encoded_format = (requested_blend_space == SceneBlendSpace::Srgb)
+            .then(|| encoded_scene_format(config.format))
+            .flatten()
+            .filter(|&format| {
+                let features = adapter.get_texture_format_features(format);
+                features.allowed_usages.contains(usage)
+                    && features
+                        .flags
+                        .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE)
+                    && features.flags.sample_count_supported(sample_count)
+            });
+        let scene_blend_space = if encoded_format.is_some() {
+            SceneBlendSpace::Srgb
+        } else {
+            SceneBlendSpace::Linear
+        };
         // sRGB attachments preserve low tones while GPU blending stays linear.
-        draw_config.format = match config.format {
+        draw_config.format = encoded_format.unwrap_or_else(|| match config.format {
             TextureFormat::Rgba8Unorm => TextureFormat::Rgba8UnormSrgb,
             TextureFormat::Bgra8Unorm => TextureFormat::Bgra8UnormSrgb,
             format => format,
-        };
+        });
         if draw_config.format != config.format {
             let features = adapter.get_texture_format_features(draw_config.format);
-            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST;
             assert!(
                 features.allowed_usages.contains(usage),
                 "Scene format {:?} does not support required drawing usages",
@@ -468,9 +555,10 @@ impl RenderCore {
             );
         }
         info!(
-            "Presentation format: {:?}; scene format: {:?}; alpha mode: {:?}; surface: {}",
+            "Presentation format: {:?}; scene format: {:?}; blend space: {:?}; alpha mode: {:?}; surface: {}",
             config.format,
             draw_config.format,
+            scene_blend_space,
             config.alpha_mode,
             surface.is_some(),
         );
@@ -496,6 +584,11 @@ impl RenderCore {
         // Create blit pipeline resources
         let blit_shader = device.create_shader_module(wgpu::include_wgsl!("../shaders/blit.wgsl"));
         let blit_sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
+        let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let blit_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("Blit Bind Group Layout"),
@@ -516,6 +609,16 @@ impl RenderCore {
                         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::VERTEX,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
                 ],
             });
 
@@ -531,7 +634,7 @@ impl RenderCore {
                 layout: Some(&blit_pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &blit_shader,
-                    entry_point: Some("vs_main"),
+                    entry_point: Some("vs_copy"),
                     buffers: &[],
                     compilation_options: Default::default(),
                 },
@@ -551,7 +654,11 @@ impl RenderCore {
         let blit_pipeline_rgba = create_blit_pipeline(
             "Blit Pipeline Rgba8",
             wgpu::TextureFormat::Rgba8Unorm,
-            "fs_main",
+            if scene_blend_space == SceneBlendSpace::Srgb {
+                "fs_encoded_to_linear"
+            } else {
+                "fs_main"
+            },
         );
         let clear_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Damage Clear Pipeline"),
@@ -580,11 +687,7 @@ impl RenderCore {
         let present_pipeline = create_blit_pipeline(
             "Present Pipeline",
             config.format,
-            if config.format.is_srgb() {
-                "fs_main"
-            } else {
-                "fs_main_srgb"
-            },
+            presentation_shader(scene_blend_space, config.format, config.alpha_mode),
         );
         #[cfg(feature = "debug-dirty-overlay")]
         let dirty_overlay_shader =
@@ -640,10 +743,6 @@ impl RenderCore {
                 &device,
                 draw_config.format,
                 sample_count,
-                adapter
-                    .get_downlevel_capabilities()
-                    .flags
-                    .contains(wgpu::DownlevelFlags::MULTISAMPLED_SHADING),
             ),
             drawer,
             compute_registry: ComputePipelineRegistry::new(),
@@ -659,11 +758,15 @@ impl RenderCore {
         };
 
         let blit = BlitState {
+            alpha_mask: Default::default(),
             clear_pipeline,
             present_pipeline,
             pipeline_rgba: blit_pipeline_rgba,
             bind_group_layout: blit_bind_group_layout,
             sampler: blit_sampler,
+            linear_sampler,
+            full_source: BlitState::source_region(&device, [1.0, 1.0, 0.0, 0.0]),
+            presentation_source: Default::default(),
             #[cfg(feature = "debug-dirty-overlay")]
             dirty_overlay_pipeline,
         };
@@ -677,7 +780,11 @@ impl RenderCore {
 
         Self {
             window,
-            graphics: crate::render::GraphicsDevice::new(device.clone(), queue.clone()),
+            graphics: crate::render::GraphicsDevice::new(
+                device.clone(),
+                queue.clone(),
+                scene_blend_space,
+            ),
             instance,
             device,
             surface,
@@ -685,6 +792,7 @@ impl RenderCore {
             config,
             draw_config,
             size,
+            viewport,
             size_changed: false,
             pipelines,
             pipeline_factories: Default::default(),
@@ -724,7 +832,9 @@ impl RenderCore {
             targets,
             blit,
             frame_index: 0,
+            surface_retry: Default::default(),
             previous_graph: None,
+            previous_upload_generation: 0,
             #[cfg(target_os = "android")]
             android_platform_view_host: None,
             #[cfg(target_os = "ios")]
@@ -732,7 +842,9 @@ impl RenderCore {
             #[cfg(target_os = "macos")]
             macos_platform_views: None,
             #[cfg(target_os = "windows")]
-            windows_platform_views: None,
+            windows_platform_views,
+            #[cfg(target_os = "windows")]
+            compositor_scales_scene,
             #[cfg(target_os = "linux")]
             linux_platform_views: None,
             #[cfg(target_family = "wasm")]
@@ -795,15 +907,21 @@ impl RenderCore {
     }
 
     pub(crate) fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
-        if self.size == size {
+        let viewport = crate::renderer::viewport::SurfaceViewport::for_window(self.window.as_deref(), size);
+        if self.size == size && self.viewport == viewport {
             return;
         }
         self.size = size;
+        self.viewport = viewport;
         self.size_changed = true;
     }
 
     pub(crate) fn size(&self) -> winit::dpi::PhysicalSize<u32> {
         self.size
+    }
+
+    pub(crate) fn scene_size(&self) -> winit::dpi::PhysicalSize<u32> {
+        self.viewport.scene
     }
 
     pub(crate) fn resize_surface(&mut self) {
@@ -812,21 +930,38 @@ impl RenderCore {
 
     fn apply_resize(&mut self, force: bool) {
         if self.size.width > 0 && self.size.height > 0 {
-            let limit = self.device.limits().max_texture_dimension_2d;
+            let limit = self.graphics.device_limits().max_texture_dimension_2d;
             // DirectComposition clips the unscaled visual to the HWND client area.
             // Other presentation systems can stretch it and need exact extents.
             let retain_surface = cfg!(target_os = "windows")
                 && self.surface.is_some()
                 && self.adapter_info.backend == wgpu::Backend::Dx12;
+            let surface_size = self.size;
+            #[cfg(target_os = "windows")]
+            let (surface_size, retain_surface) = {
+                let viewport = self.viewport;
+                self.compositor_scales_scene = self.windows_platform_views.as_ref().is_some_and(|host| {
+                    host.borrow_mut().configure_scene_geometry(
+                        viewport.raster.into(),
+                        viewport.layer.into(),
+                        viewport.origin.into(),
+                    )
+                });
+                if self.compositor_scales_scene {
+                    (viewport.raster, retain_surface && viewport.raster == viewport.layer)
+                } else {
+                    (surface_size, false)
+                }
+            };
             let width = if retain_surface {
-                retained_dimension(self.config.width, self.size.width, limit)
+                retained_dimension(self.config.width, surface_size.width, limit)
             } else {
-                self.size.width
+                surface_size.width
             };
             let height = if retain_surface {
-                retained_dimension(self.config.height, self.size.height, limit)
+                retained_dimension(self.config.height, surface_size.height, limit)
             } else {
-                self.size.height
+                surface_size.height
             };
             let configure = force || self.config.width != width || self.config.height != height;
             self.config.width = width;
@@ -845,7 +980,16 @@ impl RenderCore {
             // Offscreen cores have no surface to recreate.
             return;
         };
-        let surface = match self.instance.create_surface(window) {
+        #[cfg(target_os = "windows")]
+        let result = if let Some(host) = &self.windows_platform_views {
+            let visual = host.borrow().base_visual_ptr();
+            unsafe { self.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CompositionVisual(visual)) }
+        } else {
+            self.instance.create_surface(window)
+        };
+        #[cfg(not(target_os = "windows"))]
+        let result = self.instance.create_surface(window);
+        let surface = match result {
             Ok(surface) => surface,
             Err(err) => {
                 error!("Failed to recreate surface: {err:?}");
@@ -858,13 +1002,14 @@ impl RenderCore {
 
     fn rebuild_pass_targets(&mut self, force: bool) {
         self.previous_graph = None;
-        self.draw_config.width = self.size.width;
-        self.draw_config.height = self.size.height;
-        let limit = self.device.limits().max_texture_dimension_2d;
+        self.blit.presentation_source.take();
+        self.draw_config.width = self.viewport.raster.width;
+        self.draw_config.height = self.viewport.raster.height;
+        let limit = self.graphics.device_limits().max_texture_dimension_2d;
         let current = self.targets.offscreen.texture().size();
         let mut allocation = self.draw_config.clone();
-        allocation.width = retained_dimension(current.width, self.size.width, limit);
-        allocation.height = retained_dimension(current.height, self.size.height, limit);
+        allocation.width = retained_dimension(current.width, self.draw_config.width, limit);
+        allocation.height = retained_dimension(current.height, self.draw_config.height, limit);
         if self.surface.is_none()
             && (force
                 || self.targets.offscreen_copy.as_ref().is_none_or(|view| {
@@ -925,7 +1070,54 @@ fn retained_dimension(current: u32, requested: u32, limit: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::retained_dimension;
+    use wgpu::{CompositeAlphaMode, TextureFormat};
+
+    use super::{SceneBlendSpace, encoded_scene_format, presentation_shader, retained_dimension};
+
+    #[test]
+    fn encoded_scene_supports_rgba_and_bgra_presentation() {
+        assert_eq!(
+            encoded_scene_format(TextureFormat::Rgba8UnormSrgb),
+            Some(TextureFormat::Rgba8Unorm)
+        );
+        assert_eq!(
+            encoded_scene_format(TextureFormat::Bgra8Unorm),
+            Some(TextureFormat::Rgba8Unorm)
+        );
+        assert_eq!(encoded_scene_format(TextureFormat::Rgba16Float), None);
+    }
+
+    #[test]
+    fn presentation_preserves_encoded_alpha_and_matches_attachment_transfer() {
+        use CompositeAlphaMode::{PostMultiplied, PreMultiplied};
+        use SceneBlendSpace::{Linear, Srgb};
+        use TextureFormat::{Rgba8Unorm, Rgba8UnormSrgb};
+
+        assert_eq!(
+            presentation_shader(Linear, Rgba8UnormSrgb, PreMultiplied),
+            "fs_main"
+        );
+        assert_eq!(
+            presentation_shader(Linear, Rgba8Unorm, PreMultiplied),
+            "fs_main_srgb"
+        );
+        assert_eq!(
+            presentation_shader(Srgb, Rgba8Unorm, PreMultiplied),
+            "fs_main"
+        );
+        assert_eq!(
+            presentation_shader(Srgb, Rgba8UnormSrgb, PreMultiplied),
+            "fs_encoded_to_srgb_attachment"
+        );
+        assert_eq!(
+            presentation_shader(Srgb, Rgba8Unorm, PostMultiplied),
+            "fs_encoded_straight"
+        );
+        assert_eq!(
+            presentation_shader(Srgb, Rgba8UnormSrgb, PostMultiplied),
+            "fs_encoded_straight_srgb_attachment"
+        );
+    }
 
     #[test]
     fn resize_capacity_bounds_slack_and_avoids_bucket_boundary_oscillation() {

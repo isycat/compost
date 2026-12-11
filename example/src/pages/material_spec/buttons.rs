@@ -51,13 +51,7 @@ const CAUTION_COLOR: Color = Color::from_rgb(0.705, 0.365, 0.0);
 const DONT_COLOR: Color = Color::from_rgb(0.741, 0.161, 0.161);
 const CELL: f64 = 120.0;
 
-const SIZES: [ButtonSize; 5] = [
-    ButtonSize::ExtraSmall,
-    ButtonSize::Small,
-    ButtonSize::Medium,
-    ButtonSize::Large,
-    ButtonSize::ExtraLarge,
-];
+const SIZES: [ButtonSize; 5] = ButtonSize::ALL;
 
 fn style_name(style: ButtonVariant) -> &'static str {
     match style {
@@ -200,6 +194,7 @@ pub(super) fn button_preview(
         })
         .enabled(enabled)
         .presentation_state_optional(presentation)
+        .animate_pressed_shape(presentation == Some(InteractionVisualState::Pressed))
         .content_padding_optional(padding)
         .modifier_optional(modifier)
         .accessibility_label(I18N.text(&(label)))
@@ -1492,6 +1487,19 @@ fn overview() {
     ]);
     gap(Dp(32.0));
     overview_art();
+    gap(Dp(32.0));
+    subheading("ui-size".into());
+    gap(Dp(16.0));
+    panel(RenderSlot::new(|| {
+        flow_row()
+            .item_spacing(Dp(12.0))
+            .line_spacing(Dp(12.0))
+            .children(|| {
+                for (name, size) in ["XS", "S", "M", "L", "XL"].into_iter().zip(SIZES) {
+                    button().filled().size(size).child(move || text(name));
+                }
+            });
+    }));
 }
 
 #[compost]

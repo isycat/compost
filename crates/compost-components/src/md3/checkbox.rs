@@ -4,7 +4,8 @@
 //!
 //! Use in forms, settings, or lists to enable boolean selections.
 use compost_foundation::modifier::{
-    InteractionState, InteractionVisualState, ModifierExt as _, PointerEventContext, ToggleableArgs,
+    InteractionState, InteractionVisualState, ModifierExt as _, PointerEventContext, SemanticsArgs,
+    ToggleableArgs,
 };
 use compost_ui::{
     AccessibilityActionHandler, AccessibilityNode, CallbackWith, Color, Dp, FocusRequester,
@@ -404,18 +405,17 @@ fn checkbox_inner(
     let is_checked = checked && !is_indeterminate;
     let is_active = is_checked || is_indeterminate;
     let enabled = !disabled;
-    let interaction_state = if enabled {
+    let interactive = enabled && on_toggle.is_some();
+    let interaction_state = if interactive {
         Some(remember(InteractionState::new))
     } else {
         None
     };
-    let ripple_state = if enabled {
+    let ripple_state = if interactive {
         Some(remember(RippleState::new))
     } else {
         None
     };
-
-    let on_value_change = on_toggle.unwrap_or_else(CallbackWith::default_value);
 
     let scheme = use_context::<MaterialTheme>()
         .expect("MaterialTheme must be provided")
@@ -557,11 +557,13 @@ fn checkbox_inner(
         })
     };
 
-    let mut modifier = modifier.size(
-        CheckboxDefaults::TOUCH_TARGET_SIZE,
-        CheckboxDefaults::TOUCH_TARGET_SIZE,
-    );
-    if enabled {
+    let target_size = if on_toggle.is_some() {
+        CheckboxDefaults::TOUCH_TARGET_SIZE
+    } else {
+        size
+    };
+    let mut modifier = modifier.size(target_size, target_size);
+    if let Some(on_value_change) = on_toggle.filter(|_| enabled) {
         let ripple_spec = RippleSpec {
             bounded: false,
             radius: Some(Dp(CheckboxDefaults::STATE_LAYER_SIZE.0 / 2.0)),
@@ -595,10 +597,9 @@ fn checkbox_inner(
         };
         modifier = modifier.toggleable(toggle_args);
     } else {
-        modifier = modifier.toggleable(ToggleableArgs {
-            enabled: false,
+        modifier = modifier.semantics(SemanticsArgs {
+            disabled,
             role: Some(Role::CheckBox),
-            value: is_checked,
             label: accessibility_label,
             description: accessibility_description,
             ..Default::default()
@@ -628,6 +629,48 @@ mod tests {
     use crate::animation::test_instant as at;
 
     use super::CheckboxMotion;
+
+    #[test]
+    fn passive_checkbox_reserves_glyph_space_and_live_checkbox_accepts_semantic_click() {
+        use super::{Toggled, checkbox, compost, remember};
+        use crate::{column::column, md3::theme::material_theme};
+        use compost_ui::{accesskit::Action, testing::UiTest};
+
+        #[compost]
+        fn fixture() {
+            let checked = remember(|| false);
+            material_theme().child(move || {
+                column().children(move || {
+                    checkbox(checked.get())
+                        .accessibility_label("Live checkbox")
+                        .on_toggle(move |next| checked.set(next));
+                    checkbox(checked.get()).accessibility_label("Passive checkbox");
+                });
+            });
+        }
+
+        let mut ui = UiTest::new().viewport(200, 200).content(fixture);
+        ui.on_node_with_label("Live checkbox").assert_enabled();
+        let (live, _) = ui.accessibility_node("Live checkbox");
+        assert!(ui.accessibility_action(live, Action::Focus));
+        ui.on_node_matching("interactive checkbox", |node| {
+            node.role() == compost_ui::accesskit::Role::CheckBox
+                && node.supports_action(Action::Click)
+        })
+        .assert_focused()
+        .assert_toggled(Toggled::False)
+        .perform_click()
+        .assert_toggled(Toggled::True);
+        ui.on_node_with_label("Passive checkbox")
+            .assert_toggled(Toggled::True);
+        assert!(
+            !ui.accessibility_node("Passive checkbox")
+                .1
+                .supports_action(Action::Click)
+        );
+        ui.node("Live checkbox").size(48, 48);
+        ui.node("Passive checkbox").size(18, 18);
+    }
 
     #[test]
     fn checkbox_controller_animates_to_checked_state() {

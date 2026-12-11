@@ -82,13 +82,20 @@ pub(super) fn viewport(
     selected: State<&'static str>,
     scroll: State<ScrollableController>,
     width: State<Dp>,
+    chapter_motion: State<(f32, Dp)>,
     pages: Option<Vec<ArticlePage>>,
     route: Option<ArticleRoute>,
 ) {
     let page = data.get();
-    let controller = remember_with_key((page.title.clone(), page.page), LazyListController::new);
     let height = remember(|| Px(1));
     let pinned = remember(|| false);
+    let controller = remember_with_key((page.title.clone(), page.page), move || {
+        let mut controller = LazyListController::new();
+        if pinned.get() {
+            controller.scroll_to_item(1, Dp::ZERO);
+        }
+        controller
+    });
     let positions = remember(HeaderPositions::default);
     let next = ChapterBindings {
         controller,
@@ -105,7 +112,13 @@ pub(super) fn viewport(
         let compact = width.get().0 < 600.0;
         let inset = content_inset(width.get());
         if item == 0 {
-            media::page_header(page.title, page.description, width.get());
+            let width = super::article_header_width(width.get());
+            boxed()
+                .alignment(Alignment::TopCenter)
+                .modifier(Modifier::new().fill_max_width())
+                .children(move || {
+                    media::page_header(page.title.clone(), page.description.clone(), width)
+                });
         } else if item == 1 {
             boxed()
                 .modifier(Modifier::new().fill_max_width().on_layout_coordinates(
@@ -119,7 +132,7 @@ pub(super) fn viewport(
                     },
                 ))
                 .children(move || {
-                    article_tabs(selected, scroll)
+                    article_tabs(selected)
                         .pinned(pinned)
                         .pages_optional(bindings.with(|bindings| bindings.pages.clone()));
                 });
@@ -224,7 +237,17 @@ pub(super) fn viewport(
                         let page = data.get();
                         (page.title, Some(page.page), item + 2)
                     },
-                    RenderSlotWith::new(move |item| items.render(item + 2)),
+                    RenderSlotWith::new(move |item| {
+                        let (alpha, x) = chapter_motion.get();
+                        boxed()
+                            .modifier(
+                                Modifier::new()
+                                    .fill_max_width()
+                                    .offset(x, Dp::ZERO)
+                                    .alpha(alpha),
+                            )
+                            .children(move || items.render(item + 2));
+                    }),
                 );
             boxed()
                 .alignment(Alignment::TopStart)

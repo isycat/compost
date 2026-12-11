@@ -19,6 +19,9 @@ pub struct TextRenderer {
     vertex_buffer_size: u64,
     pipeline: RenderPipeline,
     glyph_vertices: Vec<GlyphToRender>,
+    vertices_uploaded: bool,
+    allocations: Vec<(GlyphonCacheKey, ContentType)>,
+    allocation_revisions: [u64; 2],
 }
 
 impl TextRenderer {
@@ -44,7 +47,27 @@ impl TextRenderer {
             vertex_buffer_size,
             pipeline,
             glyph_vertices: Vec::new(),
+            vertices_uploaded: false,
+            allocations: Vec::new(),
+            allocation_revisions: [0; 2],
         }
+    }
+
+    /// Pins the last prepared glyphs for this frame if their atlas allocations still exist.
+    /// Call this only when all text, viewport and placement inputs are unchanged.
+    pub fn reuse_prepared(&self, atlas: &mut TextAtlas) -> bool {
+        if !self.vertices_uploaded || self.allocation_revisions !=
+            [atlas.mask_atlas.allocation_revision, atlas.color_atlas.allocation_revision] {
+            return false;
+        }
+        for &(key, kind) in &self.allocations {
+            let inner = atlas.inner_for_content_mut(kind);
+            let Some(details) = inner.glyph_cache.get_mut(&key) else {
+                return false;
+            };
+            details.last_used = inner.generation;
+        }
+        true
     }
 
     /// Prepares all of the provided text areas for rendering.
@@ -131,12 +154,62 @@ impl TextRenderer {
         viewport: &Viewport,
         text_areas: impl IntoIterator<Item = TextArea<'a>>,
         cache: &mut SwashCache,
-        mut metadata_to_depth: impl FnMut(usize) -> f32,
-        mut rasterize_custom_glyph: impl FnMut(
+        metadata_to_depth: impl FnMut(usize) -> f32,
+        rasterize_custom_glyph: impl FnMut(
             RasterizeCustomGlyphRequest,
         ) -> Option<RasterizedCustomGlyph>,
     ) -> Result<(), PrepareError> {
-        self.glyph_vertices.clear();
+        self.prepare_areas(device, queue, font_system, atlas, viewport,
+            text_areas.into_iter().map(|area| (area, 0.0)), cache, metadata_to_depth, rasterize_custom_glyph)
+    }
+
+    /// Prepares text with per-area glyph mask blur specified in physical pixels.
+    pub fn prepare_with_shadows<'a>(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        font_system: &mut FontSystem,
+        atlas: &mut TextAtlas,
+        viewport: &Viewport,
+        text_areas: impl IntoIterator<Item = (TextArea<'a>, f32)>,
+        cache: &mut SwashCache,
+    ) -> Result<(), PrepareError> {
+        self.prepare_areas(device, queue, font_system, atlas, viewport, text_areas, cache, zero_depth, |_| None)
+    }
+
+    fn prepare_areas<'a>(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        font_system: &mut FontSystem,
+        atlas: &mut TextAtlas,
+        viewport: &Viewport,
+        text_areas: impl IntoIterator<Item = (TextArea<'a>, f32)>,
+        cache: &mut SwashCache,
+        mut metadata_to_depth: impl FnMut(usize) -> f32,
+        mut rasterize_custom_glyph: impl FnMut(RasterizeCustomGlyphRequest) -> Option<RasterizedCustomGlyph>,
+    ) -> Result<(), PrepareError> {
+        // A failed atlas preparation can leave a partially updated CPU copy.
+        let mut first_change = if std::mem::take(&mut self.vertices_uploaded) {
+            usize::MAX
+        } else {
+            0
+        };
+        let mut count = 0;
+        self.allocations.clear();
+        let mut record = |(vertex, key, kind)| {
+            self.allocations.push((key, kind));
+            if let Some(previous) = self.glyph_vertices.get_mut(count) {
+                if count >= first_change || *previous != vertex {
+                    first_change = first_change.min(count);
+                    *previous = vertex;
+                }
+            } else {
+                first_change = first_change.min(count);
+                self.glyph_vertices.push(vertex);
+            }
+            count += 1;
+        };
 
         let state = State { device, queue };
         let mut system = GlyphSystem {
@@ -146,7 +219,8 @@ impl TextRenderer {
         };
         let resolution = viewport.resolution();
 
-        for text_area in text_areas {
+        for (text_area, sigma) in text_areas {
+            let window = crate::glyph_shadow::window(sigma);
             let x_min = text_area.bounds.left.max(0);
             let y_min = text_area.bounds.top.max(0);
 
@@ -241,7 +315,7 @@ impl TextRenderer {
                     &mut metadata_to_depth,
                     &mut rasterize_custom_glyph,
                 )? {
-                    self.glyph_vertices.push(glyph_to_render);
+                    record(glyph_to_render);
                 }
             }
 
@@ -278,7 +352,11 @@ impl TextRenderer {
                             line_y: run.line_y,
                             color,
                             metadata: glyph.metadata,
-                            cache_key: GlyphonCacheKey::Text(physical_glyph.cache_key),
+                            cache_key: if window > 1 {
+                                GlyphonCacheKey::Shadow(physical_glyph.cache_key, window as u8)
+                            } else {
+                                GlyphonCacheKey::Text(physical_glyph.cache_key)
+                            },
                             scale_factor: text_area.scale,
                         },
                         bounds,
@@ -286,6 +364,11 @@ impl TextRenderer {
                             let image = system
                                 .cache
                                 .get_image_uncached(system.font_system, physical_glyph.cache_key)?;
+                            let image = if window > 1 {
+                                crate::glyph_shadow::blur(image, window)
+                            } else {
+                                image
+                            };
 
                             let content_type = match image.content {
                                 SwashContent::Color => ContentType::Color,
@@ -309,14 +392,16 @@ impl TextRenderer {
                         &mut metadata_to_depth,
                         &mut rasterize_custom_glyph,
                     )? {
-                        self.glyph_vertices.push(glyph_to_render);
+                        record(glyph_to_render);
                     }
                 }
             }
         }
 
-        let will_render = !self.glyph_vertices.is_empty();
-        if !will_render {
+        self.glyph_vertices.truncate(count);
+        self.vertices_uploaded = true;
+        self.allocation_revisions = [system.atlas.mask_atlas.allocation_revision, system.atlas.color_atlas.allocation_revision];
+        if first_change >= count {
             return Ok(());
         }
 
@@ -329,7 +414,8 @@ impl TextRenderer {
         };
 
         if self.vertex_buffer_size >= vertices_raw.len() as u64 {
-            queue.write_buffer(&self.vertex_buffer, 0, vertices_raw);
+            let offset = first_change * size_of::<GlyphToRender>();
+            queue.write_buffer(&self.vertex_buffer, offset as u64, &vertices_raw[offset..]);
         } else {
             self.vertex_buffer.destroy();
 
@@ -354,7 +440,7 @@ impl TextRenderer {
         viewport: &Viewport,
         pass: &mut RenderPass<'_>,
     ) -> Result<(), RenderError> {
-        if self.glyph_vertices.is_empty() {
+        if !self.vertices_uploaded || self.glyph_vertices.is_empty() {
             return Ok(());
         }
 
@@ -378,6 +464,7 @@ enum TextColorConversion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum GlyphonCacheKey {
     Text(cosmic_text::CacheKey),
+    Shadow(cosmic_text::CacheKey, u8),
     Custom(CustomGlyphCacheKey),
 }
 
@@ -457,7 +544,7 @@ fn prepare_glyph<R>(
     get_glyph_image: impl FnOnce(&mut GlyphSystem, &mut R) -> Option<GetGlyphImageResult>,
     mut metadata_to_depth: impl FnMut(usize) -> f32,
     mut rasterize_custom_glyph: R,
-) -> Result<Option<GlyphToRender>, PrepareError>
+) -> Result<Option<(GlyphToRender, GlyphonCacheKey, ContentType)>, PrepareError>
 where
     R: FnMut(RasterizeCustomGlyphRequest) -> Option<RasterizedCustomGlyph>,
 {
@@ -612,18 +699,29 @@ where
 
     let depth = metadata_to_depth(metadata.metadata);
 
-    Ok(Some(GlyphToRender {
+    Ok(Some((GlyphToRender {
         pos: [x, y],
         dim: [width as u16, height as u16],
         uv: [atlas_x, atlas_y],
         color: metadata.color.0,
         content_type_with_srgb: [
-            content_type as u16,
+            if content_type == ContentType::Mask
+                && matches!(metadata.cache_key, GlyphonCacheKey::Text(_))
+                && system.atlas.color_mode == ColorMode::Web
+            {
+                2 + crate::TextMaskTable::level(metadata.color) as u16
+            } else if matches!(metadata.cache_key, GlyphonCacheKey::Shadow(..))
+                && system.atlas.color_mode == ColorMode::Web
+            {
+                10
+            } else {
+                content_type as u16
+            },
             match system.atlas.color_mode {
                 ColorMode::Accurate => TextColorConversion::ConvertToLinear,
                 ColorMode::Web => TextColorConversion::None,
             } as u16,
         ],
         depth,
-    }))
+    }, metadata.cache_key, content_type)))
 }

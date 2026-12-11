@@ -64,7 +64,7 @@ impl LazyAxis {
             Self::Vertical => position.y,
             Self::Horizontal => position.x,
         };
-        Px((-main).max(0.0) as i32)
+        Px((-main).max(0.0).round() as i32)
     }
 
     pub(crate) fn focus_forward(self, direction: FocusDirection) -> Option<bool> {
@@ -198,12 +198,9 @@ pub(crate) fn clamp_reported_main(
     constraint_max: Option<Px>,
     fallback_limit: Option<Px>,
 ) -> Px {
-    let viewport = viewport_span.max(Px::ZERO);
-    let mut report = total_main.min(viewport);
-    if let Some(max_value) = constraint_max.or(fallback_limit) {
-        report = report.min(max_value.max(Px::ZERO));
-    }
-    report
+    let available = constraint_max.unwrap_or(viewport_span);
+    let limit = fallback_limit.map_or(available, |limit| available.min(limit));
+    total_main.min(limit.max(Px::ZERO))
 }
 
 macro_rules! impl_lazy_builder {

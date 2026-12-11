@@ -510,7 +510,7 @@ impl ComponentTree {
             if let Some(root) = record.node {
                 marked = true;
                 for descendant in root.descendants(tree) {
-                    if tree[descendant].get().role == super::NodeRole::Layout {
+                    if tree[descendant].get().records_drawing() {
                         metadatas.mark_paint_dirty(descendant);
                     }
                 }
@@ -592,6 +592,8 @@ impl ComponentTree {
         self.tree[id].get_mut().popup = Some(Box::new(crate::popup::PopupConfig {
             position,
             modal: false,
+            isolate_keyboard_input: false,
+            preserve_focus_on_pointer_press: false,
             dismiss_on_outside_press: true,
             dismiss_on_escape: true,
             dismiss_on_back: true,

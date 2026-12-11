@@ -119,3 +119,5 @@ ui-glass-accessibility-label = Accessibility label
 ui-glass-accessibility-description = Accessibility description
 
 ui-glass-focusable = Make the lens focusable
+
+ui-glass-slider-size = Slider size

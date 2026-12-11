@@ -9,6 +9,7 @@ use crate::{
     boxed::boxed,
     image::{ImageData, image},
     modifier::ModifierExt as _,
+    test_utils::TestComponents,
 };
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -86,22 +87,24 @@ fn vector_images_preserve_alpha_when_content_changes() {
     crate::test_utils::run_isolated_test(
         "pipelines::image_vector::alpha_tests::vector_images_preserve_alpha_when_content_changes",
         || {
-            for samples in [1, 4] {
+            for (samples, srgb) in [(1, true), (4, false)] {
+                let half = if srgb { 127 } else { 187 };
+                let quarter = if srgb { 191 } else { 225 };
                 let probe = TestProbe::default();
                 let observed = probe.clone();
                 let mut renderer = UiTest::new()
                     .viewport(176, 128)
                     .samples(samples)
-                    .rendered(crate::CompostComponents)
+                    .rendered(TestComponents { srgb })
                     .render_every_frame()
                     .content(move || fixture(probe.clone()));
                 renderer.frames(4);
                 let initial = renderer.read_pixels();
                 for (x, expected) in [
-                    (24, [255_u8, 187, 187]),
-                    (64, [255, 187, 187]),
-                    (104, [255, 188, 188]),
-                    (144, [255, 225, 225]),
+                    (24, [255_u8, half, half]),
+                    (64, [255, half, half]),
+                    (104, [255, half, half]),
+                    (144, [255, quarter, quarter]),
                 ] {
                     let actual: [u8; 3] = initial[(24 * 176 + x) * 4..][..3].try_into().unwrap();
                     assert!(
@@ -129,7 +132,7 @@ fn vector_images_preserve_alpha_when_content_changes() {
                         let expected = if (index % 2 == 0) ^ inverted {
                             [255_u8, 0, 0, 255]
                         } else {
-                            [255_u8, 187, 187, 255]
+                            [255_u8, half, half, 255]
                         };
                         assert!(
                             pixel

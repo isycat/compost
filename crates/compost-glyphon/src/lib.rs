@@ -8,11 +8,12 @@
 mod cache;
 mod custom_glyph;
 mod error;
+mod glyph_shadow;
 mod text_atlas;
 mod text_render;
 mod viewport;
 
-pub use cache::Cache;
+pub use cache::{Cache, TextMaskTable};
 pub use custom_glyph::{
     ContentType, CustomGlyph, CustomGlyphId, RasterizeCustomGlyphRequest, RasterizedCustomGlyph,
 };
@@ -57,7 +58,7 @@ pub(crate) struct GlyphDetails {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct GlyphToRender {
     pos: [i32; 2],
     dim: [u16; 2],

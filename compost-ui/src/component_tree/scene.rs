@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use im::OrdMap;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
@@ -19,10 +19,36 @@ use super::{
 enum SceneClip {
     Shape(ClipRegion),
     Rect(PxRect),
+    Local { region: Option<ClipRegion>, geometry: DrawGeometry },
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct RotatedTarget {
+    basis: crate::LocalToWindow,
+    max_dimension: i32,
+}
+
+impl RotatedTarget {
+    fn geometry(self, bounds: PxRect) -> DrawGeometry {
+        let source = self.basis.inverse_rect(bounds.into()).outward();
+        let margin = crate::Px(1);
+        let width = source.width + margin + margin;
+        let height = source.height + margin + margin;
+        let scale = (width.0.max(height.0) as f32 / self.max_dimension as f32).max(1.0);
+        let dimension = |extent: crate::Px| {
+            crate::Px(((extent.to_f32() / scale).ceil() as i32).clamp(1, self.max_dimension))
+        };
+        let transform = self.basis
+            .with_local_origin(PxPosition::new(source.x - margin, source.y - margin))
+            .compose(crate::LocalToWindow::new(scale, PxPosition::ZERO).expect("positive raster scale"))
+            .expect("finite layer coordinates");
+        DrawGeometry::new(PxSize::new(dimension(width), dimension(height)), transform)
+    }
 }
 
 struct SceneDraw {
     fragment: RenderFragment,
+    viewport_fragment: Option<(PxSize, RenderFragment)>,
     geometry: DrawGeometry,
     opacity: f32,
     visible: bool,
@@ -30,12 +56,23 @@ struct SceneDraw {
     partial_redraw: bool,
 }
 
+impl SceneDraw {
+    fn resolved_fragment(&self) -> &RenderFragment {
+        self.viewport_fragment
+            .as_ref()
+            .map_or(&self.fragment, |(_, fragment)| fragment)
+    }
+}
+
 pub(crate) struct SceneRope {
     draw: Option<Arc<SceneDraw>>,
     clip: Option<Arc<SceneClip>>,
+    rotation: Option<RotatedTarget>,
     children: SceneChildren,
     bounds: Option<PxRect>,
     partial_redraw: bool,
+    has_platform_views: OnceLock<bool>,
+    rotation_layer: Option<DrawGeometry>,
 }
 
 enum SceneChildren {
@@ -177,13 +214,14 @@ struct SceneBranch {
     children: BranchChildren,
     draw: Option<Arc<SceneDraw>>,
     clip: Option<Arc<SceneClip>>,
+    rotation: Option<RotatedTarget>,
     output: Option<Arc<SceneRope>>,
     culled: bool,
 }
 
 impl SceneBranch {
     fn transparent_child(&self) -> Option<NodeId> {
-        if self.draw.is_none() && self.clip.is_none() {
+        if self.draw.is_none() && self.clip.is_none() && self.rotation.is_none() {
             self.children.single()
         } else {
             None
@@ -221,6 +259,10 @@ pub(super) struct FrameScene {
 }
 
 impl FrameScene {
+    pub(super) fn last_graph(&self) -> RenderGraph {
+        self.graph.clone().unwrap_or_default()
+    }
+
     pub(super) fn invalidate_structure(&mut self, id: NodeId) {
         self.structure_changed.insert(id);
     }
@@ -280,6 +322,7 @@ impl FrameScene {
         if let Some(previous) = &self.root
             && previous.draw.is_none()
             && previous.clip.is_none()
+            && previous.rotation.is_none()
             && previous.children.values().count() == children.values().count()
             && previous
                 .children
@@ -307,9 +350,12 @@ impl FrameScene {
         Some(Arc::new(SceneRope {
             draw: None,
             clip: None,
+            rotation: None,
+            rotation_layer: None,
             children,
             bounds,
             partial_redraw,
+            has_platform_views: OnceLock::new(),
         }))
     }
 
@@ -382,13 +428,16 @@ impl FrameScene {
             if !branch.culled
                 && branch.draw.is_none()
                 && branch.clip.is_none()
+                && branch.rotation.is_none()
                 && !has_draw
-                && prepared.is_none_or(|prepared| !prepared.clips_children)
+                && prepared.is_none_or(|prepared| !prepared.clips_children && !prepared.layer_transform.rotated())
             {
                 continue;
             }
             if branch.clip.is_none()
-                && branch.draw.as_ref().is_some_and(|draw| !draw.visible)
+                && branch.draw.as_ref().is_some_and(|draw| {
+                    !draw.visible && draw.viewport_fragment.is_none()
+                })
                 && prepared.is_some_and(|prepared| {
                     !prepared.clips_children
                         && DrawGeometry::new(prepared.size, prepared.local_to_window)
@@ -403,7 +452,7 @@ impl FrameScene {
         }
         if self.viewport != Some(viewport) {
             for (id, branch) in self.branches.iter() {
-                if branch.culled || branch.draw.is_some() {
+                if branch.culled || branch.draw.is_some() || branch.rotation.is_some() {
                     changes.entry(id).or_default().own = true;
                 }
             }
@@ -502,6 +551,12 @@ impl FrameScene {
                     changed.contains(&node_id) || metadata.paint_changed.contains(&node_id);
                 let node_metadata = metadata.get(&node_id);
                 let prepared = node_metadata.and_then(|metadata| metadata.prepared_layout);
+                branch.rotation = prepared.filter(|node| node.layer_transform.rotated())
+                    .map(|node| RotatedTarget {
+                        basis: node.local_to_window.rotation_only().at(node.local_to_window.translation()),
+                        // The renderer can allocate its viewport and every supported backend guarantees 2048.
+                        max_dimension: viewport.width.0.max(viewport.height.0).max(2048),
+                    });
                 branch.draw = prepared.and_then(|prepared| {
                     let metadata = node_metadata?;
                     (!metadata.fragment.ops().is_empty()).then(|| {
@@ -512,15 +567,34 @@ impl FrameScene {
                             .map(|draw| draw.fragment.clone())
                             .unwrap_or_else(|| metadata.fragment.clone());
                         let geometry = DrawGeometry::new(prepared.size, prepared.local_to_window);
+                        let viewport_fragment = fragment.uses_viewport().then(|| {
+                            let resolved = branch
+                                .draw
+                                .as_ref()
+                                .filter(|draw| {
+                                    draw.geometry == geometry && draw.fragment.shares_ops(&fragment)
+                                })
+                                .and_then(|draw| draw.viewport_fragment.as_ref())
+                                .filter(|(previous, _)| *previous == viewport)
+                                .map(|(_, resolved)| resolved.clone())
+                                .unwrap_or_else(|| fragment.resolve_viewport(geometry, viewport));
+                            (viewport, resolved)
+                        });
+                        let resolved = viewport_fragment
+                            .as_ref()
+                            .map_or(&fragment, |(_, resolved)| resolved);
+                        let bounds = fragment_bounds(resolved, geometry, viewport_rect);
                         let visible = geometry.local_size.width.0 > 0
                             && geometry.local_size.height.0 > 0
-                            && !geometry
-                                .window_bounds()
-                                .outward()
-                                .is_orthogonal(&viewport_rect);
-                        let bounds = fragment_bounds(&fragment, geometry, viewport_rect);
+                            && if viewport_fragment.is_some() {
+                                bounds.is_some_and(|bounds| !bounds.is_orthogonal(&viewport_rect))
+                            } else {
+                                !geometry.window_bounds().outward().is_orthogonal(&viewport_rect)
+                            };
                         if let Some(draw) = &branch.draw
                             && draw.fragment.shares_ops(&fragment)
+                            && draw.viewport_fragment.as_ref().map(|(viewport, _)| viewport)
+                                == viewport_fragment.as_ref().map(|(viewport, _)| viewport)
                             && draw.geometry == geometry
                             && draw.opacity == prepared.cumulative_opacity
                             && draw.visible == visible
@@ -530,9 +604,10 @@ impl FrameScene {
                         }
                         Arc::new(SceneDraw {
                             partial_redraw: prepared.cumulative_opacity == 1.0
-                                && fragment.supports_partial_redraw(),
+                                && resolved.supports_partial_redraw(),
                             bounds,
                             fragment,
+                            viewport_fragment,
                             geometry,
                             opacity: prepared.cumulative_opacity,
                             visible,
@@ -540,8 +615,14 @@ impl FrameScene {
                     })
                 });
                 let clip = prepared
-                    .filter(|prepared| prepared.clips_children)
+                    .filter(|prepared| prepared.clips_children && !node_metadata.is_some_and(|node| node.fragment.scoped_clips && !node.fragment.retains_global_clip))
                     .map(|prepared| {
+                        if prepared.local_to_window.rotated() {
+                            return SceneClip::Local {
+                                region: node_metadata.and_then(|node| node.clip_region()).copied(),
+                                geometry: DrawGeometry::new(prepared.size, prepared.local_to_window),
+                            };
+                        }
                         node_metadata
                             .and_then(|metadata| metadata.prepared_clip_region())
                             .copied()
@@ -561,19 +642,17 @@ impl FrameScene {
                     branch.clip = clip.map(Arc::new);
                 }
             }
-            let is_transparent = branch.transparent_child().is_some();
-            if was_transparent != is_transparent
+            if was_transparent
                 && let Some(child) = branch.children.single()
             {
-                // Flattened wrappers can bypass child-output maintenance while
-                // descendants change visibility. Materializing the wrapper must
-                // use the current child output rather than that stale cache.
+                // Updates can bypass a flattened wrapper. If it is reevaluated,
+                // its cached child may predate the current output.
                 branch
                     .children
                     .update_output(child, self.output(child).as_ref());
             }
             branch.culled = fully_clipped(node.get().role, metadata.get(&node_id), viewport_rect);
-            if branch.draw.is_some() || branch.clip.is_some() || branch.culled {
+            if branch.draw.is_some() || branch.clip.is_some() || branch.rotation.is_some() || branch.culled {
                 self.geometry_consumers.insert(node_id);
             } else {
                 self.geometry_consumers.remove(&node_id);
@@ -586,11 +665,13 @@ impl FrameScene {
                 None
             } else if branch.draw.is_none()
                 && branch.clip.is_none()
+                && branch.rotation.is_none()
                 && let SceneChildren::One(rope) = children
             {
                 Some(rope)
             } else if let Some(previous) = &branch.output
                 && previous.clip == branch.clip
+                && previous.rotation == branch.rotation
                 && match (&previous.draw, &branch.draw) {
                     (Some(previous), Some(next)) => Arc::ptr_eq(previous, next),
                     (None, None) => true,
@@ -618,13 +699,22 @@ impl FrameScene {
                         )
                     },
                 );
-                Some(Arc::new(SceneRope {
+                let mut rope = SceneRope {
                     bounds,
-                    partial_redraw,
+                    partial_redraw: partial_redraw && branch.rotation.is_none(),
+                    has_platform_views: OnceLock::new(),
                     draw: branch.draw.clone(),
                     clip: branch.clip.clone(),
+                    rotation: branch.rotation,
+                    rotation_layer: None,
                     children,
-                }))
+                };
+                if let Some((rotation, bounds)) = rope.rotation.zip(rope.bounds)
+                    && !rope.supports_rotation()
+                {
+                    rope.rotation_layer = Some(rotation.geometry(bounds));
+                }
+                Some(Arc::new(rope))
             };
             if affects_pixels
                 && let Some(bounds) = branch.output.as_ref().and_then(|rope| rope.bounds)
@@ -666,7 +756,7 @@ impl FrameScene {
                     < i64::from(viewport_rect.width.0) * i64::from(viewport_rect.height.0) / 2
             });
             self.graph = Some(match &next_root {
-                Some(root) if !full && local_damage && root.partial_redraw => {
+                Some(root) if !full && local_damage => {
                     RenderGraph::from_partial_scene(Arc::clone(root))
                 }
                 root => {
@@ -679,7 +769,7 @@ impl FrameScene {
                     if let Some(root) = root {
                         root.emit(&mut builder, None);
                     }
-                    builder.finish()
+                    builder.finish_with_scene(root.as_ref().map(Arc::clone))
                 }
             });
         }
@@ -718,12 +808,7 @@ fn fragment_bounds(
         .ops()
         .iter()
         .filter_map(|op| {
-            let geometry = DrawGeometry::new(
-                op.size_override.unwrap_or(geometry.local_size),
-                geometry
-                    .local_to_window
-                    .with_local_origin(op.position_override.unwrap_or(PxPosition::ZERO)),
-            );
+            let geometry = op.geometry(geometry);
             let bounds = match &op.command {
                 Command::Draw(command) => match command.draw_region() {
                     DrawRegion::Global => viewport,
@@ -734,6 +819,12 @@ fn fragment_bounds(
                 },
                 Command::Compute(_) => geometry.window_bounds().outward(),
                 Command::PlatformView(_) => geometry.window_bounds().outward(),
+                Command::AlphaMaskPush(crate::render::AlphaMask::Blur { sigma_px }) => {
+                    use crate::renderer::core::layer_blur::{blur_bounds, device_sigma};
+                    let sigma = device_sigma(*sigma_px, geometry.local_to_window.scale());
+                    blur_bounds(geometry.window_bounds(), sigma).outward()
+                }
+                Command::AlphaMaskPush(_) => geometry.window_bounds().outward(),
                 _ => return None,
             };
             bounds.intersection(&viewport)
@@ -754,8 +845,13 @@ fn fully_clipped(
 ) -> bool {
     (role == NodeRole::Layout && metadata.is_none_or(|node| node.abs_position.is_none()))
         || metadata
-            .and_then(|node| node.prepared_layout)
-            .and_then(|prepared| prepared.child_clip_bounds)
+            .and_then(|node| {
+                if node.fragment.scoped_clips {
+                    node.event_clip_bounds
+                } else {
+                    node.prepared_layout.and_then(|prepared| prepared.child_clip_bounds)
+                }
+            })
             .is_some_and(|bounds| {
                 bounds.width <= 0.0
                     || bounds.height <= 0.0
@@ -764,7 +860,53 @@ fn fully_clipped(
 }
 
 impl SceneRope {
+    fn supports_rotation(&self) -> bool {
+        self.clip.is_none()
+            && self.draw.as_ref().is_none_or(|draw| {
+                draw.resolved_fragment().ops().iter().all(|op|
+                    matches!(&op.command, Command::Draw(command) if command.supports_rotation()))
+            })
+            && self
+                .children
+                .values()
+                .all(|child| child.supports_rotation())
+    }
+
+    pub(crate) fn supports_partial_redraw(&self) -> bool {
+        self.partial_redraw
+    }
+
+    pub(crate) fn has_platform_views(&self) -> bool {
+        !self.partial_redraw && *self.has_platform_views.get_or_init(|| {
+            self.draw.as_ref().is_some_and(|draw| {
+                draw.visible && !draw.partial_redraw && draw.resolved_fragment().ops().iter()
+                    .any(|op| matches!(op.command, Command::PlatformView(_)))
+            }) || self.children.values().any(|child| child.has_platform_views())
+        })
+    }
+
+    pub(crate) fn permits_damage(&self, damage: PxRect) -> bool {
+        self.partial_redraw
+            || (self.rotation_layer.is_none_or(|layer| {
+                    layer.window_bounds().outward().intersection(&damage).is_none()
+                })
+                && self.draw.as_deref().is_none_or(|draw| {
+                    !draw.visible || draw.partial_redraw
+                        || (draw.opacity == 1.0 && draw.resolved_fragment().permits_damage(draw.geometry, damage))
+                })
+                && self.children.values().all(|child| child.permits_damage(damage)))
+    }
+
     pub(crate) fn emit(&self, builder: &mut RenderGraphBuilder, damage: Option<PxRect>) {
+        self.emit_to(builder, damage, None);
+    }
+
+    fn emit_to(
+        &self,
+        builder: &mut RenderGraphBuilder,
+        damage: Option<PxRect>,
+        mut window_to_target: Option<crate::LocalToWindow>,
+    ) {
         let intersects_damage = |bounds: Option<PxRect>| {
             damage.is_none_or(|damage| {
                 bounds.is_some_and(|bounds| bounds.intersection(&damage).is_some())
@@ -773,22 +915,76 @@ impl SceneRope {
         if !intersects_damage(self.bounds) {
             return;
         }
+        let isolated = self.rotation_layer;
+        if let Some(layer) = isolated {
+            let layer_to_window = layer.local_to_window;
+            let layer_to_target = window_to_target.map_or(layer_to_window, |parent| {
+                parent
+                    .compose(layer_to_window)
+                    .expect("finite layer transform")
+            });
+            builder.push_rotation(DrawGeometry::new(layer.local_size, layer_to_target));
+            window_to_target = Some(layer_to_window.inverse());
+        }
+        let geometry_in_target = |geometry: DrawGeometry| {
+            window_to_target.map_or(geometry, |camera| {
+                DrawGeometry::new(
+                    geometry.local_size,
+                    camera
+                        .compose(geometry.local_to_window)
+                        .expect("finite drawing transform"),
+                )
+            })
+        };
         match self.clip.as_deref() {
-            Some(SceneClip::Shape(region)) => builder.push_shape_clip_push(*region),
-            Some(SceneClip::Rect(rect)) => builder.push_clip_push(*rect),
+            Some(SceneClip::Shape(region)) => builder.push_shape_clip_push(
+                window_to_target.map_or(*region, |camera| super::map_clip_region(*region, camera)),
+            ),
+            Some(SceneClip::Rect(rect)) => builder.push_clip_push(
+                window_to_target.map_or(*rect, |camera| camera.map_rect((*rect).into()).outward()),
+            ),
+            Some(SceneClip::Local { region, geometry }) => {
+                let geometry = geometry_in_target(*geometry);
+                if let Some(region) = region {
+                    builder.push_shape_clip_push(super::map_clip_region(
+                        *region,
+                        geometry.local_to_window,
+                    ));
+                } else {
+                    builder.push_clip_push(geometry.window_bounds().outward());
+                }
+            }
             None => {}
         }
-        if let Some(draw) = &self.draw
-            && draw.visible
-            && intersects_damage(draw.bounds)
-        {
-            builder.append_fragment(&draw.fragment, draw.geometry, draw.opacity);
+        let draws = self
+            .draw
+            .as_ref()
+            .filter(|draw| draw.fragment.scoped_clips || (draw.visible && intersects_damage(draw.bounds)))
+            .map(|draw| (draw, draw.resolved_fragment()));
+        if let Some((draw, fragment)) = draws {
+            builder.append_ops(
+                fragment,
+                0..fragment.content_index(),
+                geometry_in_target(draw.geometry),
+                draw.opacity,
+            );
         }
         for child in self.children.values() {
-            child.emit(builder, damage);
+            child.emit_to(builder, damage, window_to_target);
+        }
+        if let Some((draw, fragment)) = draws {
+            builder.append_ops(
+                fragment,
+                fragment.content_index()..fragment.ops().len(),
+                geometry_in_target(draw.geometry),
+                draw.opacity,
+            );
         }
         if self.clip.is_some() {
             builder.push_clip_pop();
+        }
+        if isolated.is_some() {
+            builder.pop_layer();
         }
     }
 }
@@ -828,7 +1024,206 @@ mod tests {
     }
 
     #[test]
-    fn local_damage_keeps_ancestor_shape_clips_and_can_expand_the_full_scene() {
+    fn viewport_paint_resolves_after_placement_and_damages_both_footprints() {
+        #[derive(Clone)]
+        struct WindowEffect;
+
+        impl DrawCommand for WindowEffect {
+            fn supports_partial_redraw(&self) -> bool {
+                true
+            }
+
+            fn uses_viewport(&self) -> bool {
+                true
+            }
+
+            fn resolve_viewport(
+                &mut self,
+                geometry: DrawGeometry,
+                viewport: PxSize,
+            ) -> Option<(PxSize, PxPosition)> {
+                Some((
+                    PxSize::new(Px(20), Px(10)),
+                    PxPosition::from_f32_xy(
+                        geometry.window_origin().x / 2.0,
+                        viewport.height.to_f32() / 4.0,
+                    ),
+                ))
+            }
+
+            fn apply_opacity(&mut self, _: f32) {}
+        }
+
+        let session = RuntimeSession::new();
+        let _runtime_scope = session.enter();
+        let mut tree = ComponentTree::new();
+        let root = tree.add_node(ComponentNode::new("root", NodeRole::Layout));
+        let child = tree.add_node(ComponentNode::new("child", NodeRole::Layout));
+        tree.pop_node();
+        tree.pop_node();
+        for id in [root, child] {
+            let metadata = tree.metadatas.entry_or_default(id);
+            metadata.computed_data = Some(ComputedData {
+                width: Px(10),
+                height: Px(10),
+            });
+            metadata.rel_position = Some(PxPosition::ZERO);
+        }
+        tree.metadatas
+            .entry_or_default(child)
+            .fragment
+            .push_draw_command(WindowEffect);
+
+        let mut scene = FrameScene::default();
+        let mut frame = |tree: &mut ComponentTree, changed: HashSet<NodeId>, height| {
+            populate_layout_metadata(root, &tree.tree, &mut tree.metadatas);
+            let (graph, _) = scene.update(
+                root,
+                &tree.tree,
+                &tree.metadatas,
+                &changed,
+                &HashSet::default(),
+                PxSize::new(Px(160), Px(height)),
+            );
+            tree.metadatas.geometry_changed.clear();
+            graph
+        };
+        let initial = frame(&mut tree, [root, child].into_iter().collect(), 100);
+        assert_eq!(initial.ops()[0].geometry.window_origin(), PxPosition::from_f32_xy(0.0, 25.0));
+
+        place_node(child, PxPosition::from_f32_xy(20.0, 0.0), 0, &mut tree.metadatas);
+        let moved = frame(&mut tree, HashSet::default(), 100);
+        assert_eq!(moved.ops()[0].geometry.window_origin(), PxPosition::from_f32_xy(30.0, 25.0));
+        assert_eq!(
+            moved.damage_since(Some(&initial)),
+            Some(PxRect::new(Px(0), Px(25), Px(50), Px(10))),
+        );
+
+        let resized = frame(&mut tree, HashSet::default(), 140);
+        assert_eq!(resized.ops()[0].geometry.window_origin(), PxPosition::from_f32_xy(30.0, 35.0));
+        assert_eq!(resized.ops()[0].geometry.local_size, PxSize::new(Px(20), Px(10)));
+        assert_eq!(
+            tree.metadatas.entry_or_default(child).fragment.ops()[0].position_override,
+            None,
+        );
+    }
+
+    #[test]
+    fn platform_view_discovery_tracks_visible_placement_without_flattening_the_scene() {
+        let session = RuntimeSession::new();
+        let _scope = session.enter();
+        let mut tree = ComponentTree::new();
+        let root = tree.add_node(ComponentNode::new("root", NodeRole::Layout));
+        let child = tree.add_node(ComponentNode::new("view", NodeRole::Layout));
+        tree.pop_node();
+        tree.pop_node();
+        for id in [root, child] {
+            let metadata = tree.metadatas.entry_or_default(id);
+            metadata.computed_data = Some(ComputedData { width: Px(12), height: Px(12) });
+            metadata.rel_position = Some(PxPosition::ZERO);
+        }
+        let mut scene = FrameScene::default();
+        let mut frame = |tree: &mut ComponentTree, changed: HashSet<NodeId>| {
+            populate_layout_metadata(root, &tree.tree, &mut tree.metadatas);
+            let (graph, _) = scene.update(
+                root, &tree.tree, &tree.metadatas, &changed, &HashSet::default(),
+                PxSize::new(Px(100), Px(100)),
+            );
+            tree.metadatas.geometry_changed.clear();
+            graph
+        };
+        tree.metadatas.entry_or_default(child).fragment.push_draw_command(Marker(1));
+        assert!(!frame(&mut tree, [root, child].into_iter().collect()).has_platform_views());
+        tree.metadatas.entry_or_default(child).fragment.push_platform_view(7);
+        let visible = frame(&mut tree, [child].into_iter().collect());
+        assert!(visible.has_platform_views());
+        assert_eq!(visible.cached_op_count(), None);
+        assert_eq!(visible.platform_view_slices(crate::render::SceneBlendSpace::Linear).views[0].id, 7);
+        place_node(child, PxPosition::new(Px(120), Px(0)), 0, &mut tree.metadatas);
+        assert!(!frame(&mut tree, HashSet::default()).has_platform_views());
+        place_node(child, PxPosition::ZERO, 0, &mut tree.metadatas);
+        assert!(frame(&mut tree, HashSet::default()).has_platform_views());
+    }
+
+    #[test]
+    fn reevaluating_a_flattened_wrapper_preserves_the_updated_child_draw() {
+        let session = RuntimeSession::new();
+        let _runtime_scope = session.enter();
+        let mut tree = ComponentTree::new();
+        let root = tree.add_node(ComponentNode::new("root", NodeRole::Layout));
+        let wrapper = tree.add_node(ComponentNode::new("wrapper", NodeRole::Layout));
+        let icon = tree.add_node(ComponentNode::new("icon", NodeRole::Layout));
+        tree.pop_node();
+        tree.pop_node();
+        let sibling = tree.add_node(ComponentNode::new("sibling", NodeRole::Layout));
+        tree.pop_node();
+        tree.pop_node();
+
+        let zero = PxPosition::ZERO;
+        let viewport = PxSize::new(Px(100), Px(100));
+        for id in [root, wrapper, icon, sibling] {
+            let metadata = tree.metadatas.entry_or_default(id);
+            metadata.computed_data = Some(ComputedData {
+                width: Px(24),
+                height: Px(24),
+            });
+            metadata.rel_position = Some(zero);
+        }
+        tree.metadatas
+            .entry_or_default(icon)
+            .fragment
+            .push_draw_command(Marker(1));
+        populate_layout_metadata(root, &tree.tree, &mut tree.metadatas);
+        let mut scene = FrameScene::default();
+        let (initial, _) = scene.update(
+            root,
+            &tree.tree,
+            &tree.metadatas,
+            &root.descendants(&tree.tree).collect(),
+            &HashSet::default(),
+            viewport,
+        );
+        assert_eq!(drawing(&initial), [(1, zero)]);
+
+        tree.metadatas.geometry_changed.clear();
+        let fragment = &mut tree.metadatas.entry_or_default(icon).fragment;
+        fragment.clear();
+        fragment.push_draw_command(Marker(2));
+        tree.metadatas.paint_changed.insert(icon);
+        let (repainted, _) = scene.update(
+            root,
+            &tree.tree,
+            &tree.metadatas,
+            &HashSet::default(),
+            &HashSet::default(),
+            viewport,
+        );
+        assert_eq!(drawing(&repainted), [(2, zero)]);
+
+        tree.metadatas.paint_changed.clear();
+        tree.metadatas.paint_changed.insert(wrapper);
+        let (reevaluated, _) = scene.update(
+            root,
+            &tree.tree,
+            &tree.metadatas,
+            &HashSet::default(),
+            &HashSet::default(),
+            viewport,
+        );
+        assert_eq!(drawing(&reevaluated), [(2, zero)]);
+    }
+
+    #[test]
+    fn local_damage_preserves_ancestor_clips_and_skips_a_distant_isolated_blur() {
+        assert_local_damage(false);
+    }
+
+    #[test]
+    fn a_rotated_isolated_layer_allows_partial_redraw_outside_its_window_bounds() {
+        assert_local_damage(true);
+    }
+
+    fn assert_local_damage(rotated: bool) {
         let session = RuntimeSession::new();
         let _runtime_scope = session.enter();
         let mut tree = ComponentTree::new();
@@ -837,7 +1232,21 @@ mod tests {
         let changed = tree.add_node(ComponentNode::new("changed", NodeRole::Layout));
         tree.pop_node();
         tree.pop_node();
-        let outside = tree.add_node(ComponentNode::new("outside", NodeRole::Layout));
+        let mut outside = ComponentNode::new("outside", NodeRole::Layout);
+        if rotated {
+            #[derive(Clone, Copy, PartialEq)]
+            struct QuarterTurn;
+            impl crate::PlacementModifierNode for QuarterTurn {
+                fn transform_position(&self, position: PxPosition) -> PxPosition {
+                    position
+                }
+                fn transform_layer(&self, _: PxSize, _: PxPosition) -> crate::LocalToWindow {
+                    crate::LocalToWindow::rotate_around(90.0, PxPosition::new(Px(8), Px(8))).unwrap()
+                }
+            }
+            outside.modifier = crate::Modifier::new().push_placement(QuarterTurn);
+        }
+        let outside = tree.add_node(outside);
         tree.pop_node();
         tree.pop_node();
 
@@ -871,10 +1280,10 @@ mod tests {
             .entry_or_default(changed)
             .fragment
             .push_draw_command(Marker(1));
-        tree.metadatas
-            .entry_or_default(outside)
-            .fragment
-            .push_draw_command(Marker(2));
+        let isolated = &mut tree.metadatas.entry_or_default(outside).fragment;
+        isolated.push_layer_boundary(Command::AlphaMaskPush(crate::render::AlphaMask::Blur { sigma_px: 4.0 }));
+        isolated.push_draw_command(Marker(2));
+        isolated.push_layer_boundary(Command::AlphaMaskPop);
 
         let viewport = PxSize::new(Px(100), Px(100));
         populate_layout_metadata(root, &tree.tree, &mut tree.metadatas);
@@ -888,6 +1297,7 @@ mod tests {
             viewport,
         );
         tree.metadatas.geometry_changed.clear();
+        tree.metadatas.paint_changed.clear();
         let fragment = &mut tree.metadatas.entry_or_default(changed).fragment;
         fragment.clear();
         fragment.push_draw_command(Marker(3));
@@ -902,25 +1312,49 @@ mod tests {
         );
 
         let damage = graph.damage_since(Some(&previous)).expect("local damage");
-        let regional = graph.for_damage(damage).expect("regional graph");
+        let regional = graph.for_damage(damage);
+        assert!(!graph.has_platform_views());
+        assert_eq!(graph.cached_op_count(), None, "determining damage must not flatten the full scene");
+        let target = wgpu::Extent3d {
+            width: 100,
+            height: 100,
+            depth_or_array_layers: 1,
+        };
+        use crate::render_pass::{ClipOps, DrawOrClip, RenderPassGraph};
+
+        let plan = RenderPassGraph::build(
+            regional.as_ref().unwrap_or(&graph).ordered_ops(None),
+            target,
+            crate::render::SceneBlendSpace::Linear,
+            Some(damage),
+        );
         assert!(matches!(
-            regional.ops(),
+            plan.draws(),
             [
-                crate::render_graph::RenderGraphOp {
-                    command: Command::ShapeClipPush(_),
-                    ..
-                },
-                crate::render_graph::RenderGraphOp {
-                    command: Command::Draw(_),
-                    ..
-                },
-                crate::render_graph::RenderGraphOp {
-                    command: Command::ClipPop,
-                    ..
-                },
-            ]
+                DrawOrClip::Clip(ClipOps::ShapePush { region, .. }),
+                DrawOrClip::Draw(draw),
+                DrawOrClip::Clip(ClipOps::Pop),
+            ] if *region == original_clip
+                && draw.command.downcast_ref::<Marker>().is_some_and(|marker| marker.0 == 3)
+                && draw.geometry.window_origin() == zero
         ));
-        assert_eq!(drawing(&regional), [(3, zero)]);
+
+        let halo = PxRect::new(Px(54), Px(64), Px(1), Px(1));
+        let overlapping = graph.clone().with_damage(Some(halo), Some(&previous));
+        let expanded = overlapping.damage_since(Some(&previous)).unwrap();
+        let blur_output = PxRect::new(Px(52), Px(52), Px(40), Px(40));
+        assert_eq!(expanded.intersection(&blur_output), Some(blur_output));
+        assert!(expanded.width < viewport.width && expanded.height < viewport.height);
+        let source = RenderPassGraph::build(
+            overlapping.ordered_ops(None),
+            target,
+            crate::render::SceneBlendSpace::Linear,
+            Some(expanded),
+        );
+        assert!(source.draws().iter().any(|op| matches!(
+            op,
+            DrawOrClip::Draw(draw) if draw.command.downcast_ref::<Marker>().is_some_and(|marker| marker.0 == 2)
+        )));
         let new_clip = ClipRegion {
             shape: crate::render::ClipShape::Ellipse,
             ..original_clip
@@ -948,7 +1382,16 @@ mod tests {
             &updated.ops()[0].command,
             Command::ShapeClipPush(clip) if *clip == new_clip
         ));
-        assert_eq!(drawing(&graph), [(3, zero), (2, far)]);
+        if rotated {
+            assert!(graph.ops().iter().any(|op| matches!(
+                op.command, Command::AlphaMaskPush(crate::render::AlphaMask::Transformed)
+            )));
+            let _ = previous.ops();
+            assert_eq!(graph.damage_since(Some(&previous)), Some(damage));
+            assert_eq!(overlapping.damage_since(Some(&previous)), Some(expanded));
+        } else {
+            assert_eq!(drawing(&graph), [(3, zero), (2, far)]);
+        }
     }
 
     #[test]
@@ -961,6 +1404,8 @@ mod tests {
             node.popup = Some(Box::new(crate::popup::PopupConfig {
                 position: Box::new(crate::popup::WindowOrigin),
                 modal: false,
+                isolate_keyboard_input: false,
+                preserve_focus_on_pointer_press: false,
                 dismiss_on_outside_press: true,
                 dismiss_on_escape: true,
                 dismiss_on_back: true,
@@ -1013,6 +1458,7 @@ mod tests {
                 viewport,
                 &tree.tree,
                 &mut tree.metadatas,
+                &mut crate::component_tree::PopupPlacementPhase::default(),
             );
             let changed = root.descendants(&tree.tree).collect();
             tree.frame_scene.set_popups(popups);

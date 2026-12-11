@@ -39,7 +39,9 @@ pub mod web_platform_views;
 pub mod windows_platform_views;
 mod work;
 
-pub use async_dispatch::{Dispatcher, Task, on, spawn, spawn_local, with_frame_time};
+pub use async_dispatch::{
+    Dispatcher, Task, on, spawn, spawn_local, with_frame_time, with_input_frame_time,
+};
 
 pub mod pointer_input;
 mod session;
@@ -76,6 +78,7 @@ mod pipeline_context;
 pub mod platform_view;
 pub mod plugin;
 pub mod popup;
+pub mod owned_dialog;
 #[cfg(test)]
 mod popup_tests;
 #[cfg(feature = "profiling")]
@@ -128,7 +131,7 @@ pub use crate::{
         FocusScopeNode, FocusState, FocusTraversalPolicy, FocusTraversalStrategy,
     },
     geometry::{FloatRect, LayoutCoordinates, LocalToWindow, scaled_box},
-    keyboard_state::KeyboardEvent,
+    keyboard_state::{KeyboardEvent, window_key_handler},
     layout::{LayoutResult, NoopDrawModifier, RenderInput, RenderMetadataMut, Stack},
     modifier::{
         BuildModifierNode, CursorModifierNode, DrawModifierContent, DrawModifierContext,

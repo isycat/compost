@@ -98,10 +98,11 @@ impl From<PxRect> for FloatRect {
     }
 }
 
-/// A positive uniform scale followed by a translation in physical pixels.
+/// A positive uniform scale and clockwise rotation followed by a translation in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocalToWindow {
     scale: f32,
+    axis: [f32; 2],
     translation: PxPosition,
 }
 
@@ -115,6 +116,7 @@ impl LocalToWindow {
     /// The identity coordinate transformation.
     pub const IDENTITY: Self = Self {
         scale: 1.0,
+        axis: [1.0, 0.0],
         translation: PxPosition::ZERO,
     };
 
@@ -125,7 +127,58 @@ impl LocalToWindow {
             && scale.recip().is_finite()
             && translation.x.is_finite()
             && translation.y.is_finite())
-        .then_some(Self { scale, translation })
+        .then_some(Self {
+            scale,
+            translation,
+            ..Self::IDENTITY
+        })
+    }
+
+    /// Scales local coordinates uniformly around a fixed local point.
+    pub fn scale_around(scale: f32, pivot: PxPosition) -> Option<Self> {
+        Self::new(
+            scale,
+            PxPosition::from_f32_xy(pivot.x * (1.0 - scale), pivot.y * (1.0 - scale)),
+        )
+    }
+
+    /// Rotates local coordinates clockwise by degrees around a fixed local point.
+    pub fn rotate_around(degrees: f32, pivot: PxPosition) -> Option<Self> {
+        let axis = match degrees.rem_euclid(360.0) {
+            0.0 => [1.0, 0.0],
+            90.0 => [0.0, 1.0],
+            180.0 => [-1.0, 0.0],
+            270.0 => [0.0, -1.0],
+            _ if degrees.is_finite() => {
+                let (sin, cos) = (degrees % 360.0).to_radians().sin_cos();
+                [cos, sin]
+            }
+            _ => return None,
+        };
+        let rotation = Self {
+            axis,
+            ..Self::IDENTITY
+        };
+        let translation = pivot - rotation.map_vector(pivot);
+        (translation.x.is_finite() && translation.y.is_finite()).then_some(rotation.at(translation))
+    }
+
+    pub(crate) fn rotated(self) -> bool {
+        self.axis != [1.0, 0.0]
+    }
+
+    pub(crate) fn at(self, translation: PxPosition) -> Self {
+        Self {
+            translation,
+            ..self
+        }
+    }
+
+    pub(crate) fn rotation_only(self) -> Self {
+        Self {
+            axis: self.axis,
+            ..Self::IDENTITY
+        }
     }
 
     /// Returns the uniform scale.
@@ -145,7 +198,14 @@ impl LocalToWindow {
 
     /// Maps a local displacement into window coordinates.
     pub fn map_vector(self, vector: PxPosition) -> PxPosition {
-        PxPosition::from_f32_xy(vector.x * self.scale, vector.y * self.scale)
+        if !self.rotated() {
+            return PxPosition::from_f32_xy(vector.x * self.scale, vector.y * self.scale);
+        }
+        let [cos, sin] = self.axis;
+        PxPosition::from_f32_xy(
+            (cos * vector.x - sin * vector.y) * self.scale,
+            (sin * vector.x + cos * vector.y) * self.scale,
+        )
     }
 
     /// Maps a window point into local coordinates.
@@ -155,23 +215,39 @@ impl LocalToWindow {
 
     /// Maps a window displacement into local coordinates.
     pub fn inverse_vector(self, vector: PxPosition) -> PxPosition {
-        PxPosition::from_f32_xy(vector.x / self.scale, vector.y / self.scale)
+        if !self.rotated() {
+            return PxPosition::from_f32_xy(vector.x / self.scale, vector.y / self.scale);
+        }
+        let [cos, sin] = self.axis;
+        PxPosition::from_f32_xy(
+            (cos * vector.x + sin * vector.y) / self.scale,
+            (cos * vector.y - sin * vector.x) / self.scale,
+        )
     }
 
     /// Composes a child transformation followed by this transformation.
     pub fn compose(self, child: Self) -> Option<Self> {
-        Self::new(self.scale * child.scale, self.map_point(child.translation))
+        let mut result = Self::new(self.scale * child.scale, self.map_point(child.translation))?;
+        result.axis = if !child.rotated() {
+            self.axis
+        } else if !self.rotated() {
+            child.axis
+        } else {
+            let [a, b] = self.axis;
+            let [c, d] = child.axis;
+            let (x, y) = (a * c - b * d, b * c + a * d);
+            let length = x.hypot(y);
+            [x / length, y / length]
+        };
+        Some(result)
     }
 
     /// Moves the local origin without changing the scale.
     pub fn with_local_origin(self, origin: PxPosition) -> Self {
-        Self {
-            scale: self.scale,
-            translation: self.map_point(origin),
-        }
+        self.at(self.map_point(origin))
     }
 
-    /// Maps an integer layout size into fractional window extents.
+    /// Returns the scaled lengths of the local horizontal and vertical axes.
     pub fn map_size(self, size: PxSize) -> [f32; 2] {
         [
             size.width.0 as f32 * self.scale,
@@ -179,25 +255,51 @@ impl LocalToWindow {
         ]
     }
 
-    /// Maps a local rectangle into window coordinates.
+    /// Returns the axis-aligned window bounds of a local rectangle.
     pub fn map_rect(self, rect: FloatRect) -> FloatRect {
         let origin = self.map_point(PxPosition::from_f32_xy(rect.x, rect.y));
+        if !self.rotated() {
+            return FloatRect {
+                x: origin.x,
+                y: origin.y,
+                width: rect.width * self.scale,
+                height: rect.height * self.scale,
+            };
+        }
+        let horizontal = self.map_vector(PxPosition::from_f32_xy(rect.width, 0.0));
+        let vertical = self.map_vector(PxPosition::from_f32_xy(0.0, rect.height));
         FloatRect {
-            x: origin.x,
-            y: origin.y,
-            width: rect.width * self.scale,
-            height: rect.height * self.scale,
+            x: origin.x + horizontal.x.min(0.0) + vertical.x.min(0.0),
+            y: origin.y + horizontal.y.min(0.0) + vertical.y.min(0.0),
+            width: horizontal.x.abs() + vertical.x.abs(),
+            height: horizontal.y.abs() + vertical.y.abs(),
         }
     }
 
-    /// Maps a window rectangle into local coordinates.
+    /// Returns the axis-aligned local bounds of a window rectangle.
     pub fn inverse_rect(self, rect: FloatRect) -> FloatRect {
-        let origin = self.inverse_point(PxPosition::from_f32_xy(rect.x, rect.y));
-        FloatRect {
-            x: origin.x,
-            y: origin.y,
-            width: rect.width / self.scale,
-            height: rect.height / self.scale,
+        if !self.rotated() {
+            let origin = self.inverse_point(PxPosition::from_f32_xy(rect.x, rect.y));
+            return FloatRect {
+                x: origin.x,
+                y: origin.y,
+                width: rect.width / self.scale,
+                height: rect.height / self.scale,
+            };
+        }
+        self.inverse().map_rect(rect)
+    }
+
+    /// Maps this local coordinate space into another local space in the same window.
+    pub fn relative_to(self, other: Self) -> Option<Self> {
+        other.inverse().compose(self)
+    }
+
+    pub(crate) fn inverse(self) -> Self {
+        Self {
+            scale: self.scale.recip(),
+            axis: [self.axis[0], -self.axis[1]],
+            translation: self.inverse_point(PxPosition::ZERO),
         }
     }
 }
@@ -288,6 +390,46 @@ pub fn scaled_box(scale: f32, child: Option<crate::RenderSlot>) {
     crate::layout::layout(ScaleLayout(transform.scale()))
         .modifier(crate::Modifier::new().push_build(ScaleChildren(transform.scale())))
         .child(move || child.render());
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Rotate(f32);
+
+impl crate::PlacementModifierNode for Rotate {
+    fn transform_position(&self, position: PxPosition) -> PxPosition {
+        position
+    }
+
+    fn transform_layer(&self, size: PxSize, _: PxPosition) -> LocalToWindow {
+        let center = PxPosition::from_f32_xy(size.width.to_f32() * 0.5, size.height.to_f32() * 0.5);
+        LocalToWindow::rotate_around(self.0, center).expect("finite rotation")
+    }
+}
+
+/// Rotates content clockwise around its measured center while preserving its layout space.
+/// The outer modifier applies to the unrotated layout. Content drawing, pointer coordinates,
+/// focus, and accessibility bounds follow the rotation. Native platform views cannot be
+/// rendered into a rotated layer.
+#[crate::compost]
+pub fn rotated_box(
+    degrees: f32,
+    modifier: Option<crate::Modifier>,
+    child: Option<crate::RenderSlot>,
+) {
+    assert!(degrees.is_finite(), "rotation must be finite");
+    let child = child.unwrap_or_else(crate::RenderSlot::empty);
+    crate::layout::layout(crate::layout::Stack)
+        .modifier(modifier.unwrap_or_default())
+        .child(move || {
+            rotated_content(degrees, child.clone());
+        });
+}
+
+#[crate::compost]
+fn rotated_content(degrees: f32, child: crate::RenderSlot) {
+    crate::layout::layout(crate::layout::Stack)
+        .modifier(crate::Modifier::new().push_placement(Rotate(degrees)))
+        .child(child);
 }
 
 #[cfg(test)]

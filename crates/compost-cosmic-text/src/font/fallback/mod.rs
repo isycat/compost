@@ -69,6 +69,11 @@ mod platform;
 /// let font_system = FontSystem::new_with_locale_and_db_and_fallback(locale, db, MyFallback);
 /// ```
 pub trait Fallback: Send + Sync {
+    /// Prefer the heavier of two equally close faces for medium and heavier weights.
+    fn prefer_heavier_weight_match(&self) -> bool {
+        cfg!(target_os = "windows")
+    }
+
     /// Fallbacks to use after any script specific fallbacks
     fn common_fallback(&self) -> &[&'static str];
 
@@ -180,7 +185,7 @@ use log::warn as missing_warn;
 pub struct MonospaceFallbackInfo {
     font_weight_diff: Option<u16>,
     codepoint_non_matches: Option<usize>,
-    font_weight: u16,
+    weight_order: u16,
     id: fontdb::ID,
 }
 
@@ -268,6 +273,10 @@ impl<'a> FontFallbackIter<'a> {
             })
     }
 
+    pub(crate) fn unicode_ranges(&self, id: fontdb::ID) -> Option<alloc::sync::Arc<[(u32, u32)]>> {
+        self.font_system.face_unicode_ranges(id)
+    }
+
     pub fn shape_caches(&mut self) -> &mut ShapeBuffer {
         &mut self.font_system.shape_buffer
     }
@@ -319,7 +328,7 @@ impl<'a> FontFallbackIter<'a> {
                         MonospaceFallbackInfo {
                             font_weight_diff: Some($m_key.font_weight_diff),
                             codepoint_non_matches: Some(codepoint_non_matches),
-                            font_weight: $m_key.font_weight,
+                            weight_order: $m_key.weight_order,
                             id: $m_key.id,
                         }
                     })
@@ -398,7 +407,7 @@ impl<'a> FontFallbackIter<'a> {
                             let fallback_info = MonospaceFallbackInfo {
                                 font_weight_diff: Some(m_key.font_weight_diff),
                                 codepoint_non_matches: Some(codepoint_non_matches),
-                                font_weight: m_key.font_weight,
+                                weight_order: m_key.weight_order,
                                 id: m_key.id,
                             };
                             assert!(self

@@ -87,6 +87,69 @@ pub(super) fn rect(renderer: &UiTest, key: &str) -> [i64; 4] {
     let bounds = node.bounds().expect("placed test target");
     [bounds.x, bounds.y, bounds.width, bounds.height].map(|value| value as i64)
 }
+
+#[test]
+fn custom_icon_slots_keep_their_authored_sizes_and_material_content_colors() {
+    let left_color = compost_ui::testing::TestProbe::new(None);
+    let right_color = compost_ui::testing::TestProbe::new(None);
+    let mut scene = UiTest::new().viewport(300, 100).content(|| {
+        let left_color = left_color.clone();
+        let right_color = right_color.clone();
+        material_theme()
+            .theme(MaterialTheme::default)
+            .child(move || {
+                let theme = compost_ui::use_context::<MaterialTheme>().unwrap().get();
+                let mut custom = super::ChipDefaults::colors(
+                    &theme.color_scheme,
+                    ChipVariant::Assist,
+                    super::ChipStyle::Flat,
+                );
+                custom.leading_icon_color = compost_ui::Color::RED;
+                custom.trailing_icon_color = compost_ui::Color::BLUE;
+                let leading = left_color.clone();
+                let trailing = right_color.clone();
+                chip()
+                    .assist("Role")
+                    .colors(custom)
+                    .leading_content(move || {
+                        let color = compost_ui::use_context::<crate::md3::theme::ContentColor>()
+                            .unwrap()
+                            .get()
+                            .current;
+                        leading.set(Some(color));
+                        crate::spacer::spacer().modifier(
+                            Modifier::new()
+                                .size(Dp(11.0), Dp(17.0))
+                                .semantics(SemanticsArgs {
+                                    test_tag: Some("left".into()),
+                                    ..Default::default()
+                                }),
+                        );
+                    })
+                    .trailing_content(move || {
+                        let color = compost_ui::use_context::<crate::md3::theme::ContentColor>()
+                            .unwrap()
+                            .get()
+                            .current;
+                        trailing.set(Some(color));
+                        crate::spacer::spacer().modifier(
+                            Modifier::new()
+                                .size(Dp(15.0), Dp(9.0))
+                                .semantics(SemanticsArgs {
+                                    test_tag: Some("right".into()),
+                                    ..Default::default()
+                                }),
+                        );
+                    });
+            });
+    });
+    scene.frames(2);
+    assert_eq!(&rect(&scene, "left")[2..], &[11, 17]);
+    assert_eq!(&rect(&scene, "right")[2..], &[15, 9]);
+    assert_eq!(left_color.get(), Some(compost_ui::Color::RED));
+    assert_eq!(right_color.get(), Some(compost_ui::Color::BLUE));
+}
+
 fn check_chips() {
     for scale in [1.0, 2.0] {
         let probe = compost_ui::testing::TestProbe::default();

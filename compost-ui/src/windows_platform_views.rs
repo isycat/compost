@@ -125,6 +125,8 @@ pub(crate) struct WindowsPlatformViews {
     root: IDCompositionVisual,
     base: IDCompositionVisual,
     layers: Vec<IDCompositionVisual>,
+    scene_scale: Option<windows::Win32::Graphics::DirectComposition::IDCompositionScaleTransform>,
+    scene_origin: [i32; 2],
     entries: HashMap<u64, Entry>,
     input: ViewInput,
 }
@@ -327,6 +329,8 @@ impl WindowsPlatformViews {
             root,
             base,
             layers: Vec::new(),
+            scene_scale: None,
+            scene_origin: [0; 2],
             entries: HashMap::new(),
             input: ViewInput::default(),
         })
@@ -336,7 +340,61 @@ impl WindowsPlatformViews {
         Interface::as_raw(&self.base)
     }
 
-    pub(crate) fn create_slice_visual(&mut self) -> Result<*mut std::ffi::c_void, String> {
+    pub(crate) fn configure_scene_geometry(
+        &mut self,
+        raster: [u32; 2],
+        layer: [u32; 2],
+        origin: [i32; 2],
+    ) -> bool {
+        if let Err(error) = self.set_scene_geometry(raster, layer, origin) {
+            tracing::warn!(%error, "DirectComposition scene scaling failed");
+            if let Err(error) = self.set_scene_geometry([1; 2], [1; 2], [0; 2]) {
+                tracing::warn!(%error, "DirectComposition visual reset failed");
+            }
+            return false;
+        }
+        true
+    }
+
+    fn set_scene_geometry(
+        &mut self,
+        raster: [u32; 2],
+        layer: [u32; 2],
+        origin: [i32; 2],
+    ) -> windows::core::Result<()> {
+        self.scene_scale = if raster == layer {
+            None
+        } else {
+            let transform = unsafe { self.device.CreateScaleTransform()? };
+            unsafe {
+                transform.SetScaleX2(layer[0] as f32 / raster[0] as f32)?;
+                transform.SetScaleY2(layer[1] as f32 / raster[1] as f32)?;
+            }
+            Some(transform)
+        };
+        self.scene_origin = origin;
+        self.place_scene_visual(&self.base)?;
+        for visual in &self.layers {
+            self.place_scene_visual(visual)?;
+        }
+        Ok(())
+    }
+
+    fn place_scene_visual(&self, visual: &IDCompositionVisual) -> windows::core::Result<()> {
+        unsafe {
+            visual.SetOffsetX2(self.scene_origin[0] as f32)?;
+            visual.SetOffsetY2(self.scene_origin[1] as f32)?;
+            if let Some(scale) = &self.scene_scale {
+                visual.SetTransform(scale)
+            } else {
+                visual.SetTransform(None::<
+                    &windows::Win32::Graphics::DirectComposition::IDCompositionTransform,
+                >)
+            }
+        }
+    }
+
+    pub(crate) fn create_slice_visual(&mut self) -> Result<IDCompositionVisual, String> {
         let visual = unsafe { self.device.CreateVisual() }.map_err(|error| error.to_string())?;
         let visible: IDCompositionVisual3 = visual.cast().map_err(|error| error.to_string())?;
         unsafe {
@@ -347,8 +405,9 @@ impl WindowsPlatformViews {
                 .AddVisual(&visual, true, None::<&IDCompositionVisual>)
                 .map_err(|error| error.to_string())?;
         }
+        self.place_scene_visual(&visual).map_err(|error| error.to_string())?;
         self.layers.push(visual.clone());
-        Ok(Interface::as_raw(&visual))
+        Ok(visual)
     }
 
     pub(crate) fn register(

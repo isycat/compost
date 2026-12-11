@@ -31,6 +31,20 @@ use crate::window::{
     WindowButtons, WindowId as RootWindowId, WindowLevel,
 };
 
+pub(super) fn interface_theme(view: &objc2_ui_kit::UIView) -> Option<Theme> {
+    use objc2_ui_kit::UITraitEnvironment;
+    let traits = view.traitCollection();
+    if !traits.respondsToSelector(objc2::sel!(userInterfaceStyle)) {
+        return None;
+    }
+    let style: isize = unsafe { msg_send![&*traits, userInterfaceStyle] };
+    match style {
+        1 => Some(Theme::Light),
+        2 => Some(Theme::Dark),
+        _ => None,
+    }
+}
+
 declare_class!(
     #[derive(Debug, PartialEq, Eq, Hash)]
     pub(crate) struct WinitUIWindow;
@@ -495,8 +509,7 @@ impl Inner {
     }
 
     pub fn theme(&self) -> Option<Theme> {
-        warn!("`Window::theme` is ignored on iOS");
-        None
+        interface_theme(&self.window)
     }
 
     pub fn set_content_protected(&self, _protected: bool) {}

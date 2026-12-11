@@ -10,7 +10,7 @@ use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
 use compost_ui::{
     Color, Dp, FocusDirection, Modifier, State,
     accesskit::{Action, Node, NodeId, Role},
-    compost, focus, remember,
+    compost, focus, remember, use_context,
     testing::{TestProbe, UiTest},
 };
 
@@ -20,11 +20,11 @@ use crate::{
         button::button,
         material_icons::filled,
         text::text,
-        theme::{MaterialTheme, material_theme},
+        theme::{ContentColor, MaterialTheme, material_theme},
     },
 };
 
-use super::{TabActivationMode, TabsController, TabsVariant, tab, tabs};
+use super::{TabActivationMode, TabsController, TabsMotion, TabsVariant, tab, tabs};
 
 #[derive(Clone, Copy, PartialEq)]
 struct Config {
@@ -123,6 +123,51 @@ fn fixture(observed: TestProbe<FixtureHandles>) {
                     });
             });
         });
+}
+
+#[compost]
+fn observe_tab_color(probe: TestProbe<Option<Color>>) {
+    probe.set(Some(use_context::<ContentColor>().expect("tab color").get().current));
+    text("Second");
+}
+
+#[compost]
+fn color_fixture(probe: TestProbe<Option<Color>>) {
+    let active = remember(|| 0usize);
+    material_theme().theme(MaterialTheme::default).child(move || {
+        let probe = probe.clone();
+        tabs(active.get())
+            .motion(TabsMotion::Tween)
+            .active_content_color(Color::RED)
+            .inactive_content_color(Color::GREEN)
+            .on_select(move |index| active.set(index))
+            .content(move |row| {
+                tab(row).label("First");
+                let probe = probe.clone();
+                tab(row).accessibility_label("Second").title(move || {
+                    observe_tab_color(probe.clone());
+                });
+            });
+    });
+}
+
+#[test]
+fn keyboard_focus_keeps_inactive_ink_and_activation_transitions_to_selected_ink() {
+    let color = TestProbe::<Option<Color>>::default();
+    let mut ui = UiTest::new().viewport(320, 100).content(|| color_fixture(color.clone()));
+    ui.frame();
+    assert_eq!(color.get(), Some(Color::GREEN));
+    let tree = ui.inspect_accessibility().expect("published tabs");
+    let (second, _) = tree.find("Second", Role::Tab).expect("second tab");
+    action(&mut ui, second, Action::Focus);
+    assert_eq!(focused(&ui).as_deref(), Some("Second"));
+    assert_eq!(color.get(), Some(Color::GREEN));
+    assert!(ui.accessibility_action(second, Action::Click));
+    ui.advance(Duration::from_millis(50));
+    let delayed = color.get().expect("delayed inactive color");
+    assert!(delayed.r < 0.00001 && delayed.g > 0.99999 && delayed.b < 0.00001);
+    ui.settle();
+    assert_eq!(color.get(), Some(Color::RED));
 }
 
 fn action(renderer: &mut UiTest, id: NodeId, action: Action) {
@@ -236,21 +281,21 @@ fn check_tabs() {
         .1
         .bounds()
         .expect("group bounds");
-    assert_eq!(group.x1 - group.x0, 451.0);
+    assert_eq!(group.x1 - group.x0, 452.0);
     let mut edge = group.x0;
-    for (label, width) in [("Flights", 151.0), ("Hotels", 150.0), ("Trains", 150.0)] {
+    for label in ["Flights", "Hotels", "Trains"] {
         let (_, node) = control(&renderer, label, Role::Tab);
         let bounds = node.bounds().expect("tab bounds");
         assert_eq!(bounds.x0, edge);
-        assert_eq!(bounds.x1 - bounds.x0, width);
+        assert_eq!(bounds.x1 - bounds.x0, 150.0);
         assert_eq!(bounds.y1 - bounds.y0, 72.0);
         assert!(node.supports_action(Action::Focus));
         assert!(node.supports_action(Action::Click));
         assert_eq!(node.toggled(), None);
         edge = bounds.x1;
     }
-    assert_eq!(edge, group.x1);
-    check_indicator(&mut renderer, "Flights", 4, true);
+    assert_eq!(group.x1 - edge, 2.0);
+    check_indicator(&mut renderer, "Flights", 5, true);
     let initial = renderer.read_pixels();
     let before = control(&renderer, "Before tabs", Role::Button).0;
     action(&mut renderer, before, Action::Focus);
@@ -274,7 +319,7 @@ fn check_tabs() {
         Some(true)
     );
     renderer.frames(90);
-    check_indicator(&mut renderer, "Hotels", 4, true);
+    check_indicator(&mut renderer, "Hotels", 5, true);
     config.with_mut(|config| {
         config.icons = true;
         config.variant = TabsVariant::Secondary;
@@ -285,7 +330,7 @@ fn check_tabs() {
         .1
         .bounds()
         .expect("icon bounds");
-    assert_eq!(bounds.y1 - bounds.y0, 96.0);
+    assert_eq!(bounds.y1 - bounds.y0, 108.0);
     check_indicator(&mut renderer, "Hotels", 3, false);
     let pixels = renderer.read_pixels();
     let size = renderer.physical_size();
@@ -322,13 +367,13 @@ fn check_tabs() {
         .bounds()
         .expect("revealed tab");
     assert!(
-        bounds.x0 >= 0.0 && bounds.x1 <= 451.0,
+        bounds.x0 >= group.x0 && bounds.x1 <= group.x1,
         "bounds={bounds:?}, focus={:?}, controller={:?}",
         focused(&renderer),
         observed.get().controller.unwrap().with(|controller| (
             controller.focused_requester,
             controller.tab_row_scroll_user_overridden,
-            controller.tab_row_scroll_offset,
+            controller.animation.borrow().tab_row_scroll_offset,
             controller
                 .targets
                 .iter()
@@ -349,8 +394,7 @@ fn check_tabs() {
     renderer.frames(90);
     let node = control(&renderer, "Hotels", Role::Tab).1;
     let bounds = node.bounds().expect("narrow target");
-    assert!(bounds.x1 - bounds.x0 >= 72.0);
-    assert!(bounds.x0 >= 0.0 && bounds.x1 <= 180.0);
+    assert_eq!((bounds.x0, bounds.x1), (60.0, 120.0));
     assert_eq!(selected.get(), 1);
     config.with_mut(|config| config.controlled = true);
     renderer.frames(12);
