@@ -1,4 +1,4 @@
-# cargo-compost
+# cargo-compost-ui
 
 CLI tool for the Compost UI framework - streamline project scaffolding, development, and building.
 
@@ -7,22 +7,22 @@ CLI tool for the Compost UI framework - streamline project scaffolding, developm
 Requires Rust 1.98 or newer.
 
 ```bash
-cargo install --locked --path crates/cargo-compost
+cargo install --locked cargo-compost-ui --version 0.1.0
 ```
 
 ## Usage
 
 ### Create a new project
 
-Run this from the Compost repository to scaffold an application against local framework sources.
+Create an application using the published framework crates.
 
 ```bash
-cargo compost new ../my-app --template basic --framework-path .
-cd ../my-app
+cargo compost-ui new my-app --template basic
+cd my-app
 cargo check
 ```
 
-Omit `--framework-path` to generate registry dependency declarations.
+Pass `--framework-path <checkout>` to use local framework sources.
 
 App and plugin scaffolds include an `AGENTS.md` explaining how to install the
 optional `compost-good-taste` skill.
@@ -32,7 +32,7 @@ optional `compost-good-taste` skill.
 Run this command in a project when you want Compost application guidance:
 
 ```bash
-cargo compost skill
+cargo compost-ui skill
 ```
 
 An interactive selector chooses the scope (Local by default).
@@ -43,9 +43,9 @@ An interactive selector chooses the scope (Local by default).
 For scripts or non-interactive terminals, explicitly select one scope:
 
 ```bash
-cargo compost skill --local
-cargo compost skill --local --path my-app
-cargo compost skill --global
+cargo compost-ui skill --local
+cargo compost-ui skill --local --path my-app
+cargo compost-ui skill --global
 ```
 
 `--local`/`--global` skip the selector and need no TTY; `--path` applies only to
@@ -57,20 +57,20 @@ agent that supports its installation location, or read its `SKILL.md` directly.
 ### Start development server
 
 ```bash
-cargo compost dev
+cargo compost-ui dev
 ```
-`cargo compost dev` rebuilds and restarts the app when sources, manifests, app config, or resources change. Pass `--verbose` to see the underlying `cargo` commands.
+`cargo compost-ui dev` rebuilds and restarts the app when sources, manifests, app config, or resources change. Pass `--verbose` to see the underlying `cargo` commands.
 
 Record profiler output or show the visual update overlay; both flags also work
 with `build` and `android dev` (Android takes a sandbox path such as
 `files/compost-profiler.jsonl`):
 
 ```bash
-cargo compost dev -p example --profiling-output profiles/dev.jsonl
-cargo compost dev -p example --debug-dirty-overlay
+cargo compost-ui dev -p example --profiling-output profiles/dev.jsonl
+cargo compost-ui dev -p example --debug-dirty-overlay
 ```
 
-Run `cargo compost dev -p example --top` for the live profiler. Component timings
+Run `cargo compost-ui dev -p example --top` for the live profiler. Component timings
 show average self time per recorded frame, excluding nested work. Draw is the
 renderer stage's wall time; the chart adds it to component self time. Press `s`
 to sort by total or phase, `Enter` to inspect instance call sites, and `Esc` to go back.
@@ -81,20 +81,20 @@ Use a runtime and CLI that both support profiler trace version 2.
 ### Build for release
 
 ```bash
-cargo compost build --release
+cargo compost-ui build --release
 ```
 
 Cross-compile for a specific target:
 
 ```bash
-cargo compost build --release --target x86_64-pc-windows-msvc
+cargo compost-ui build --release --target x86_64-pc-windows-msvc
 ```
 
 ### Package a desktop application
 
 ```sh
 cargo install cargo-packager --locked
-cargo compost package -p my-app --release
+cargo compost-ui package -p my-app --release
 ```
 
 Choose formats with `--formats nsis,wix` (Windows), `app,dmg` (macOS), or
@@ -146,7 +146,7 @@ projects, or `[package.metadata.packager]` for desktop packages.
 ### Fix diagnostics
 
 ```bash
-cargo compost fix -p my-app
+cargo compost-ui fix -p my-app
 ```
 
 Applies machine-applicable Compost suggestions, runs `cargo fix`, and checks the
@@ -156,20 +156,20 @@ result. Review uncertain suggestions manually. Cargo fix options such as
 ### Analyze profiler output
 
 ```bash
-cargo compost profiling analyze profiles/dev.jsonl --top 30
+cargo compost-ui profiling analyze profiles/dev.jsonl --top 30
 ```
 
 Optional CSV export:
 
 ```bash
-cargo compost profiling analyze profiles/dev.jsonl --csv profiles/components.csv
+cargo compost-ui profiling analyze profiles/dev.jsonl --csv profiles/components.csv
 ```
 
 Android pull + analyze in one step (the application ID defaults to
 `[app] identifier`; pass `--app-id` to override it):
 
 ```bash
-cargo compost profiling analyze-android \
+cargo compost-ui profiling analyze-android \
   --device 8cd1353b \
   --remote-path files/compost-profiler.jsonl \
   --pull-to profiles/android.jsonl
@@ -178,7 +178,7 @@ cargo compost profiling analyze-android \
 ### Headless profiling
 
 ```bash
-cargo compost headless -p example --profiling-output target/headless-profile.jsonl
+cargo compost-ui headless -p example --profiling-output target/headless-profile.jsonl
 ```
 
 The JSONL session renders frames, takes snapshots, resizes the viewport, and
@@ -194,28 +194,28 @@ On macOS with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 
 ```sh
 # Generate the Xcode project in gen/apple (once)
-cargo compost apple init -p my-app
+cargo compost-ui apple init -p my-app
 
 # Build a simulator app, or a device IPA
-cargo compost ios build -p my-app
-cargo compost ios build -p my-app --release --device
+cargo compost-ui ios build -p my-app
+cargo compost-ui ios build -p my-app --release --device
 ```
 
 `gen/apple` belongs to your project: commit it and open the `.xcodeproj` in
 Xcode. It contains an iOS and a macOS target. Set the signing team,
 capabilities, and entitlements in Xcode, and add usage descriptions and other
 keys to `iOS/Info.plist` or `macOS/Info.plist`. Device IPAs use
-`ExportOptions.plist`. Both targets run `cargo compost apple rust-build` as a
+`ExportOptions.plist`. Both targets run `cargo compost-ui apple rust-build` as a
 build phase, so building in Xcode also builds the Rust executable and its
 assets.
 
-cargo-compost rewrites `compost.xcconfig` (bundle identifier, display name,
+cargo-compost-ui rewrites `compost.xcconfig` (bundle identifier, display name,
 version) and `Compost.xcassets` (app icon) on every Apple command; both are
 excluded by the generated `.gitignore` and referenced by the project. Run any
-Apple command once after a fresh clone. `cargo compost apple init --force`
+Apple command once after a fresh clone. `cargo compost-ui apple init --force`
 regenerates the editable files, replacing local changes.
 
-Distribute macOS apps outside the App Store with `cargo compost package`
+Distribute macOS apps outside the App Store with `cargo compost-ui package`
 (`--formats app,dmg`). For the Mac App Store, archive the macOS target in
 Xcode (Product → Archive).
 
@@ -226,21 +226,21 @@ make `adb` available in your PATH.
 
 ```bash
 # Generate the Gradle project in gen/android (once)
-cargo compost android init
+cargo compost-ui android init
 
 # Build an APK or AAB
-cargo compost android build --release --format apk
+cargo compost-ui android build --release --format apk
 
 # Install and run on a device, redeploying when sources change
-cargo compost android dev --device 8cd1353b
+cargo compost-ui android dev --device 8cd1353b
 ```
 
 `gen/android` belongs to your project: commit it and edit it like any Android
 project. Declare permissions in `app/src/main/AndroidManifest.xml`, and set
 `minSdk`, Gradle plugins, and dependencies in `app/build.gradle.kts`.
-cargo-compost does not modify these files after `init`.
+cargo-compost-ui does not modify these files after `init`.
 
-On every Android command, cargo-compost rewrites the files it maintains, which
+On every Android command, cargo-compost-ui rewrites the files it maintains, which
 the generated `.gitignore` excludes:
 
 | File | Contents | Referenced from |
@@ -252,8 +252,8 @@ the generated `.gitignore` excludes:
 | `app/src/main/compost-res/` | Application name and icons | `AndroidManifest.xml` |
 | `app/src/main/assets/compost/` | Platform assets | APK assets |
 
-A fresh clone needs one cargo-compost Android command before Android Studio
-can sync. `cargo compost android init --force` regenerates the editable files,
+A fresh clone needs one cargo-compost-ui Android command before Android Studio
+can sync. `cargo compost-ui android init --force` regenerates the editable files,
 replacing local changes, for example after a template update.
 
 ## License

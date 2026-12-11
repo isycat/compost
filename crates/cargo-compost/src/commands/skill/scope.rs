@@ -47,7 +47,7 @@ pub(super) fn resolve(
         (false, false) if interactive => prompt(),
         (false, false) => bail!(
             "No installation scope was given and the interactive selector needs a terminal. \
-             Run `cargo compost skill --local` or `cargo compost skill --global`."
+             Run `cargo compost-ui skill --local` or `cargo compost-ui skill --global`."
         ),
     }
 }
@@ -316,7 +316,7 @@ mod tests {
             panic!("must not prompt without a terminal")
         })
         .unwrap_err();
-        assert!(error.to_string().contains("cargo compost skill --local"));
+        assert!(error.to_string().contains("cargo compost-ui skill --local"));
         assert!(resolve(true, true, true, || panic!("conflict must not prompt")).is_err());
     }
 

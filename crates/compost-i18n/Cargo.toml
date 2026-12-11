@@ -1,10 +1,13 @@
 [package]
-name = "compost-i18n"
-version = "0.1.1"
+name = "compost-ui-i18n"
+version = "0.1.0"
 description = "Reactive Fluent localization for Compost applications"
 edition.workspace = true
 license.workspace = true
 metadata = { compost = {} }
+
+[lib]
+name = "compost_i18n"
 
 [dependencies]
 fluent-bundle.workspace = true

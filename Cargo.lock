@@ -804,8 +804,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "cargo-compost"
-version = "1.1.0"
+name = "cargo-compost-ui"
+version = "0.1.0"
 dependencies = [
  "aho-corasick",
  "annotate-snippets",
@@ -815,8 +815,8 @@ dependencies = [
  "cargo_metadata",
  "clap 4.6.7",
  "comfy-table",
- "compost-build",
- "compost-mobile",
+ "compost-ui-build",
+ "compost-ui-mobile",
  "console",
  "csv",
  "dirs",
@@ -1164,139 +1164,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "compost-build"
-version = "1.0.1"
-dependencies = [
- "anyhow",
- "embed-resource",
- "fluent-templates",
- "globset",
- "hex",
- "image",
- "prettyplease",
- "proc-macro2",
- "quote",
- "resvg",
- "serde",
- "sha2 0.11.1",
- "syn 3.0.10",
- "tempfile",
- "toml",
-]
-
-[[package]]
-name = "compost-components"
-version = "4.1.0"
-dependencies = [
- "bytemuck",
- "compost-build",
- "compost-foundation",
- "compost-glyphon",
- "compost-i18n",
- "compost-platform",
- "compost-ui",
- "encase",
- "etagere",
- "glam",
- "image",
- "js-sys",
- "lru 0.19.0",
- "lyon_geom",
- "lyon_path",
- "lyon_tessellation",
- "material-color-utilities",
- "parking_lot 0.13.0",
- "read-fonts",
- "smallvec",
- "sys-locale",
- "thiserror 2.0.21",
- "tiny-skia 0.12.0",
- "tracing",
- "unicode-linebreak",
- "unicode-script",
- "unicode-segmentation",
- "usvg",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "wuff",
-]
-
-[[package]]
 name = "compost-compose-lib"
 version = "0.1.0"
 dependencies = [
- "compost-components",
- "compost-foundation",
  "compost-ui",
+ "compost-ui-components",
+ "compost-ui-foundation",
  "js-sys",
  "wasm-bindgen",
  "web-sys",
  "webview2-com",
  "windows",
-]
-
-[[package]]
-name = "compost-cosmic-text"
-version = "0.19.0"
-dependencies = [
- "bitflags 2.13.2",
- "compost-windows-glyf",
- "core_maths",
- "cosmic_undo_2",
- "criterion",
- "fontdb",
- "harfrust",
- "hashbrown 0.17.1",
- "libm",
- "linebender_resource_handle",
- "log",
- "modit",
- "rangemap",
- "rustc-hash 2.1.3",
- "self_cell",
- "skrifa",
- "smol_str 0.3.7",
- "swash",
- "syntect",
- "sys-locale",
- "tiny-skia 0.12.0",
- "unicode-bidi",
- "unicode-linebreak",
- "unicode-script",
- "unicode-segmentation",
- "windows",
-]
-
-[[package]]
-name = "compost-foundation"
-version = "0.1.1"
-dependencies = [
- "compost-ui",
-]
-
-[[package]]
-name = "compost-glyphon"
-version = "0.12.0"
-dependencies = [
- "compost-cosmic-text",
- "criterion",
- "etagere",
- "lru 0.19.0",
- "pollster",
- "resvg",
- "rustc-hash 2.1.3",
- "wgpu",
- "winit",
-]
-
-[[package]]
-name = "compost-i18n"
-version = "0.1.1"
-dependencies = [
- "compost-ui",
- "fluent-bundle",
- "fluent-templates",
 ]
 
 [[package]]
@@ -1310,59 +1188,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "compost-mobile"
-version = "0.2.0"
-dependencies = [
- "colored",
- "core-foundation 0.10.1",
- "deunicode",
- "duct",
- "dunce",
- "embed-resource",
- "english-numbers",
- "env_logger",
- "handlebars",
- "heck 0.5.0",
- "home",
- "ignore",
- "include_dir",
- "java-properties",
- "libc",
- "log",
- "once-cell-regex",
- "os_info",
- "os_pipe",
- "path_abs",
- "plist",
- "rstest",
- "serde",
- "serde_json",
- "structopt",
- "textwrap 0.16.4",
- "thiserror 2.0.21",
- "toml",
- "ureq",
- "which",
- "windows",
- "x509-certificate",
-]
-
-[[package]]
-name = "compost-platform"
-version = "0.1.1"
-dependencies = [
- "arboard",
- "compost-ui",
- "objc2 0.6.5",
- "objc2-foundation 0.3.2",
- "objc2-ui-kit 0.3.2",
- "parking_lot 0.13.0",
- "tracing",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
 name = "compost-shard"
 version = "1.0.1"
 dependencies = [
@@ -1373,7 +1198,7 @@ dependencies = [
 
 [[package]]
 name = "compost-ui"
-version = "4.0.0"
+version = "0.1.0"
 dependencies = [
  "accesskit",
  "bumpalo",
@@ -1430,7 +1255,182 @@ dependencies = [
 ]
 
 [[package]]
-name = "compost-windows-glyf"
+name = "compost-ui-build"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "embed-resource",
+ "fluent-templates",
+ "globset",
+ "hex",
+ "image",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "resvg",
+ "serde",
+ "sha2 0.11.1",
+ "syn 3.0.10",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
+name = "compost-ui-components"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "compost-ui",
+ "compost-ui-build",
+ "compost-ui-foundation",
+ "compost-ui-glyphon",
+ "compost-ui-i18n",
+ "compost-ui-platform",
+ "encase",
+ "etagere",
+ "glam",
+ "image",
+ "js-sys",
+ "lru 0.19.0",
+ "lyon_geom",
+ "lyon_path",
+ "lyon_tessellation",
+ "material-color-utilities",
+ "parking_lot 0.13.0",
+ "read-fonts",
+ "smallvec",
+ "sys-locale",
+ "thiserror 2.0.21",
+ "tiny-skia 0.12.0",
+ "tracing",
+ "unicode-linebreak",
+ "unicode-script",
+ "unicode-segmentation",
+ "usvg",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wuff",
+]
+
+[[package]]
+name = "compost-ui-cosmic-text"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "compost-ui-windows-glyf",
+ "core_maths",
+ "cosmic_undo_2",
+ "criterion",
+ "fontdb",
+ "harfrust",
+ "hashbrown 0.17.1",
+ "libm",
+ "linebender_resource_handle",
+ "log",
+ "modit",
+ "rangemap",
+ "rustc-hash 2.1.3",
+ "self_cell",
+ "skrifa",
+ "smol_str 0.3.7",
+ "swash",
+ "syntect",
+ "sys-locale",
+ "tiny-skia 0.12.0",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "unicode-script",
+ "unicode-segmentation",
+ "windows",
+]
+
+[[package]]
+name = "compost-ui-foundation"
+version = "0.1.0"
+dependencies = [
+ "compost-ui",
+]
+
+[[package]]
+name = "compost-ui-glyphon"
+version = "0.1.0"
+dependencies = [
+ "compost-ui-cosmic-text",
+ "criterion",
+ "etagere",
+ "lru 0.19.0",
+ "pollster",
+ "resvg",
+ "rustc-hash 2.1.3",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
+name = "compost-ui-i18n"
+version = "0.1.0"
+dependencies = [
+ "compost-ui",
+ "fluent-bundle",
+ "fluent-templates",
+]
+
+[[package]]
+name = "compost-ui-mobile"
+version = "0.1.0"
+dependencies = [
+ "colored",
+ "core-foundation 0.10.1",
+ "deunicode",
+ "duct",
+ "dunce",
+ "embed-resource",
+ "english-numbers",
+ "env_logger",
+ "handlebars",
+ "heck 0.5.0",
+ "home",
+ "ignore",
+ "include_dir",
+ "java-properties",
+ "libc",
+ "log",
+ "once-cell-regex",
+ "os_info",
+ "os_pipe",
+ "path_abs",
+ "plist",
+ "rstest",
+ "serde",
+ "serde_json",
+ "structopt",
+ "textwrap 0.16.4",
+ "thiserror 2.0.21",
+ "toml",
+ "ureq",
+ "which",
+ "windows",
+ "x509-certificate",
+]
+
+[[package]]
+name = "compost-ui-platform"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "compost-ui",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-ui-kit 0.3.2",
+ "parking_lot 0.13.0",
+ "tracing",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "compost-ui-windows-glyf"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
@@ -2412,14 +2412,14 @@ dependencies = [
 name = "example"
 version = "0.1.0"
 dependencies = [
- "compost-build",
- "compost-components",
  "compost-compose-lib",
- "compost-foundation",
- "compost-i18n",
- "compost-platform",
  "compost-shard",
  "compost-ui",
+ "compost-ui-build",
+ "compost-ui-components",
+ "compost-ui-foundation",
+ "compost-ui-i18n",
+ "compost-ui-platform",
  "image",
  "wasm-bindgen",
  "web-sys",

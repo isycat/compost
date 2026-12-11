@@ -2,20 +2,20 @@
 
 | Task | Command |
 | --- | --- |
-| Scaffold an app | `cargo compost new my-app --template basic` or `--template blank` |
-| Scaffold a plugin | `cargo compost plugin new my-plugin --template basic` or `--template android` |
-| Check compilation and Compost call boundaries | `cargo compost check -p my-app` |
-| Apply compiler and safe Compost fixes | `cargo compost fix -p my-app` |
-| Develop on desktop | `cargo compost dev -p my-app` |
-| Build a native release | `cargo compost build -p my-app --release` |
-| Package a desktop app | `cargo compost package -p my-app --release` (requires cargo-packager) |
-| Package for iOS | `cargo compost ios build -p my-app --release` (macOS with Xcode; `--device` for IPA) |
-| Develop on web | `cargo compost web dev` |
-| Build a web release | `cargo compost web build --release` (requires Binaryen 110 or newer) |
-| Initialize Android | `cargo compost android init` |
-| Run on Android | `cargo compost android dev --device DEVICE_ID` |
+| Scaffold an app | `cargo compost-ui new my-app --template basic` or `--template blank` |
+| Scaffold a plugin | `cargo compost-ui plugin new my-plugin --template basic` or `--template android` |
+| Check compilation and Compost call boundaries | `cargo compost-ui check -p my-app` |
+| Apply compiler and safe Compost fixes | `cargo compost-ui fix -p my-app` |
+| Develop on desktop | `cargo compost-ui dev -p my-app` |
+| Build a native release | `cargo compost-ui build -p my-app --release` |
+| Package a desktop app | `cargo compost-ui package -p my-app --release` (requires cargo-packager) |
+| Package for iOS | `cargo compost-ui ios build -p my-app --release` (macOS with Xcode; `--device` for IPA) |
+| Develop on web | `cargo compost-ui web dev` |
+| Build a web release | `cargo compost-ui web build --release` (requires Binaryen 110 or newer) |
+| Initialize Android | `cargo compost-ui android init` |
+| Run on Android | `cargo compost-ui android dev --device DEVICE_ID` |
 
-Use `cargo compost check -D warnings` to treat Compost lint warnings as errors.
+Use `cargo compost-ui check -D warnings` to treat Compost lint warnings as errors.
 Review `MaybeIncorrect` suggestions manually.
 Select individual lints by name, such as `-A compost::redundant_render_slot`.
 Use `#[compost_ui::lint(allow(compost::redundant_render_slot))]` on an item or
@@ -39,9 +39,9 @@ Use [headless sessions](headless.md) to render and interact without a window.
 Capture frame profiling from desktop development or an offscreen session:
 
 ```sh
-cargo compost dev -p my-app --profiling-output target/desktop.jsonl
-cargo compost headless -p my-app --profiling-output target/headless.jsonl
-cargo compost profiling analyze target/headless.jsonl --top 30
+cargo compost-ui dev -p my-app --profiling-output target/desktop.jsonl
+cargo compost-ui headless -p my-app --profiling-output target/headless.jsonl
+cargo compost-ui profiling analyze target/headless.jsonl --top 30
 ```
 
 Pass `--debug-dirty-overlay` to desktop `dev` or `build` to highlight areas

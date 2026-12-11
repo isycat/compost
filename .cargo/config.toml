@@ -1,2 +1,3 @@
 [alias]
-compost = "run --package cargo-compost compost"
+compost = "run --package cargo-compost-ui -- compost-ui"
+compost-ui = "run --package cargo-compost-ui -- compost-ui"

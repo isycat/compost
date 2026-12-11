@@ -1,4 +1,4 @@
-//! `cargo compost headless`: offscreen sessions over JSONL stdio.
+//! `cargo compost-ui headless`: offscreen sessions over JSONL stdio.
 //!
 //! Send one request per line: `spawn`, `list`, `input`, `text`, `render`,
 //! `snapshot`, `resources`, `resize`, `kill`, `rebuild`, or `shutdown`.
@@ -363,7 +363,7 @@ fn spawn_session(
         .or_else(|| defaults.package.clone())
         .ok_or_else(|| {
             anyhow!(
-                "no package selected; pass `--package <name>` to `cargo compost headless` \
+                "no package selected; pass `--package <name>` to `cargo compost-ui headless` \
              or a `package` field to `spawn`"
             )
         })?;

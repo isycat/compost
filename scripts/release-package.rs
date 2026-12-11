@@ -555,7 +555,7 @@ fn verify(metadata: &Metadata) -> Result<()> {
     let cli_root = staging.path().join("installed");
     run(Command::new("cargo")
         .args(["install", "--debug", "--path"])
-        .arg(&sources["cargo-compost"])
+        .arg(&sources["cargo-compost-ui"])
         .arg("--root")
         .arg(&cli_root)
         .env("CARGO_TARGET_DIR", metadata.target_directory.as_str())
@@ -564,7 +564,7 @@ fn verify(metadata: &Metadata) -> Result<()> {
         .env("CARGO_PROFILE_DEV_OPT_LEVEL", "1"))?;
     let cli = cli_root
         .join("bin")
-        .join(format!("cargo-compost{}", std::env::consts::EXE_SUFFIX));
+        .join(format!("cargo-compost-ui{}", std::env::consts::EXE_SUFFIX));
     for (kind, templates) in [
         ("app", ["basic", "blank"]),
         ("plugin", ["basic", "android"]),
@@ -572,7 +572,7 @@ fn verify(metadata: &Metadata) -> Result<()> {
         for template in templates {
             let project = staging.path().join(format!("{kind}-{template}"));
             let mut command = Command::new(&cli);
-            command.arg("compost");
+            command.arg("compost-ui");
             if kind == "plugin" {
                 command.arg("plugin");
             }
@@ -609,14 +609,14 @@ fn verify(metadata: &Metadata) -> Result<()> {
     }
     fs::write(&manifest, workspace.to_string())?;
     run(Command::new(&cli)
-        .args(["compost", "check", "--workspace", "--all-targets"])
+        .args(["compost-ui", "check", "--workspace", "--all-targets"])
         .current_dir(staging.path())
         .env("CARGO_TARGET_DIR", metadata.target_directory.as_str())
         .env("CARGO_INCREMENTAL", "0")
         .env("CARGO_PROFILE_DEV_DEBUG", "0"))?;
     render_check(
         Command::new(&cli)
-            .args(["compost", "headless", "-p", "app-basic"])
+            .args(["compost-ui", "headless", "-p", "app-basic"])
             .current_dir(staging.path())
             .env("CARGO_TARGET_DIR", metadata.target_directory.as_str())
             .env("CARGO_INCREMENTAL", "0")
@@ -636,7 +636,7 @@ fn verify(metadata: &Metadata) -> Result<()> {
         "deb"
     };
     run(Command::new(&cli)
-        .args(["compost", "package", "-p", "app-basic", "--formats", format])
+        .args(["compost-ui", "package", "-p", "app-basic", "--formats", format])
         .current_dir(staging.path())
         .env("CARGO_TARGET_DIR", metadata.target_directory.as_str())
         .env("CARGO_INCREMENTAL", "0")
@@ -739,9 +739,9 @@ fn main() -> Result<()> {
     run(Command::new("cargo").args([
         "run",
         "--package",
-        "cargo-compost",
+        "cargo-compost-ui",
         "--",
-        "compost",
+        "compost-ui",
         "check",
         "--workspace",
         "--all-targets",

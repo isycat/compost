@@ -1542,14 +1542,6 @@ fn sample(
 
 #[compost]
 fn brand() {
-    let dark = use_context::<MaterialTheme>()
-        .unwrap()
-        .with(|theme| theme.color_scheme.is_dark);
-    let asset = if dark {
-        crate::res::LOGO_DARK_PNG
-    } else {
-        crate::res::LOGO_PNG
-    };
     boxed()
         .modifier(Modifier::new().semantics(SemanticsArgs {
             role: Some(Role::Image),
@@ -1557,7 +1549,7 @@ fn brand() {
             ..Default::default()
         }))
         .children(move || {
-            icon().painter(asset).size(Dp(32.0));
+            icon().painter(crate::COMPOST_ICON).size(Dp(32.0));
         });
 }
 

@@ -241,7 +241,7 @@ fn dependency_closure(
 fn is_compost_runtime(name: &str) -> bool {
     matches!(
         name,
-        "compost-ui" | "compost-foundation" | "compost-components" | "compost-shard"
+        "compost-ui" | "compost-ui-foundation" | "compost-ui-components" | "compost-shard"
     )
 }
 

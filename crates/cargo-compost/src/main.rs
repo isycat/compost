@@ -15,7 +15,7 @@ mod output;
 mod template;
 
 #[derive(Parser)]
-#[command(name = "cargo-compost")]
+#[command(name = "cargo-compost-ui")]
 #[command(bin_name = "cargo")]
 #[command(version, about = "CLI tool for Compost UI framework", long_about = None)]
 struct Cli {
@@ -26,7 +26,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     /// Compost CLI commands
-    #[command(name = "compost")]
+    #[command(name = "compost-ui", alias = "compost")]
     Compost(CompostArgs),
 }
 
@@ -289,7 +289,7 @@ struct LintArgs {
 impl LintArgs {
     fn options(&self, matches: &ArgMatches) -> call_guard::LintOptions {
         let check = matches
-            .subcommand_matches("compost")
+            .subcommand_matches("compost-ui")
             .and_then(|matches| matches.subcommand())
             .map(|(_, matches)| matches)
             .expect("parsed check or fix command");
