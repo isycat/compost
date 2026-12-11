@@ -23,6 +23,26 @@ struct FilteredScene {
     rect: PxRect,
 }
 
+#[derive(Default)]
+struct ClipBounds {
+    // Keep clips in scene coordinates so changing the render target cannot truncate a parent.
+    levels: SmallVec<[PxRect; 16]>,
+}
+
+impl ClipBounds {
+    fn push(&mut self, rect: PxRect) {
+        self.levels
+            .push(self.intersect(rect).unwrap_or(PxRect::ZERO));
+    }
+
+    fn intersect(&self, rect: PxRect) -> Option<PxRect> {
+        match self.levels.last() {
+            Some(clip) => rect.intersection(clip),
+            None => Some(rect),
+        }
+    }
+}
+
 struct RenderPassParams<'a, 'commands> {
     msaa_view: Option<&'a wgpu::TextureView>,
     stencil_view: &'a wgpu::TextureView,
@@ -39,7 +59,7 @@ struct RenderPassParams<'a, 'commands> {
     queue: &'a wgpu::Queue,
     config: &'a wgpu::SurfaceConfiguration,
     target_size: PxSize,
-    clip_stack: &'a mut SmallVec<[PxRect; 16]>,
+    clip_stack: &'a mut ClipBounds,
 }
 
 struct BlitParams<'a> {
@@ -135,7 +155,7 @@ struct SubmitBatchParams<'a, 'b> {
     resources: SubmitContext<'a>,
     scene: (&'a wgpu::TextureView, PxRect, crate::render::SceneBlendSpace),
     target_size: PxSize,
-    clip_stack: &'b [PxRect],
+    clip_stack: &'b ClipBounds,
     circular_clip: Option<crate::render::CircularClip>,
     current_batch_draw_rect: &'a mut Option<PxRect>,
     damage: PxRect,
@@ -952,7 +972,7 @@ impl RenderCore {
 
         let mut filtered_scene = None;
         let mut scene_written = !full_redraw;
-        let mut clip_stack: SmallVec<[PxRect; 16]> = SmallVec::new();
+        let mut clip_stack = ClipBounds::default();
         let mut masks = Vec::<alpha_mask::MaskLayer>::new();
         let mut parent_clip_stacks = Vec::new();
         let mut blur_candidate = None;
@@ -968,7 +988,7 @@ impl RenderCore {
                     filtered_scene = None;
                     blur_candidate = None;
                     single_blur_draw = masks.is_empty()
-                        && clip_stack.is_empty()
+                        && clip_stack.levels.is_empty()
                         && matches!(stops, crate::render::AlphaMask::Blur { .. });
                     let (parent, viewport_size) = masks.last().map_or(
                         (state.targets, state.target_size()), |layer| (&layer.targets, layer.viewport_size),
@@ -1001,7 +1021,7 @@ impl RenderCore {
                     };
                     if layer.written && layer.composite(
                         state.graphics, state.device, &state.blit.alpha_mask,
-                        targets, viewport_size, &mut encoder, parent_damage, !*written, &state.pipelines.clipper, &clip_stack,
+                        targets, viewport_size, &mut encoder, parent_damage, !*written, &state.pipelines.clipper, clip_stack.levels.last(),
                         blur_candidate.take(), current_frame,
                     ) {
                         *written = true;
@@ -1244,7 +1264,7 @@ impl RenderCore {
         filtered_scene: &mut Option<FilteredScene>,
         scene_written: &mut bool,
         pass: RenderPassRef<'_, '_>,
-        clip_stack: &mut SmallVec<[PxRect; 16]>,
+        clip_stack: &mut ClipBounds,
         damage: PxRect,
     ) {
         match pass {
@@ -1703,7 +1723,7 @@ fn render_current_pass(params: RenderPassParams<'_, '_>) {
                     },
                     scene,
                     target_size,
-                    clip_stack: clip_stack.as_slice(),
+                    clip_stack,
                     circular_clip: batch_clip,
                     current_batch_draw_rect: &mut current_batch_draw_rect,
                     damage,
@@ -1726,7 +1746,7 @@ fn render_current_pass(params: RenderPassParams<'_, '_>) {
                     }
                     ClipOps::CircularPush(rect, clip) => {
                         clip_stack.push(rect);
-                        circular_clip = Some((clip_stack.len(), clip));
+                        circular_clip = Some((clip_stack.levels.len(), clip));
                         clipper.push(&mut rpass, target_size, None);
                     }
                     ClipOps::ShapePush { region, index, .. } => {
@@ -1734,10 +1754,10 @@ fn render_current_pass(params: RenderPassParams<'_, '_>) {
                         clipper.push(&mut rpass, target_size, Some(index));
                     }
                     ClipOps::Pop => {
-                        if circular_clip.is_some_and(|(depth, _)| depth == clip_stack.len()) {
+                        if circular_clip.is_some_and(|(depth, _)| depth == clip_stack.levels.len()) {
                             circular_clip = None;
                         }
-                        clip_stack.pop();
+                        clip_stack.levels.pop();
                         clipper.pop(&mut rpass, target_size);
                     }
                 }
@@ -1805,10 +1825,9 @@ fn submit_buffered_commands(
         current_batch_draw_rect,
         damage,
     } = params;
-    let (current_clip_rect, anything_to_submit) =
-        apply_clip_to_batch_rect(clip_stack, current_batch_draw_rect, target_size);
-    if anything_to_submit
-        && let Some(rect) = current_batch_draw_rect.and_then(|rect| rect.intersection(&damage))
+    let batch = current_batch_draw_rect.take();
+    if let Some(clip) = clip_stack.intersect(damage)
+        && let Some(rect) = batch.and_then(|bounds| bounds.intersection(&clip))
     {
         set_scissor_rect_from_pxrect(rpass, rect);
         drawer.submit(
@@ -1823,17 +1842,12 @@ fn submit_buffered_commands(
                 scene_rect: scene.1,
                 scene_sample_space: scene.2,
                 circular_clip,
-                clip_rect: Some(
-                    current_clip_rect
-                        .and_then(|clip| clip.intersection(&damage))
-                        .unwrap_or(damage),
-                ),
+                clip_rect: Some(clip),
             },
             buffer.as_slice(),
         );
     }
     buffer.clear();
-    *current_batch_draw_rect = None;
 }
 
 fn set_scissor_rect_from_pxrect(rpass: &mut wgpu::RenderPass<'_>, rect: PxRect) {
@@ -1845,58 +1859,10 @@ fn set_scissor_rect_from_pxrect(rpass: &mut wgpu::RenderPass<'_>, rect: PxRect) 
     );
 }
 
+#[cfg(feature = "debug-dirty-overlay")]
 fn clamp_rect_to_target(rect: PxRect, target_size: PxSize) -> Option<PxRect> {
     let target_rect = PxRect::from_position_size(PxPosition::ZERO, target_size);
     rect.intersection(&target_rect)
-}
-
-/// Apply clip_stack to current_batch_draw_rect. Returns false if intersection
-/// yields nothing (meaning there is nothing to submit), true otherwise.
-///
-/// Also returns the current clipping rectangle (if any) for potential use by
-/// the caller.
-fn apply_clip_to_batch_rect(
-    clip_stack: &[PxRect],
-    current_batch_draw_rect: &mut Option<PxRect>,
-    target_size: PxSize,
-) -> (Option<PxRect>, bool) {
-    let clipped_rect = if clip_stack.is_empty() {
-        None
-    } else {
-        clip_stack.iter().copied().try_fold(
-            PxRect::from_position_size(PxPosition::ZERO, target_size),
-            |current, rect| {
-                let clamped = clamp_rect_to_target(rect, target_size)?;
-                current.intersection(&clamped)
-            },
-        )
-    };
-
-    let Some(current_rect) = current_batch_draw_rect.as_ref() else {
-        return (clipped_rect, false);
-    };
-
-    let Some(mut final_rect) = clamp_rect_to_target(*current_rect, target_size) else {
-        *current_batch_draw_rect = None;
-        return (clipped_rect, false);
-    };
-
-    if !clip_stack.is_empty() && clipped_rect.is_none() {
-        *current_batch_draw_rect = None;
-        return (None, false);
-    }
-
-    if let Some(clip_rect) = clipped_rect {
-        if let Some(intersection) = final_rect.intersection(&clip_rect) {
-            final_rect = intersection;
-        } else {
-            *current_batch_draw_rect = None;
-            return (Some(clip_rect), false);
-        }
-    }
-
-    *current_batch_draw_rect = Some(final_rect);
-    (clipped_rect, true)
 }
 
 /// Whether `next_type_id` can join the current batch.
@@ -2407,46 +2373,32 @@ mod tests {
     }
 
     #[test]
-    fn apply_clip_to_batch_rect_intersects_full_clip_stack() {
-        let _runtime_session = crate::RuntimeSession::new();
-        let _runtime_scope = _runtime_session.enter();
-        let target_size = PxSize::new(Px(400), Px(400));
-        let clip_stack = [
-            PxRect::new(Px(0), Px(0), Px(200), Px(200)),
-            PxRect::new(Px(50), Px(50), Px(200), Px(200)),
-        ];
-        let mut batch_rect = Some(PxRect::new(Px(25), Px(25), Px(200), Px(200)));
-
-        let (clip_rect, should_submit) =
-            apply_clip_to_batch_rect(&clip_stack, &mut batch_rect, target_size);
-
-        assert!(should_submit);
+    fn nested_clips_intersect_damage_and_restore_the_parent_on_pop() {
+        let mut clips = ClipBounds::default();
+        let damage = PxRect::new(Px(25), Px(25), Px(200), Px(200));
+        clips.push(PxRect::new(Px(0), Px(0), Px(200), Px(200)));
+        clips.push(PxRect::new(Px(50), Px(50), Px(200), Px(200)));
         assert_eq!(
-            clip_rect,
+            clips.intersect(damage),
             Some(PxRect::new(Px(50), Px(50), Px(150), Px(150)))
         );
+
+        clips.push(PxRect::new(Px(220), Px(220), Px(5), Px(5)));
+        assert_eq!(clips.intersect(damage), None);
+        clips.push(damage);
+        assert_eq!(clips.intersect(damage), None);
+        clips.levels.pop();
+        clips.levels.pop();
         assert_eq!(
-            batch_rect,
+            clips.intersect(damage),
             Some(PxRect::new(Px(50), Px(50), Px(150), Px(150)))
         );
-    }
-
-    #[test]
-    fn apply_clip_to_batch_rect_drops_batch_when_nested_clips_do_not_overlap() {
-        let _runtime_session = crate::RuntimeSession::new();
-        let _runtime_scope = _runtime_session.enter();
-        let target_size = PxSize::new(Px(400), Px(400));
-        let clip_stack = [
-            PxRect::new(Px(0), Px(0), Px(100), Px(100)),
-            PxRect::new(Px(200), Px(200), Px(100), Px(100)),
-        ];
-        let mut batch_rect = Some(PxRect::new(Px(0), Px(0), Px(300), Px(300)));
-
-        let (clip_rect, should_submit) =
-            apply_clip_to_batch_rect(&clip_stack, &mut batch_rect, target_size);
-
-        assert!(!should_submit);
-        assert_eq!(clip_rect, None);
-        assert_eq!(batch_rect, None);
+        clips.levels.pop();
+        assert_eq!(
+            clips.intersect(damage),
+            Some(PxRect::new(Px(25), Px(25), Px(175), Px(175)))
+        );
+        clips.levels.pop();
+        assert_eq!(clips.intersect(damage), Some(damage));
     }
 }

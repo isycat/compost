@@ -209,7 +209,7 @@ fn run_pass(
             .filter_map(|diagnostic| diagnostic.code.error_code())
             .min()
     {
-        eprintln!("For more information, run `cargo compost check --explain {first}`.");
+        eprintln!("For more information, run `cargo compost-ui check --explain {first}`.");
     }
 
     bail!(

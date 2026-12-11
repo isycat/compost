@@ -37,7 +37,7 @@ const README_WEB_SECTION: &str = r#"
 ## Running On Web
 
 ```bash
-cargo compost web dev
+cargo compost-ui web dev
 ```
 
 Then open `http://127.0.0.1:8000`.
@@ -103,7 +103,7 @@ pub fn init(package: Option<&str>) -> Result<()> {
     }
 
     output::note("Web host files are now in place.");
-    output::step("cargo compost web dev");
+    output::step("cargo compost-ui web dev");
 
     Ok(())
 }
@@ -359,7 +359,7 @@ fn build_project(
 
     if !project_dir.join(WEB_HOST_DIR).join("index.html").exists() {
         output::warn(
-            "No index.html found; run `cargo compost web init` to generate a minimal web host",
+            "No index.html found; run `cargo compost-ui web init` to generate a minimal web host",
         );
     }
 
@@ -654,11 +654,11 @@ fn ensure_readme_has_web_section(project_dir: &Path) -> Result<bool> {
     if content.contains("## Running On Web") {
         let normalized = content.replace(
             "wasm-pack build . --target web --dev --out-dir pkg-web\npython -m http.server 8000",
-            "cargo compost web dev",
+            "cargo compost-ui web dev",
         );
         let normalized = normalized.replace(
-            "cargo compost web init\ncargo compost web dev",
-            "cargo compost web dev",
+            "cargo compost-ui web init\ncargo compost web dev",
+            "cargo compost-ui web dev",
         );
         if normalized != content {
             fs::write(&readme_path, normalized)

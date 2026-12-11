@@ -59,7 +59,7 @@ This is the historical changelog imported from upstream. See the [Compost change
 - `[app]` configuration with the `application` module (`AppConfig`,
   `AppIcon`): the generated `res::application()` applies the name, icon, and
   identifier to the window, and platform icons are generated from one square
-  SVG or PNG. Applications without an icon use the Tessera logo, so
+  SVG or PNG. Applications without an icon use a default icon, so
   `AppConfig::load_icon` always returns an icon.
 - `[i18n]` configuration that embeds Fluent catalogs for `tessera-i18n`;
   each locale is parsed on first lookup.

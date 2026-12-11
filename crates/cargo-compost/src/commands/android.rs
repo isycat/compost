@@ -469,7 +469,7 @@ pub fn build(opts: BuildOptions) -> Result<()> {
     let ctx = AndroidContext::from_build_opts(opts)?;
     if !ctx.config.project_dir_exists() {
         return Err(anyhow!(
-            "Android project not initialized. Run `cargo compost android init` first."
+            "Android project not initialized. Run `cargo compost-ui android init` first."
         ));
     }
     sync_android_project(&ctx)?;
@@ -532,7 +532,7 @@ pub fn dev(opts: DevOptions) -> Result<()> {
     let ctx = AndroidContext::from_dev_opts(opts.clone())?;
     if !ctx.config.project_dir_exists() {
         return Err(anyhow!(
-            "Android project not initialized. Run `cargo compost android init` first."
+            "Android project not initialized. Run `cargo compost-ui android init` first."
         ));
     }
     let device_id = ctx
@@ -677,7 +677,7 @@ pub fn rust_build(opts: RustBuildOptions) -> Result<()> {
     run_android_call_guard(&ctx, &target_name)?;
     if !ctx.config.project_dir_exists() {
         return Err(anyhow!(
-            "Android project not initialized. Run `cargo compost android init` first."
+            "Android project not initialized. Run `cargo compost-ui android init` first."
         ));
     }
     let env = android_runtime_env(&ctx)?;
@@ -887,7 +887,7 @@ fn warn_unreferenced_generated_files(project_dir: &Path) {
         if !references {
             output::warn(format!(
                 "gen/android/{file} does not reference {generated}, so {effect}; \
-                 run `cargo compost android init --force` to regenerate it"
+                 run `cargo compost-ui android init --force` to regenerate it"
             ));
         }
     }
@@ -1131,7 +1131,7 @@ fn reject_legacy_platform_metadata(metadata: &CompostMetadata) -> Result<()> {
     );
     anyhow::ensure!(
         metadata.ios.is_none(),
-        "`[package.metadata.compost.ios]` is no longer read. Run `cargo compost apple init` \
+        "`[package.metadata.compost.ios]` is no longer read. Run `cargo compost-ui apple init` \
          and edit the generated Xcode project in gen/apple instead"
     );
     Ok(())

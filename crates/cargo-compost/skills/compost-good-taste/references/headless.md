@@ -7,7 +7,7 @@ a native GPU adapter.
 Start the session supervisor from the application workspace:
 
 ```sh
-cargo compost headless -p my-app --width 800 --height 600 --frame-time-ms 16
+cargo compost-ui headless -p my-app --width 800 --height 600 --frame-time-ms 16
 ```
 
 After its `ready` event, send one JSON object per stdin line and read the matching

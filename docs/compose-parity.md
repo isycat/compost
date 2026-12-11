@@ -638,3 +638,7 @@ from its own before-and-after run. These counters isolate font lookup work;
 the completed-frame benchmark measures its effect on interaction latency.
 [WebGPU work counts](../target/tmp/halp-compare/heroes-web-diagnosis/font-clip/paragraph-work/paired-work.json)
 · [SwiftShader work counts and adapter](../target/tmp/halp-compare/heroes-web-diagnosis/font-clip/paragraph-work/paired-software.json).
+
+### Slider source
+
+The settings slider and its numeric readout are implemented in [the Kotlin reference](https://github.com/isycat/dota-halp/blob/e3a975f9741e54d1295289c6d176bc3655286026/app/src/main/kotlin/com/isycat/dotahalp/ui/StatusTab.kt#L1091-L1122) and [the Rust port](../example/src/compose_workflows.rs#L4928-L4972).

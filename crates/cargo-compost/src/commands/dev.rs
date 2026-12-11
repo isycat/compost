@@ -662,7 +662,7 @@ fn resolve_asset_backend(asset_backend_override: Option<AssetBackend>) -> Result
     if let Some(backend) = asset_backend_override {
         if backend == AssetBackend::Platform {
             return Err(anyhow!(
-                "Requested platform asset backend is not supported for `cargo compost dev`; use `cargo compost build --asset-backend platform` or `cargo compost android dev` for platform assets"
+                "Requested platform asset backend is not supported for `cargo compost-ui dev`; use `cargo compost-ui build --asset-backend platform` or `cargo compost-ui android dev` for platform assets"
             ));
         }
         return Ok(backend);

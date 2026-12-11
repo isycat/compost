@@ -9,75 +9,132 @@ Compost is a native, reactive UI framework for Rust, derived from [Tessera](UPST
 ```sh
 cargo check --workspace --locked
 cargo run --locked -p example
-cargo compost --help
+cargo compost-ui --help
 ```
 
 The example is a component gallery and framework test fixture. Compose your own components with `#[compost]`, `remember` and typed child slots. See the [example source](example/src/app.rs), the [application authoring guide](crates/cargo-compost/skills/compost-good-taste/SKILL.md), and the [CLI guide](crates/cargo-compost/README.md).
 
-To scaffold an application against this checkout, run `cargo compost new ../my-app --template basic --framework-path .` from the framework root.
+To scaffold an application against this checkout, run `cargo compost-ui new ../my-app --template basic --framework-path .` from the framework root.
 
 ## Visual parity with Compose
 
-These examples port Kotlin Compose screens to ordinary Rust. They preserve the control hierarchy, modifier order and state changes from the Kotlin source. The DotaHALP draft heading sets its height before applying padding. In PokéHALP, pressing the active category again clears the open detail before updating the selection.
+Each row shows the same application state rendered by Compose and Compost. Select either screenshot to enlarge it.
+
+| Compose | Compost |
+| :---: | :---: |
+| [![Compose screenshot](docs/images/parity/comparison-1-compose.png)](docs/images/parity/comparison-1-compose.png) | [![Compost screenshot](docs/images/parity/comparison-1-compost.png)](docs/images/parity/comparison-1-compost.png) |
+
+| Compose | Compost |
+| :---: | :---: |
+| [![Compose screenshot](docs/images/parity/comparison-2-compose.png)](docs/images/parity/comparison-2-compose.png) | [![Compost screenshot](docs/images/parity/comparison-2-compost.png)](docs/images/parity/comparison-2-compost.png) |
+
+| Compose | Compost |
+| :---: | :---: |
+| [![Compose screenshot](docs/images/parity/comparison-3-compose.png)](docs/images/parity/comparison-3-compose.png) | [![Compost screenshot](docs/images/parity/comparison-3-compost.png)](docs/images/parity/comparison-3-compost.png) |
+
+| Compose | Compost |
+| :---: | :---: |
+| [![Compose screenshot](docs/images/parity/comparison-4-compose.png)](docs/images/parity/comparison-4-compose.png) | [![Compost screenshot](docs/images/parity/comparison-4-compost.png)](docs/images/parity/comparison-4-compost.png) |
+
+Across these four screens, 99.63–99.79% of pixels match exactly at the original 1779 × 1145 resolution (Compose Desktop Direct3D and Compost WebGPU, build `0c3db43611`). [Parity checks and measurement methods](docs/compose-parity.md)
+
+### A slider that updates its own readout
+
+In the settings screen, dragging a weight slider changes the number at the right of its label. Both implementations lay out the label and current value in a row, give the slider the full width below it, and draw the description in the theme’s secondary text color. Compose passes the new value to the caller. The Rust port updates the shared weight state and then calls the optional change handler.
 
 <table>
-<tr><th>Compose Multiplatform · Kotlin</th><th>Compost · Rust</th></tr>
-<tr><td>
+<tr><th>Compose · Kotlin</th><th>Compost · Rust</th></tr>
+<tr><td valign="top">
 
 ```kotlin
-Modifier
-    .height(32.dp)
-    .padding(vertical = 4.dp, horizontal = 8.dp)
-```
-
-</td><td>
-
-```rust
-Modifier::new()
-    .height(Dp(32.))
-    .padding_symmetric(Dp(8.), Dp(4.))
-```
-
-</td></tr>
-<tr><td>
-
-```kotlin
-onOptionSelected = {
-    if (it == state.category) state.clearSelection()
-    state.category = it
-}
-```
-
-</td><td>
-
-```rust
-move |index| {
-    if category.get() == index {
-        database.history.with_mut(Vec::clear);
+Column {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement =
+            Arrangement.SpaceBetween,
+        verticalAlignment =
+            Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography
+                .bodyMedium
+        )
+        Text(
+            "%.2f".format(value),
+            style = MaterialTheme.typography
+                .bodySmall
+        )
     }
-    category.set_if_changed(index);
+
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = range,
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    Text(
+        text = description,
+        style = MaterialTheme.typography
+            .bodySmall,
+        color = MaterialTheme.colorScheme
+            .onSurfaceVariant
+    )
 }
+```
+
+</td><td valign="top">
+
+```rust
+column().children(move || {
+    let caption = label.clone();
+    row()
+        .modifier(Modifier::new().fill_max_width())
+        .main_axis_alignment(
+            MainAxisAlignment::SpaceBetween
+        )
+        .cross_axis_alignment(
+            CrossAxisAlignment::Center
+        )
+        .children(move || {
+            text(caption.clone()).style(material.with(
+                |t| t.typography.body_medium.clone()
+            ));
+            dota_weight_value(weight);
+        });
+
+    slider(weight)
+        .value_range(0.0..=maximum)
+        .modifier(Modifier::new().fill_max_width())
+        .accessibility_label(label.clone())
+        .on_change(move |next| {
+            weight.set(next);
+            if let Some(changed) = on_weight_changed {
+                changed.call();
+            }
+        });
+
+    text(description.clone())
+        .style(material.with(
+            |t| t.typography.body_small.clone()
+        ))
+        .color(material.with(
+            |t| t.color_scheme.on_surface_variant
+        ));
+});
 ```
 
 </td></tr>
 </table>
 
-[Kotlin draft heading](https://github.com/isycat/dota-halp/blob/e3a975f9741e54d1295289c6d176bc3655286026/app/src/main/kotlin/com/isycat/dotahalp/ui/DraftTab.kt#L239-L254) · [Kotlin category selection](https://github.com/isycat/poke-halp/blob/94322f427793cbc9f085cbbf5954e1b754c15e7b/app/src/main/kotlin/com/isycat/pokehalp/ui/DatabaseTab.kt#L314-L321) · [Rust UI source](example/src/compose_workflows.rs)
+The Rust readout, `dota_weight_value`, reads `weight.get()` and formats it to two decimal places. [Kotlin component](docs/compose-parity.md#slider-source) · [Rust component and readout](example/src/compose_workflows.rs#L4928-L4972)
 
-Each pair shows **Compose on the left and Compost on the right**, using the same data and selection.
-
-Building the HALP ports with `workflow-comparisons` requires the local reference bundle in `example/assets/halp/`. The standalone Material gallery builds without it.
-
-| PokéHALP! | DotaHALP |
-| --- | --- |
-| **Database** ![PokéHALP! Database in Compose and Compost](docs/images/parity/poke-database.png) | **Draft** ![DotaHALP Draft in Compose and Compost](docs/images/parity/dota-draft.png) |
-| **Teams** ![PokéHALP! Teams in Compose and Compost](docs/images/parity/poke-teams.png) | **Settings** ![DotaHALP Settings in Compose and Compost](docs/images/parity/dota-settings.png) |
-
-Across these four screens, 99.63–99.79% of pixels match exactly at the original 1779 × 1145 resolution (Compose Desktop Direct3D and Compost WebGPU, build `0c3db43611`). [Parity checks and measurement methods](docs/compose-parity.md)
+Building the comparison apps with `workflow-comparisons` requires the local reference assets. The standalone Material gallery builds without it.
 
 ## Status
 
-This is the initial import and rebrand. Windows, macOS, Linux, Android, iOS and WebAssembly/browser are first-class targets. Track verified coverage in [testing](docs/testing.md) and [the Compose assessment](docs/compose-parity.md). Imported crate version numbers serve as the initial development baseline. Compost releases are tracked in [CHANGELOG.md](CHANGELOG.md).
+This is the initial import and rebrand. Windows, macOS, Linux, Android, iOS and WebAssembly/browser are first-class targets. Track verified coverage in [testing](docs/testing.md) and [the Compose assessment](docs/compose-parity.md). Compost releases are tracked in [CHANGELOG.md](CHANGELOG.md).
 
 See [architecture](docs/architecture.md), the [roadmap](ROADMAP.md), [contributing](CONTRIBUTING.md) and [upstream provenance](UPSTREAM.md).
 
@@ -85,10 +142,8 @@ See [architecture](docs/architecture.md), the [roadmap](ROADMAP.md), [contributi
 
 Compost is available under the [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE).
 
-## Tessera credits
+## Project origin
 
-Compost began with the work of the Tessera contributors. Its initial reactive runtime, component builders, GPU renderer, and Material 3 control library came from the code they built. [Tessera project](https://github.com/tessera-ui/tessera) · [Pinned source revision](UPSTREAM.md) · [Copyright and attribution](NOTICE)
-
-The original logo was designed by [@ktechhydle](https://github.com/ktechhydle).
+Compost is based on [Tessera](https://github.com/tessera-ui/tessera). [Pinned source revision](UPSTREAM.md)
 
 The current icon is “Compostable” by Luca Reghellin, from Noun Project, cropped and recolored for Compost. [Original icon](https://thenounproject.com/icon/compostable-107010/) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
