@@ -125,7 +125,7 @@ impl MaskLayer {
         damage: PxRect,
         clear: bool,
         clipper: &ShapeClipper,
-        clip_stack: &[PxRect],
+        clip: Option<&PxRect>,
         blur_candidate: Option<&DrawCommandWithMetadata<'_>>,
         frame: u64,
     ) -> bool {
@@ -137,7 +137,7 @@ impl MaskLayer {
         let Some(region) = bounds.outward().intersection(&target) else {
             return false;
         };
-        let clipped = clip_stack.iter().try_fold(damage, |rect, clip| rect.intersection(clip));
+        let clipped = clip.map_or(Some(damage), |clip| damage.intersection(clip));
         let Some(scissor) = clipped
             .and_then(|rect| rect.intersection(&region))
             .filter(|rect| rect.width > Px::ZERO && rect.height > Px::ZERO)
