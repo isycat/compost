@@ -45,7 +45,7 @@ mod catalog;
 mod chips;
 mod date_pickers;
 mod dialogs;
-mod dividers;
+pub(crate) mod dividers;
 mod drawers;
 mod extended_fabs;
 mod fab_menus;
@@ -116,6 +116,15 @@ fn gap(height: Dp) {
 #[compost]
 fn heading(label: String, compact: Option<bool>, level: Option<u8>) {
     let level = level.unwrap_or(2).clamp(2, 4);
+    let ink = use_context::<MaterialTheme>()
+        .expect("MaterialTheme must be provided")
+        .with(|theme| {
+            if theme.color_scheme.is_dark {
+                theme.color_scheme.on_surface
+            } else {
+                INK
+            }
+        });
     text(I18N.text(label))
         .style(if level >= 3 {
             type_style(24.0, 32.0)
@@ -129,7 +138,7 @@ fn heading(label: String, compact: Option<bool>, level: Option<u8>) {
             heading_level: Some(u32::from(level)),
             ..Default::default()
         }))
-        .color(INK);
+        .color(ink);
 }
 
 #[compost]
@@ -145,8 +154,17 @@ fn subheading(label: String, level: Option<u8>) {
 
 #[compost]
 fn panel(content: RenderSlot) {
+    let fill = use_context::<MaterialTheme>()
+        .expect("MaterialTheme must be provided")
+        .with(|theme| {
+            if theme.color_scheme.is_dark {
+                theme.color_scheme.surface_container_high
+            } else {
+                PANEL
+            }
+        });
     surface()
-        .style(PANEL.into())
+        .style(fill.into())
         .shape(Shape::rounded_rectangle(Dp(24.0)))
         .modifier(Modifier::new().fill_max_width())
         .child(move || {
@@ -219,6 +237,20 @@ fn spec_table(headers: Vec<String>, rows: Vec<Vec<String>>) {
 
 #[compost]
 fn spec_table_cells(headers: Vec<String>, cells: Vec<TextTableCell>) {
+    let (ink, header_ink, fill) = use_context::<MaterialTheme>()
+        .expect("MaterialTheme must be provided")
+        .with(|theme| {
+            let scheme = &theme.color_scheme;
+            if scheme.is_dark {
+                (
+                    scheme.on_surface,
+                    scheme.on_surface_variant,
+                    scheme.surface_container_high,
+                )
+            } else {
+                (INK, srgb(77, 66, 86), PANEL)
+            }
+        });
     let columns = headers.len();
     let mut values = headers
         .into_iter()
@@ -239,9 +271,9 @@ fn spec_table_cells(headers: Vec<String>, cells: Vec<TextTableCell>) {
         .style(type_style(16.0, 24.0))
         .header_style(type_style(16.0, 24.0))
         .modifier(Modifier::new().fill_max_width())
-        .color(INK)
-        .header_color(srgb(77, 66, 86))
-        .header_background(PANEL);
+        .color(ink)
+        .header_color(header_ink)
+        .header_background(fill);
 }
 
 #[compost]

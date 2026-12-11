@@ -80,12 +80,12 @@ pub(super) fn apply_shadow_modifier(
     if let Some(ambient) = args.ambient_color
         && let Some(ref mut layer) = layers.ambient
     {
-        layer.color = ambient;
+        layer.color = ambient.with_alpha(ambient.a * layer.color.a);
     }
     if let Some(spot) = args.spot_color
         && let Some(ref mut layer) = layers.spot
     {
-        layer.color = spot;
+        layer.color = spot.with_alpha(spot.a * layer.color.a);
     }
 
     let mut modifier = base.push_draw(ShadowModifierNode {
@@ -95,9 +95,7 @@ pub(super) fn apply_shadow_modifier(
     });
 
     if args.clip {
-        // Very basic clipping support (rect only for now as per existing
-        // modifier)
-        modifier = modifier.clip_to_bounds();
+        modifier = modifier.clip_shape(args.shape);
     }
 
     modifier
@@ -160,6 +158,10 @@ fn push_shadow(
         color: layer.color,
         shape,
         smoothness: layer.smoothness,
+        cutout: None,
+        srgb_composite: false,
+        projection: None,
+        falloff: None,
     });
     let op = &mut fragment.ops_mut()[index as usize];
     op.size_override = size;

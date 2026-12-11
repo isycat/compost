@@ -12,7 +12,7 @@ use crate::pipelines::{
 pub(super) fn register(context: &mut PipelineContext<'_>) {
     context.register_draw_pipeline_factory(|resources| {
         SimpleRectPipeline::new(
-            resources.device,
+            resources.graphics,
             resources.surface_config,
             resources.pipeline_cache,
             resources.sample_count,
@@ -39,7 +39,7 @@ pub(super) fn register(context: &mut PipelineContext<'_>) {
 
     context.register_draw_pipeline_factory(|resources| {
         ProgressArcPipeline::new(
-            resources.device,
+            resources.graphics,
             resources.surface_config,
             resources.pipeline_cache,
             resources.sample_count,
@@ -61,19 +61,20 @@ pub(super) fn register(context: &mut PipelineContext<'_>) {
             resources.queue,
             resources.surface_config,
             resources.sample_count,
+            resources.scene_blend_space(),
         )
     });
 
     context.register_draw_pipeline_factory(|resources| {
         FluidGlassPipeline::new(
-            resources.device,
+            resources.graphics,
             resources.pipeline_cache,
             resources.surface_config,
             resources.sample_count,
         )
     });
 
-    context.register_draw_pipeline_factory(|resources| {
+    context.register_draw_pipeline_factory::<super::image::command::ImageCommand, _>(|resources| {
         ImagePipeline::new(
             resources.graphics,
             resources.surface_config,
@@ -81,6 +82,17 @@ pub(super) fn register(context: &mut PipelineContext<'_>) {
             resources.sample_count,
         )
     });
+
+    context.register_draw_pipeline_factory::<crate::canvas::distance_field::DistanceGlyph, _>(
+        |resources| {
+            ImagePipeline::distance_fields(
+                resources.graphics,
+                resources.surface_config,
+                resources.pipeline_cache,
+                resources.sample_count,
+            )
+        },
+    );
 
     context.register_draw_pipeline_factory(|resources| {
         ImageVectorPipeline::new(

@@ -74,6 +74,17 @@ pub enum ButtonGroupsSize {
     ExtraLarge,
 }
 
+impl ButtonGroupsSize {
+    /// The five Material 3 Expressive sizes, ordered from XS to XL.
+    pub const ALL: [Self; 5] = [
+        Self::ExtraSmall,
+        Self::Small,
+        Self::Medium,
+        Self::Large,
+        Self::ExtraLarge,
+    ];
+}
+
 impl ButtonGroupsBuilder {
     /// Add a child item and click callback.
     pub fn child<F, C, Output>(&self, child: F, on_click: C) -> Self
@@ -615,7 +626,7 @@ fn group_item(
     compost_ui::layout::layout(GroupItemLayout)
         .modifier(
             Modifier::new()
-                .push_parent_data(WidthData {
+                .push_parent_value(WidthData {
                     progress: motion.get().value(),
                     compression_limit: compression_limit.unwrap_or_default().into(),
                 })

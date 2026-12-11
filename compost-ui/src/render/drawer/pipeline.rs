@@ -44,11 +44,15 @@ pub struct DrawContext<'a, 'b, 'c, T> {
     pub commands: &'c [(&'c T, DrawGeometry)],
     /// Scene pixels sampled by commands that declare a sample region.
     pub scene_texture_view: &'a wgpu::TextureView,
+    /// Color space of the sampled scene pixels before blending.
+    pub scene_sample_space: crate::render::SceneBlendSpace,
     /// Window rectangle of the valid pixels in `scene_texture_view`, whose
     /// first texel is at the rectangle's origin. The texture can be larger.
     pub scene_rect: PxRect,
     /// An optional clipping rectangle for the draw call.
     pub clip_rect: Option<PxRect>,
+    /// Circular clip to apply per fragment when the command supports it.
+    pub circular_clip: Option<crate::render::CircularClip>,
 }
 
 pub(crate) struct ErasedDrawContext<'a, 'b> {
@@ -66,11 +70,13 @@ pub(crate) struct ErasedDrawContext<'a, 'b> {
     pub render_pass: &'a mut wgpu::RenderPass<'b>,
     /// Scene pixels sampled by commands that declare a sample region.
     pub scene_texture_view: &'a wgpu::TextureView,
+    pub scene_sample_space: crate::render::SceneBlendSpace,
     /// Window rectangle of the valid pixels in `scene_texture_view`, whose
     /// first texel is at the rectangle's origin. The texture can be larger.
     pub scene_rect: PxRect,
     /// Optional clipping rectangle applied to the submission.
     pub clip_rect: Option<PxRect>,
+    pub circular_clip: Option<crate::render::CircularClip>,
 }
 
 /// Draws commands of type `T`.
@@ -137,8 +143,10 @@ impl<T: DrawCommand + 'static, P: DrawablePipeline<T> + 'static> ErasedDrawableP
             target_size,
             render_pass,
             scene_texture_view,
+            scene_sample_space,
             scene_rect,
             clip_rect,
+            circular_clip,
         } = context;
 
         if commands[0].0.is::<T>() {
@@ -165,8 +173,10 @@ impl<T: DrawCommand + 'static, P: DrawablePipeline<T> + 'static> ErasedDrawableP
                 render_pass,
                 commands: &typed_commands,
                 scene_texture_view,
+                scene_sample_space,
                 scene_rect,
                 clip_rect,
+                circular_clip,
             });
             #[cfg(feature = "profiling")]
             if let Some(timer) = batch_timer {

@@ -133,12 +133,10 @@ fn popup_contains(metadatas: &ComponentNodeMetaDatas, popup: NodeId, position: P
                 .local_to_window
                 .zip(metadata.computed_data)
                 .is_some_and(|(transform, size)| {
-                    transform
-                        .map_rect(crate::FloatRect::from_position_size(
+                    crate::FloatRect::from_position_size(
                             PxPosition::ZERO,
                             PxSize::new(size.width, size.height),
-                        ))
-                        .contains(position)
+                        ).contains(transform.inverse_point(position))
                 })
     })
 }
@@ -346,8 +344,7 @@ impl PointerIndex {
                     | OrderedModifierAction::PointerInput(_)
                     | OrderedModifierAction::PointerFinalInput(_) => {
                         let rect =
-                            crate::LocalToWindow::new(context.local_to_window.scale(), position)
-                                .expect("layout scale is finite and positive")
+                            context.local_to_window.at(position)
                                 .map_rect(crate::FloatRect::from_position_size(
                                     PxPosition::ZERO,
                                     size,
@@ -554,6 +551,10 @@ impl PointerIndex {
             .collect()
     }
 
+    pub(super) fn has_pending_dispatch(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     pub(super) fn plan(
         &mut self,
         tree: &ComponentNodeTree,
@@ -597,13 +598,208 @@ fn has_pointer_input(tree: &ComponentNodeTree, id: NodeId) -> bool {
 mod tests {
 
     use crate::{
-        ComputedData, Constraint, LayoutResult, Modifier, Px, PxPosition, State, compost,
+        ComputedData, Constraint, CursorEventContent, LayoutResult, Modifier, Px, PxPosition, State,
+        compost,
         layout::{MeasureScope, layout},
         modifier::{LayoutPolicy, PlacementModifierNode, PointerInputModifierNode},
         remember,
         runtime::CompostRuntime,
         testing::UiTest,
     };
+
+    #[derive(Clone, PartialEq)]
+    struct InnerPointerSpace(State<PxPosition>);
+
+    impl crate::LayoutModifier for InnerPointerSpace {
+        fn measure(
+            &self,
+            input: &crate::LayoutModifierInput<'_>,
+            child: &mut dyn crate::LayoutModifierChild,
+        ) -> Result<LayoutResult, crate::MeasurementError> {
+            child.measure(&Constraint::NONE)?;
+            child.place(input.placement(|| self.0.get()));
+            Ok(LayoutResult::new(ComputedData {
+                width: Px(80),
+                height: Px(80),
+            }))
+        }
+
+        fn pointer_coordinates_in_child(&self) -> bool {
+            true
+        }
+    }
+
+    type PointerSamples = crate::testing::TestProbe<Vec<(bool, PxPosition)>>;
+
+    struct RecordPointerMove(bool, PointerSamples);
+
+    impl PointerInputModifierNode for RecordPointerMove {
+        fn on_pointer_input(&self, input: crate::PointerInput<'_>) {
+            if let Some(position) = input.cursor_position_rel
+                && input.pointer_changes.iter().any(|change| matches!(change.content, CursorEventContent::Moved(_)))
+            {
+                self.1.with_mut(|samples| samples.push((self.0, position)));
+            }
+        }
+    }
+
+    #[derive(Clone, PartialEq)]
+    struct PointerBox;
+
+    impl LayoutPolicy for PointerBox {
+        fn measure(
+            &self,
+            _: &mut MeasureScope<'_>,
+        ) -> Result<LayoutResult, crate::MeasurementError> {
+            Ok(LayoutResult::new(ComputedData {
+                width: Px(80),
+                height: Px(160),
+            }))
+        }
+    }
+
+    #[compost]
+    fn pointer_coordinate_fixture(
+        changes: PointerSamples,
+        offset: crate::testing::TestProbe<Option<State<PxPosition>>>,
+    ) {
+        let position = remember(|| PxPosition::ZERO);
+        offset.set(Some(position));
+        layout(PointerBox).modifier(
+            Modifier::new()
+                .push_pointer_input(RecordPointerMove(false, changes.clone()))
+                .push_layout(InnerPointerSpace(position))
+                .push_pointer_input(RecordPointerMove(true, changes)),
+        );
+    }
+
+    #[test]
+    fn stationary_pointer_refreshes_when_an_inner_modifier_moves() {
+        let changes = PointerSamples::default();
+        let offset = crate::testing::TestProbe::default();
+        let mut ui = UiTest::new()
+            .viewport(80, 80)
+            .content(|| pointer_coordinate_fixture(changes.clone(), offset.clone()));
+        ui.frame();
+
+        let cursor = PxPosition::new(Px(40), Px(30));
+        ui.pointer_move(crate::MOUSE_POINTER_ID, cursor);
+        ui.frame();
+        let mut initial = changes.get();
+        initial.sort_by_key(|sample| sample.0);
+        assert_eq!(initial, [(false, cursor), (true, cursor)]);
+
+        changes.set(Vec::new());
+        ui.frames(2);
+        assert_eq!(ui.diagnostics().pointer_nodes_dispatched, 0);
+        assert!(changes.get().is_empty());
+        ui.run(|| offset.get().unwrap().set(PxPosition::new(Px(0), Px(-20))));
+        ui.frames(3);
+        let mut moving = changes.get();
+        moving.sort_by_key(|sample| sample.0);
+        assert_eq!(moving, [(false, cursor), (true, PxPosition::new(Px(40), Px(50)))]);
+    }
+
+    #[compost]
+    fn hover_target(overlay: bool, changes: PointerSamples) {
+        layout(PointerBox).modifier(
+            Modifier::new().push_pointer_input(RecordPointerMove(overlay, changes)),
+        );
+    }
+
+    #[compost]
+    fn hover_replacement_fixture(
+        changes: PointerSamples,
+        toggle: crate::testing::TestProbe<Option<State<bool>>>,
+    ) {
+        let overlay = remember(|| true);
+        toggle.set(Some(overlay));
+        layout(crate::layout::Stack).child(move || {
+            hover_target(false, changes.clone());
+            if overlay.get() {
+                hover_target(true, changes.clone());
+            }
+        });
+    }
+
+    #[test]
+    fn stationary_pointer_refreshes_the_new_hover_target_after_removal() {
+        let changes = PointerSamples::default();
+        let toggle = crate::testing::TestProbe::default();
+        let mut ui = UiTest::new()
+            .viewport(80, 160)
+            .content(|| hover_replacement_fixture(changes.clone(), toggle.clone()));
+        ui.frame();
+
+        let position = PxPosition::new(Px(40), Px(30));
+        ui.pointer_move(crate::MOUSE_POINTER_ID, position);
+        ui.frame();
+        assert_eq!(changes.get(), [(true, position)]);
+
+        changes.set(Vec::new());
+        ui.run(|| toggle.get().unwrap().set(false));
+        ui.frames(3);
+        assert_eq!(changes.get(), [(false, position)]);
+    }
+
+    type PointerPasses = crate::testing::TestProbe<Vec<(bool, crate::PointerEventPass)>>;
+
+    fn log_pointer_passes(modifier: Modifier, inner: bool, passes: PointerPasses) -> Modifier {
+        modifier.pointer_input(inner, move |mut scope| {
+            let passes = passes.clone();
+            async move {
+                loop {
+                    for pass in [
+                        crate::PointerEventPass::Initial,
+                        crate::PointerEventPass::Main,
+                        crate::PointerEventPass::Final,
+                    ] {
+                        let event = scope.await_pointer_event(pass).await;
+                        if event.is_cancelled() {
+                            return;
+                        }
+                        if event.changes.iter().any(|change| matches!(change.content, CursorEventContent::Pressed(_))) {
+                            passes.with_mut(|entries| entries.push((inner, pass)));
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    #[compost]
+    fn adjacent_pointer_fixture(passes: PointerPasses) {
+        let outer = log_pointer_passes(Modifier::new(), false, passes.clone());
+        layout(PointerBox).modifier(log_pointer_passes(outer, true, passes));
+    }
+
+    #[test]
+    fn adjacent_pointer_modifiers_receive_main_in_reverse_order() {
+        use crate::PointerEventPass::{Final, Initial, Main};
+
+        let passes = PointerPasses::default();
+        let mut ui = UiTest::new()
+            .viewport(80, 80)
+            .content(|| adjacent_pointer_fixture(passes.clone()));
+        ui.frame();
+        ui.pointer_press(
+            crate::MOUSE_POINTER_ID,
+            PxPosition::new(Px(40), Px(30)),
+            crate::PressKeyEventType::Left,
+        );
+        ui.frame();
+        assert_eq!(
+            passes.get(),
+            [
+                (false, Initial),
+                (true, Initial),
+                (true, Main),
+                (false, Main),
+                (false, Final),
+                (true, Final),
+            ]
+        );
+    }
 
     #[derive(Clone, Default, PartialEq)]
     struct PointerProbe {
@@ -694,6 +890,8 @@ mod tests {
         pressed: crate::testing::TestProbe<bool>,
         consumed: crate::testing::TestProbe<bool>,
         parent_pressed: crate::testing::TestProbe<bool>,
+        released: crate::testing::TestProbe<Vec<CursorEventContent>>,
+        navigation: crate::testing::TestProbe<Vec<CursorEventContent>>,
     }
 
     #[compost]
@@ -702,9 +900,26 @@ mod tests {
             width: Px(80),
             height: Px(80),
         });
-        let parent_probe = probe.clone();
+        let navigation = probe.navigation.clone();
+        let parent_pressed = probe.parent_pressed.clone();
+        let parent = Modifier::new().pointer_input_once(move |mut scope| {
+            let parent_pressed = parent_pressed.clone();
+            async move {
+                if scope
+                    .await_first_down(
+                        crate::PointerEventPass::Main,
+                        Some(crate::PressKeyEventType::Left),
+                        crate::DownRequirement::Unconsumed,
+                    )
+                    .await
+                    .is_some()
+                {
+                    parent_pressed.set(true);
+                }
+            }
+        });
         layout(ControlSize(size)).modifier(
-            Modifier::new()
+            parent
                 .pointer_input_once(move |mut scope| {
                     let probe = probe.clone();
                     async move {
@@ -724,33 +939,34 @@ mod tests {
                             let consumed = down.change.is_consumed();
                             down.change.consume();
                             probe.consumed.set(!consumed && down.change.is_consumed());
-                            if matches!(
-                                scope
-                                    .wait_for_up_or_cancellation(
-                                        crate::PointerEventPass::Main,
-                                        down.change.pointer_id,
-                                    )
-                                    .await,
-                                crate::GestureEnd::Cancelled
-                            ) {
-                                return;
+                            match scope
+                                .wait_for_up_or_cancellation(
+                                    crate::PointerEventPass::Main,
+                                    down.change.pointer_id,
+                                )
+                                .await
+                            {
+                                crate::GestureEnd::Released(up) => {
+                                    probe.released.with_mut(|releases| releases.push(up.content));
+                                }
+                                crate::GestureEnd::Cancelled => return,
                             }
                         }
                     }
                 })
                 .pointer_input_once(move |mut scope| {
-                    let probe = parent_probe.clone();
+                    let navigation = navigation.clone();
                     async move {
-                        if scope
-                            .await_first_down(
-                                crate::PointerEventPass::Main,
-                                Some(crate::PressKeyEventType::Left),
-                                crate::DownRequirement::Unconsumed,
-                            )
-                            .await
-                            .is_some()
-                        {
-                            probe.parent_pressed.set(true);
+                        loop {
+                            let event = scope.await_pointer_event(crate::PointerEventPass::Initial).await;
+                            if event.is_cancelled() {
+                                return;
+                            }
+                            for change in event.changes {
+                                if change.content.is_navigation_button() {
+                                    navigation.with_mut(|events| events.push(change.content));
+                                }
+                            }
                         }
                     }
                 }),
@@ -775,6 +991,51 @@ mod tests {
         assert!(probe.pressed.get());
         assert!(probe.consumed.get());
         assert!(!probe.parent_pressed.get());
+    }
+
+    #[test]
+    fn mouse_navigation_dispatch_preserves_a_held_primary_gesture() {
+        use crate::{
+            PressKeyEventType::{Back, Forward, Left},
+            winit::event::{ElementState, MouseButton},
+        };
+
+        let probe = AsyncPointerProbe::default();
+        let mut session = UiTest::new()
+            .content(|| async_pointer_control(probe.clone()))
+            .viewport(120, 80);
+        let inside = PxPosition::new(Px(20), Px(20));
+        let outside = PxPosition::new(Px(100), Px(20));
+        let pointer = crate::MOUSE_POINTER_ID;
+        session.frame();
+        session.pointer_press(pointer, inside, Left);
+        for (physical, button) in [(MouseButton::Back, Back), (MouseButton::Forward, Forward)] {
+            assert_eq!(
+                CursorEventContent::from_press_event(ElementState::Pressed, physical),
+                Some(CursorEventContent::Pressed(button)),
+            );
+            assert_eq!(
+                CursorEventContent::from_press_event(ElementState::Released, physical),
+                Some(CursorEventContent::Released(button)),
+            );
+            session.pointer_press(pointer, inside, button);
+            session.pointer_release(pointer, inside, button);
+        }
+        session.frame();
+        assert_eq!(
+            probe.navigation.get(),
+            vec![
+                CursorEventContent::Pressed(Back),
+                CursorEventContent::Released(Back),
+                CursorEventContent::Pressed(Forward),
+                CursorEventContent::Released(Forward),
+            ],
+        );
+        assert!(probe.released.get().is_empty());
+
+        session.pointer_release(pointer, outside, Left);
+        session.frame();
+        assert_eq!(probe.released.get(), vec![CursorEventContent::Released(Left)]);
     }
 
     #[test]

@@ -53,13 +53,7 @@ const STYLES: [IconButtonVariant; 4] = [
     IconButtonVariant::Outlined,
     IconButtonVariant::Standard,
 ];
-const SIZES: [IconButtonSize; 5] = [
-    IconButtonSize::ExtraSmall,
-    IconButtonSize::Small,
-    IconButtonSize::Medium,
-    IconButtonSize::Large,
-    IconButtonSize::ExtraLarge,
-];
+const SIZES: [IconButtonSize; 5] = IconButtonSize::ALL;
 
 fn name(style: IconButtonVariant) -> &'static str {
     match style {
@@ -123,6 +117,35 @@ pub(super) fn icon_buttons_spec(route: Option<crate::pages::material_spec::artic
     .route_optional(route.clone())
     .overview(|| {
         articles::overview();
+        gap(Dp(32.0));
+        subheading("ui-size".into());
+        gap(Dp(16.0));
+        panel(RenderSlot::new(|| {
+            flow_row()
+                .item_spacing(Dp(12.0))
+                .line_spacing(Dp(12.0))
+                .children(|| {
+                    for (name, size) in ["XS", "S", "M", "L", "XL"].into_iter().zip(SIZES) {
+                        column()
+                            .cross_axis_alignment(
+                                compost_components::alignment::CrossAxisAlignment::Center,
+                            )
+                            .children(move || {
+                                sample(
+                                    IconButtonVariant::Filled,
+                                    size,
+                                    IconButtonWidth::Uniform,
+                                    IconButtonShape::Round,
+                                    true,
+                                    false,
+                                    true,
+                                    name,
+                                );
+                                text(name);
+                            });
+                    }
+                });
+        }));
     });
 }
 

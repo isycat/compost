@@ -1,7 +1,7 @@
 use std::{
     num::NonZeroUsize,
     sync::{
-        Arc, Weak,
+        Arc, OnceLock, Weak,
         atomic::{AtomicU32, Ordering},
     },
 };
@@ -21,11 +21,11 @@ struct TextResources {
     font_system: Arc<RwLock<glyphon::FontSystem>>,
     // Read and advanced under the font-system write lock.
     font_revision: AtomicU32,
-    // A cache entry must not extend the lifetime of the glyphs it indexes.
-    short_layouts: Mutex<LruCache<TextLayoutKey, Weak<ShapedText>>>,
+    short_layouts: Mutex<LruCache<TextLayoutKey, Arc<ShapedText>>>,
+    glyph_bounds: Mutex<super::font_metrics::GlyphBoundsCache>,
 }
 
-const SHORT_LAYOUT_CAPACITY: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
+const SHORT_LAYOUT_CAPACITY: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 const SHORT_TEXT_BYTES: usize = 64;
 
 #[derive(PartialEq, Eq, Hash)]
@@ -36,14 +36,24 @@ struct TextLayoutKey {
     family: Option<&'static str>,
     bounds: [Option<u32>; 2],
     single_line: bool,
+    line_limit: TextLineLimit,
+    trim: Option<TextLineHeightTrim>,
+    align: Option<TextAlign>,
 }
 
 impl TextLayoutKey {
-    fn new(text: &Arc<str>, format: TextFormat, constraint: &TextConstraint) -> Self {
+    fn new(
+        text: &Arc<str>,
+        format: TextFormat,
+        constraint: &TextConstraint,
+        line_limit: TextLineLimit,
+    ) -> Self {
         let TextFormat {
             font_size,
             line_height,
             font,
+            trim,
+            align,
         } = format;
         Self {
             text: Arc::clone(text),
@@ -53,13 +63,99 @@ impl TextLayoutKey {
             bounds: [constraint.max_width, constraint.max_height]
                 .map(|bound| bound.map(f32::to_bits)),
             single_line: constraint.single_line,
+            line_limit,
+            trim,
+            align,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct TextLineLimit {
+    pub(crate) max_lines: Option<usize>,
+    pub(crate) ellipsis: Option<bool>,
+}
+
+impl TextLineLimit {
+    fn apply(self, buffer: &mut glyphon::Buffer, constraint: &TextConstraint) {
+        use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit};
+
+        let single_line = constraint.single_line;
+        let ellipsis = self.ellipsis.unwrap_or(single_line);
+        let height = self
+            .max_lines
+            .map(|lines| buffer.metrics().line_height * lines as f32);
+        let max_height = match (height, constraint.max_height) {
+            (Some(line_height), Some(height)) => Some(line_height.min(height)),
+            (height, constraint_height) => height.or(constraint_height),
+        };
+        buffer.set_wrap(if single_line {
+            glyphon::Wrap::None
+        } else {
+            glyphon::Wrap::WordOrGlyph
+        });
+        buffer.set_ellipsize(match (single_line, ellipsis, self.max_lines, max_height) {
+            (true, true, _, _) => Ellipsize::End(EllipsizeHeightLimit::Lines(1)),
+            (false, true, Some(lines), _) if height == max_height => {
+                Ellipsize::End(EllipsizeHeightLimit::Lines(lines))
+            }
+            (false, true, _, Some(height)) => Ellipsize::End(EllipsizeHeightLimit::Height(height)),
+            _ => Ellipsize::None,
+        });
+        buffer.set_size(constraint.max_width, max_height);
+    }
+}
+
+fn ellipsize_last_paragraph(
+    buffer: &mut glyphon::Buffer,
+    fonts: &mut glyphon::FontSystem,
+    attrs: &glyphon::Attrs<'_>,
+    max_lines: Option<usize>,
+) {
+    use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit};
+
+    let mut last_paragraph = None;
+    let mut remaining = 0;
+    for run in buffer.layout_runs().take(max_lines.unwrap_or(usize::MAX)) {
+        if last_paragraph != Some(run.line_i) {
+            last_paragraph = Some(run.line_i);
+            remaining = 0;
+        }
+        remaining += 1;
+    }
+    let Some(last) = last_paragraph else {
+        return;
+    };
+    let line = &buffer.lines[last];
+    let clipped_mid_paragraph = line
+        .layout_opt()
+        .is_some_and(|layout| layout.len() > remaining);
+    if !clipped_mid_paragraph && last + 1 == buffer.lines.len() {
+        return;
+    }
+
+    // The shaper's ellipsis limit is per paragraph. Reflow just the last
+    // visible paragraph with the lines left in the text block's budget.
+    let text = if clipped_mid_paragraph {
+        std::borrow::Cow::Borrowed(line.text())
+    } else {
+        std::borrow::Cow::Owned(format!("{}…", line.text().trim_end()))
+    };
+    let mut tail = glyphon::Buffer::new_empty(buffer.metrics());
+    tail.set_wrap(buffer.wrap());
+    tail.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(remaining)));
+    tail.set_size(buffer.size().0, None);
+    tail.set_text(&text, attrs, glyphon::Shaping::Advanced, line.align());
+    tail.shape_until_scroll(fonts, false);
+    if let Some(line) = tail.lines.into_iter().next() {
+        buffer.lines.truncate(last + 1);
+        buffer.lines[last] = line;
     }
 }
 
 impl TextResources {
     fn cached_layout(&self, key: Option<&TextLayoutKey>) -> Option<Arc<ShapedText>> {
-        key.and_then(|key| self.short_layouts.lock().get(key).and_then(Weak::upgrade))
+        key.and_then(|key| self.short_layouts.lock().get(key).cloned())
     }
 
     fn create_layout(
@@ -71,7 +167,7 @@ impl TextResources {
         let revision = self.font_revision.load(Ordering::Relaxed);
         let layout = create(&mut fonts, revision);
         if let Some(key) = key {
-            self.short_layouts.lock().put(key, Arc::downgrade(&layout));
+            self.short_layouts.lock().put(key, Arc::clone(&layout));
         }
         layout
     }
@@ -109,12 +205,17 @@ pub(crate) fn preload_system_fonts() {
 fn system_fonts() -> glyphon::FontSystem {
     use glyphon::cosmic_text::{Fallback, PlatformFallback};
 
-    let mut fonts = glyphon::FontSystem::new();
-    let db = fonts.db_mut();
+    let mut db = glyphon::fontdb::Database::new();
+    db.load_system_fonts();
     #[cfg(target_family = "wasm")]
-    db.load_font_source(fontdb::Source::Binary(Arc::new(
-        &include_bytes!("../../../assets/Roboto-Regular.ttf")[..],
-    )));
+    {
+        let files: &[&'static [u8]] = include!(concat!(env!("OUT_DIR"), "/web_fonts.rs"));
+        for &face in std::iter::once(&include_bytes!("../../../assets/Roboto-Regular.ttf").as_slice())
+            .chain(files)
+        {
+            db.load_font_source(fontdb::Source::Binary(Arc::new(face)));
+        }
+    }
     let fallback = PlatformFallback.common_fallback().first().copied();
     #[cfg(target_os = "android")]
     db.load_fonts_dir("/system/fonts");
@@ -134,7 +235,55 @@ fn system_fonts() -> glyphon::FontSystem {
     if let Some(family) = fallback {
         db.set_sans_serif_family(family);
     }
-    fonts
+    #[cfg(target_family = "wasm")]
+    let platform = web_sys::window()
+        .and_then(|window| window.navigator().user_agent().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    #[cfg(not(target_family = "wasm"))]
+    let platform = std::env::consts::OS;
+    configure_generic_fonts(&mut db, &platform);
+    let system = glyphon::FontSystem::new_with_locale_and_db_and_fallback(
+        sys_locale::get_locale().unwrap_or_else(|| "en-US".to_owned()),
+        db,
+        super::font_metrics::LocaleFallback {
+            windows: platform.contains("windows"),
+        },
+    );
+    #[cfg(target_family = "wasm")]
+    if platform.contains("windows") {
+        return system.with_windows_grayscale();
+    }
+    system
+}
+
+fn configure_generic_fonts(db: &mut fontdb::Database, platform: &str) {
+    let families: [&[&str]; 3] = if platform.contains("windows") {
+        [&["Segoe UI", "Arial"], &["Times New Roman"], &["Consolas"]]
+    } else if platform.contains("android") {
+        [&["Roboto", "Noto Sans"], &["Roboto Serif", "Noto Serif"], &["Roboto Mono", "Noto Sans Mono"]]
+    } else if platform.contains("mac") || platform.contains("ios") {
+        [&[".AppleSystemUIFont", ".SF UI", "Helvetica Neue", "Helvetica"], &["Times", "Times New Roman"], &[".AppleSystemUIFontMonospaced", "Menlo", "Courier"]]
+    } else {
+        [&["Noto Sans", "DejaVu Sans", "Arial"], &["Noto Serif", "DejaVu Serif", "Times New Roman"], &["Noto Sans Mono", "DejaVu Sans Mono", "Consolas"]]
+    };
+    let [sans, serif, mono] = families.map(|names| {
+        names.iter().copied().find(|name| db.query(&fontdb::Query {
+            families: &[fontdb::Family::Name(name)],
+            ..Default::default()
+        }).is_some())
+    });
+    if let Some(name) = sans {
+        db.set_sans_serif_family(name);
+    } else if cfg!(target_family = "wasm") {
+        db.set_sans_serif_family("Roboto");
+    }
+    if let Some(name) = serif {
+        db.set_serif_family(name);
+    }
+    if let Some(name) = mono {
+        db.set_monospace_family(name);
+    }
 }
 
 impl Default for TextResources {
@@ -150,25 +299,14 @@ impl Default for TextResources {
         Self {
             font_system: Arc::new(RwLock::new(preloaded.unwrap_or_else(system_fonts))),
             font_revision: AtomicU32::new(1),
+            glyph_bounds: Mutex::new(LruCache::sparse(NonZeroUsize::new(1024).unwrap())),
             short_layouts: Mutex::new(LruCache::sparse(SHORT_LAYOUT_CAPACITY)),
         }
     }
 }
 
-fn linear_to_srgb_channel(value: f32) -> f32 {
-    let value = value.clamp(0.0, 1.0);
-    if value <= 0.003_130_8 {
-        value * 12.92
-    } else {
-        1.055 * value.powf(1.0 / 2.4) - 0.055
-    }
-}
-
 pub(crate) fn color_to_glyphon(color: Color) -> glyphon::Color {
-    let r = (linear_to_srgb_channel(color.r) * 255.0 + 0.5) as u8;
-    let g = (linear_to_srgb_channel(color.g) * 255.0 + 0.5) as u8;
-    let b = (linear_to_srgb_channel(color.b) * 255.0 + 0.5) as u8;
-    let a = (color.a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    let [r, g, b, a] = color.to_srgba8();
     glyphon::Color::rgba(r, g, b, a)
 }
 
@@ -184,6 +322,50 @@ pub(crate) struct TextFormat {
     font_size: f32,
     line_height: f32,
     font: TextFont,
+    trim: Option<TextLineHeightTrim>,
+    align: Option<TextAlign>,
+}
+
+/// Horizontal placement of lines within their paragraph.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TextAlign {
+    /// Align to the leading edge for the paragraph's writing direction.
+    #[default]
+    Start,
+    /// Align to the trailing edge for the paragraph's writing direction.
+    End,
+    /// Center each line in the paragraph.
+    Center,
+    /// Align to the physical left edge.
+    Left,
+    /// Align to the physical right edge.
+    Right,
+    /// Distribute word spacing to fill wrapped lines.
+    Justify,
+}
+
+impl TextAlign {
+    fn shaping_alignment(self) -> Option<glyphon::cosmic_text::Align> {
+        use glyphon::cosmic_text::Align;
+        match self {
+            Self::Start => None,
+            Self::End => Some(Align::End),
+            Self::Center => Some(Align::Center),
+            Self::Left => Some(Align::Left),
+            Self::Right => Some(Align::Right),
+            Self::Justify => Some(Align::Justified),
+        }
+    }
+}
+
+/// Whether to trim line-height spacing at the top and bottom of a text block.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TextLineHeightTrim {
+    /// Keep the requested outer spacing and leave room for the first and last glyphs.
+    #[default]
+    None,
+    /// Use the natural font metrics above the first line and below the last line.
+    Both,
 }
 
 impl TextFormat {
@@ -198,6 +380,8 @@ impl TextFormat {
         Self {
             font_size,
             line_height: line_height.to_pixels_f32(),
+            trim: None,
+            align: None,
             font: TextFont {
                 weight: weight.clamp(1, 1000),
                 tracking: if font_size > 0.0 {
@@ -210,8 +394,48 @@ impl TextFormat {
         }
     }
 
+    pub(crate) fn with_line_height_trim(mut self, trim: TextLineHeightTrim) -> Self {
+        self.trim = Some(trim);
+        self
+    }
+
+    pub(crate) fn with_alignment(mut self, align: Option<TextAlign>) -> Self {
+        self.align = align;
+        self
+    }
+
     pub(crate) fn family(&self) -> Option<&'static str> {
         self.font.family
+    }
+
+    pub(crate) fn empty_line_bottom(&self) -> f32 {
+        let mut fonts = shaping_fonts();
+        let Some((ascent, descent)) = self.natural_font_extents(&mut fonts) else {
+            return self.line_height;
+        };
+        // The empty paragraph uses a whole-pixel natural line height as its strut.
+        // Its centered leading and the face descent can extend below that strut.
+        let natural_height = (ascent + descent).round().max(1.0);
+        let baseline = self.line_height * ascent / natural_height;
+        (baseline + descent + (self.line_height - self.font_size) * 0.5).floor()
+    }
+
+    fn natural_font_extents(&self, fonts: &mut glyphon::FontSystem) -> Option<(f32, f32)> {
+        let attrs = glyphon::Attrs::new()
+            .family(font_family(self.font.family))
+            .weight(glyphon::Weight(self.font.weight));
+        let matches = fonts.get_font_matches(&attrs);
+        let face = glyphon::cosmic_text::fallback::FontFallbackIter::new(
+            fonts,
+            &matches,
+            &[&attrs.family],
+            &[],
+            "",
+            attrs.weight,
+        )
+        .next()?;
+        let (ascent, descent) = super::font_metrics::line_extents(&face);
+        Some((ascent * self.font_size, descent * self.font_size))
     }
 }
 
@@ -232,6 +456,7 @@ pub fn write_font_system() -> ArcRwLockWriteGuard<RawRwLock, glyphon::FontSystem
         Ordering::Relaxed,
     );
     resources.short_layouts.lock().clear();
+    resources.glyph_bounds.lock().clear();
     fonts
 }
 
@@ -241,19 +466,37 @@ pub(crate) fn shaping_fonts() -> ArcRwLockWriteGuard<RawRwLock, glyphon::FontSys
         .write_arc()
 }
 
+pub(crate) fn font_revision() -> u32 {
+    compost_ui::runtime_resource::<TextResources>()
+        .font_revision
+        .load(Ordering::Relaxed)
+}
+
 /// Renders shaped text with a shared glyph atlas.
 pub struct GlyphonTextRender {
     atlas: glyphon::TextAtlas,
     cache: glyphon::Cache,
     swash_cache: glyphon::SwashCache,
     msaa: wgpu::MultisampleState,
-    renderers: Vec<TextBatchResources>,
+    renderers: Vec<TextBatch>,
     next_renderer: usize,
+    viewports: Vec<glyphon::Viewport>,
+    active_viewports: usize,
 }
 
-struct TextBatchResources {
+struct TextBatch {
     renderer: glyphon::TextRenderer,
-    viewport: glyphon::Viewport,
+    areas: Vec<PreparedArea>,
+    resolution: Option<glyphon::Resolution>,
+}
+
+struct PreparedArea {
+    layout: Weak<ShapedText>,
+    paragraph_bounds: Option<glyphon::TextBounds>,
+    origin: PxPosition,
+    scale: f32,
+    color: Color,
+    shadow_sigma: f32,
 }
 
 impl GlyphonTextRender {
@@ -263,9 +506,11 @@ impl GlyphonTextRender {
         queue: &wgpu::Queue,
         config: &wgpu::SurfaceConfiguration,
         sample_count: u32,
+        space: compost_ui::render::SceneBlendSpace,
     ) -> Self {
         let cache = glyphon::Cache::new(gpu);
-        let atlas = glyphon::TextAtlas::new(gpu, queue, &cache, config.format);
+        let mode = if space == compost_ui::render::SceneBlendSpace::Srgb { glyphon::ColorMode::Web } else { glyphon::ColorMode::Accurate };
+        let atlas = glyphon::TextAtlas::with_color_mode(gpu, queue, &cache, config.format, mode);
         let swash_cache = glyphon::SwashCache::new();
         let msaa = wgpu::MultisampleState {
             count: sample_count,
@@ -279,6 +524,8 @@ impl GlyphonTextRender {
             msaa,
             renderers: Vec::new(),
             next_renderer: 0,
+            viewports: Vec::new(),
+            active_viewports: 0,
         };
         // Compiles the text render pipeline now rather than on the first text draw.
         pipeline.push_renderer(gpu);
@@ -286,14 +533,15 @@ impl GlyphonTextRender {
     }
 
     fn push_renderer(&mut self, device: &wgpu::Device) {
-        self.renderers.push(TextBatchResources {
+        self.renderers.push(TextBatch {
             renderer: glyphon::TextRenderer::new(
                 &mut self.atlas,
                 device,
                 self.msaa,
                 compost_ui::render::ui_stencil_state(),
             ),
-            viewport: glyphon::Viewport::new(device, &self.cache),
+            areas: Vec::new(),
+            resolution: None,
         });
     }
 }
@@ -301,6 +549,7 @@ impl GlyphonTextRender {
 impl DrawablePipeline<TextCommand> for GlyphonTextRender {
     fn begin_frame(&mut self, _context: &FrameContext<'_>) {
         self.next_renderer = 0;
+        self.active_viewports = 0;
         self.atlas.trim();
     }
 
@@ -309,11 +558,9 @@ impl DrawablePipeline<TextCommand> for GlyphonTextRender {
             return;
         }
 
-        let text_areas = context.commands.iter().map(|(command, geometry)| {
+        let areas = context.commands.iter().map(|(command, geometry)| {
             let origin = geometry.local_to_window.map_point(command.offset);
-            command
-                .data
-                .text_area(origin, geometry.local_to_window.scale())
+            (&command.data, origin, geometry.local_to_window.scale())
         });
 
         // Batches in one submission need distinct buffers because queued
@@ -321,31 +568,65 @@ impl DrawablePipeline<TextCommand> for GlyphonTextRender {
         if self.next_renderer == self.renderers.len() {
             self.push_renderer(context.device);
         }
-        let resources = &mut self.renderers[self.next_renderer];
+        let batch = &mut self.renderers[self.next_renderer];
         self.next_renderer += 1;
-        resources.viewport.update(
-            context.queue,
-            glyphon::Resolution {
-                width: context.target_size.width.positive(),
-                height: context.target_size.height.positive(),
-            },
-        );
-        let renderer = &mut resources.renderer;
-        let mut font_system = shaping_fonts();
-        renderer
-            .prepare(
+        let resolution = glyphon::Resolution {
+            width: context.target_size.width.positive(),
+            height: context.target_size.height.positive(),
+        };
+        // Uniforms referenced by earlier draws must keep their resolution until submission.
+        let viewport_index = self.viewports[..self.active_viewports]
+            .iter()
+            .position(|viewport| viewport.resolution() == resolution)
+            .unwrap_or_else(|| {
+                let index = self.active_viewports;
+                if index == self.viewports.len() {
+                    self.viewports.push(glyphon::Viewport::new(context.device, &self.cache));
+                }
+                self.viewports[index].update(context.queue, resolution);
+                self.active_viewports += 1;
+                index
+            });
+        let viewport = &self.viewports[viewport_index];
+        let unchanged = batch.resolution == Some(resolution)
+            && batch.areas.len() == areas.len()
+            && batch.areas.iter().zip(areas.clone()).all(|(old, (data, origin, scale))| {
+                old.layout.as_ptr() == Arc::as_ptr(&data.layout)
+                    && old.paragraph_bounds == data.paragraph_bounds
+                    && old.origin == origin
+                    && old.scale == scale
+                    && old.color == data.current_color
+                    && old.shadow_sigma == data.shadow_sigma
+            });
+        if !unchanged || !batch.renderer.reuse_prepared(&mut self.atlas) {
+            batch.areas.clear();
+            let text_areas = areas.map(|(data, origin, scale)| {
+                batch.areas.push(PreparedArea {
+                    layout: Arc::downgrade(&data.layout),
+                    paragraph_bounds: data.paragraph_bounds,
+                    origin,
+                    scale,
+                    color: data.current_color,
+                    shadow_sigma: data.shadow_sigma,
+                });
+                (data.text_area(origin, scale), data.shadow_sigma * scale)
+            });
+            let mut font_system = shaping_fonts();
+            batch.renderer.prepare_with_shadows(
                 context.device,
                 context.queue,
                 &mut font_system,
                 &mut self.atlas,
-                &resources.viewport,
+                viewport,
                 text_areas,
                 &mut self.swash_cache,
             )
             .expect("glyphon prepare failed");
+            batch.resolution = Some(resolution);
+        }
 
-        renderer
-            .render(&self.atlas, &resources.viewport, context.render_pass)
+        batch.renderer
+            .render(&self.atlas, viewport, context.render_pass)
             .expect("glyphon render failed");
     }
 }
@@ -354,6 +635,7 @@ impl DrawablePipeline<TextCommand> for GlyphonTextRender {
 #[derive(Debug, Clone)]
 pub struct TextData {
     layout: Arc<ShapedText>,
+    paragraph_bounds: Option<glyphon::TextBounds>,
     base_color: Color,
     current_color: Color,
     text: Arc<str>,
@@ -361,13 +643,16 @@ pub struct TextData {
     is_buffer_backed: bool,
     base_span_colors: Option<Arc<Vec<Option<glyphon::Color>>>>,
     span_opacity: f32,
+    pub(crate) shadow_sigma: f32,
 }
 
 #[derive(Debug, Clone)]
 struct ShapedText {
     buffer: glyphon::Buffer,
+    ink_bounds: OnceLock<glyphon::TextBounds>,
     measure: TextMeasureInfo,
     font_revision: u32,
+    block_format: Option<TextFormat>,
 }
 
 impl ShapedText {
@@ -375,19 +660,87 @@ impl ShapedText {
         let measure = TextMeasureInfo::from_buffer(&buffer);
         Self {
             buffer,
+            ink_bounds: OnceLock::new(),
             measure,
             font_revision,
+            block_format: None,
         }
     }
 
     fn reshape(&mut self, fonts: &mut glyphon::FontSystem) {
+        self.ink_bounds.take();
         self.buffer.shape_until_scroll(fonts, false);
         self.measure = TextMeasureInfo::from_buffer(&self.buffer);
+        self.apply_line_metrics(fonts);
     }
 
-    fn resize(&mut self, constraint: &TextConstraint, fonts: &mut glyphon::FontSystem) {
-        self.buffer
-            .set_size(constraint.max_width, constraint.max_height);
+    fn apply_line_metrics(&mut self, fonts: &mut glyphon::FontSystem) {
+        let Some(format) = self.block_format else {
+            return;
+        };
+        if format.align.is_some() && let Some(width) = self.buffer.size().0 {
+            self.measure.size[0] = width.ceil() as u32;
+        }
+        let Some(trim) = format.trim else {
+            return;
+        };
+        let line_height = self.buffer.metrics().line_height;
+        let trim_outer = trim == TextLineHeightTrim::Both || line_height <= format.font_size;
+        let empty = self.buffer.lines.len() == 1 && self.buffer.lines[0].text().is_empty();
+        let count = self.measure.line_count;
+        let mut faces = super::font_metrics::LineFaces::default();
+        let mut default_extents = None;
+        let mut index = 0;
+        let mut top = 0.0;
+        for paragraph in &mut self.buffer.lines {
+            if index >= count {
+                break;
+            }
+            paragraph.set_layout_line_metrics(|line| {
+                if index >= count {
+                    return None;
+                }
+                let mut ascent = f32::NEG_INFINITY;
+                let mut descent = f32::NEG_INFINITY;
+                let mut include = |above: f32, below: f32| {
+                    let leading = (line_height - above - below) * 0.5;
+                    ascent = ascent.max(if trim_outer && index == 0 { above } else { above + leading });
+                    descent = descent.max(if trim_outer && index + 1 == count { below } else { below + leading });
+                };
+                if !faces.for_each(line, fonts, &mut include) {
+                    let (above, below) = *default_extents.get_or_insert_with(|| {
+                        format.natural_font_extents(fonts).unwrap_or((format.font_size, 0.0))
+                    });
+                    include(above, below);
+                }
+                let (height, baseline) = if empty {
+                    let (above, below) = default_extents.unwrap_or((format.font_size, 0.0));
+                    let natural = (above + below).round().max(1.0);
+                    let height = if trim_outer { natural } else { natural.max(line_height) };
+                    (height, above * height / natural)
+                } else {
+                    let height = (ascent + descent).round().max(0.0);
+                    (height, height - descent)
+                };
+                if index == 0 {
+                    self.measure.first_baseline = baseline;
+                }
+                self.measure.last_baseline = top + baseline;
+                top += height;
+                index += 1;
+                Some((height, baseline))
+            });
+        }
+        self.measure.size[1] = top.ceil() as u32;
+    }
+
+    fn resize(
+        &mut self,
+        constraint: &TextConstraint,
+        line_limit: TextLineLimit,
+        fonts: &mut glyphon::FontSystem,
+    ) {
+        line_limit.apply(&mut self.buffer, constraint);
         self.reshape(fonts);
     }
 }
@@ -421,14 +774,15 @@ impl TextMeasureInfo {
             line_count += 1;
         }
         if buffer.lines.iter().any(|line| {
-            matches!(
-                line.align(),
-                Some(
-                    glyphon::cosmic_text::Align::Center
-                        | glyphon::cosmic_text::Align::Right
-                        | glyphon::cosmic_text::Align::End
+            line.layout_opt().is_some_and(|runs| runs.len() > 1)
+                || matches!(
+                    line.align(),
+                    Some(
+                        glyphon::cosmic_text::Align::Center
+                            | glyphon::cosmic_text::Align::Right
+                            | glyphon::cosmic_text::Align::End
+                    )
                 )
-            )
         }) {
             width = buffer.size().0.unwrap_or(width);
         }
@@ -458,9 +812,11 @@ fn buffer_lines_eq(lhs: &[glyphon::BufferLine], rhs: &[glyphon::BufferLine]) -> 
 impl PartialEq for TextData {
     fn eq(&self, other: &Self) -> bool {
         if self.base_color != other.base_color
+            || self.paragraph_bounds != other.paragraph_bounds
             || self.current_color != other.current_color
             || self.is_buffer_backed != other.is_buffer_backed
             || self.span_opacity != other.span_opacity
+            || self.shadow_sigma != other.shadow_sigma
             || self.format != other.format
             || self.text != other.text
         {
@@ -479,6 +835,18 @@ impl PartialEq for TextData {
 }
 
 impl TextData {
+    pub(crate) fn shares_layout(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.layout, &other.layout)
+    }
+
+    pub(crate) fn selection_layout(&self) -> &glyphon::Buffer {
+        &self.layout.buffer
+    }
+
+    pub(crate) fn natural_font_extents(&self, fonts: &mut glyphon::FontSystem) -> Option<(f32, f32)> {
+        self.format.natural_font_extents(fonts)
+    }
+
     pub(crate) fn shape(
         text: String,
         color: Color,
@@ -487,7 +855,13 @@ impl TextData {
     ) -> Self {
         let format = format.into();
         crate::fonts::prepare(&text, format.family());
-        Self::shape_prepared(text.into(), color, format, constraint)
+        Self::shape_prepared(
+            text.into(),
+            color,
+            format,
+            constraint,
+            TextLineLimit::default(),
+        )
     }
 
     pub(crate) fn shape_prepared(
@@ -495,17 +869,19 @@ impl TextData {
         color: Color,
         format: TextFormat,
         constraint: TextConstraint,
+        line_limit: TextLineLimit,
     ) -> Self {
         let resources = compost_ui::runtime_resource::<TextResources>();
         let key = (text.len() <= SHORT_TEXT_BYTES)
-            .then(|| TextLayoutKey::new(&text, format, &constraint));
+            .then(|| TextLayoutKey::new(&text, format, &constraint, line_limit));
         let layout = resources.cached_layout(key.as_ref()).unwrap_or_else(|| {
             resources.create_layout(key, |fonts, revision| {
-                Self::build_layout(fonts, revision, &text, format, &constraint)
+                Self::build_layout(fonts, revision, &text, format, &constraint, line_limit)
             })
         });
         Self {
             layout,
+            paragraph_bounds: None,
             base_color: color,
             current_color: color,
             text,
@@ -513,6 +889,7 @@ impl TextData {
             is_buffer_backed: false,
             base_span_colors: None,
             span_opacity: 1.0,
+            shadow_sigma: 0.0,
         }
     }
 
@@ -521,16 +898,33 @@ impl TextData {
     }
 
     pub(crate) fn relayout(&mut self, constraint: &TextConstraint) {
+        self.relayout_with_limit(constraint, TextLineLimit::default());
+    }
+
+    pub(crate) fn relayout_with_limit(
+        &mut self,
+        constraint: &TextConstraint,
+        line_limit: TextLineLimit,
+    ) {
         let resources = compost_ui::runtime_resource::<TextResources>();
         let key = (self.text.len() <= SHORT_TEXT_BYTES)
-            .then(|| TextLayoutKey::new(&self.text, self.format, constraint));
+            .then(|| TextLayoutKey::new(&self.text, self.format, constraint, line_limit));
         self.layout = resources.cached_layout(key.as_ref()).unwrap_or_else(|| {
             resources.create_layout(key, |fonts, revision| {
-                if self.layout.font_revision == revision {
-                    Arc::make_mut(&mut self.layout).resize(constraint, fonts);
+                if self.layout.font_revision == revision
+                    && !(line_limit.ellipsis == Some(true) && !constraint.single_line)
+                {
+                    Arc::make_mut(&mut self.layout).resize(constraint, line_limit, fonts);
                     Arc::clone(&self.layout)
                 } else {
-                    Self::build_layout(fonts, revision, &self.text, self.format, constraint)
+                    Self::build_layout(
+                        fonts,
+                        revision,
+                        &self.text,
+                        self.format,
+                        constraint,
+                        line_limit,
+                    )
                 }
             })
         });
@@ -557,12 +951,15 @@ impl TextData {
         let metrics = text_buffer.metrics();
         Self {
             layout: Arc::new(ShapedText::new(text_buffer, 0)),
+            paragraph_bounds: None,
             base_color: Color::WHITE,
             current_color: Color::WHITE,
             text: Arc::from(""),
             format: TextFormat {
                 font_size: metrics.font_size,
                 line_height: metrics.line_height,
+                trim: None,
+                align: None,
                 font: TextFont {
                     weight: 400,
                     tracking: 0.0,
@@ -572,17 +969,51 @@ impl TextData {
             is_buffer_backed: true,
             base_span_colors,
             span_opacity: 1.0,
+            shadow_sigma: 0.0,
         }
     }
 
-    /// Get the glyphon text area from the text data
-    fn text_area(&'_ self, start_pos: PxPosition, scale: f32) -> glyphon::TextArea<'_> {
+    pub(crate) fn paint_bounds(&self) -> glyphon::TextBounds {
         let [width, height] = self.layout.measure.size;
+        self.paragraph_bounds.unwrap_or(glyphon::TextBounds {
+            left: 0,
+            top: 0,
+            right: width as i32,
+            bottom: height as i32,
+        })
+    }
+
+    pub(crate) fn set_paragraph_viewport(&mut self, size: compost_ui::ComputedData) {
+        let [width, height] = self.layout.measure.size;
+        let overflow = width > size.width.positive() || height > size.height.positive();
+        let bounds = if overflow {
+            glyphon::TextBounds {
+                left: 0,
+                top: 0,
+                right: size.width.0,
+                bottom: size.height.0,
+            }
+        } else {
+            *self.layout.ink_bounds.get_or_init(|| {
+                let resources = compost_ui::runtime_resource::<TextResources>();
+                let mut fonts = resources.font_system.write();
+                let mut glyph_bounds = resources.glyph_bounds.lock();
+                super::font_metrics::paragraph_paint_bounds(
+                    &self.layout.buffer, width, height, &mut fonts, &mut glyph_bounds,
+                )
+            })
+        };
+        self.paragraph_bounds = Some(bounds);
+    }
+
+    fn text_area(&'_ self, start_pos: PxPosition, scale: f32) -> glyphon::TextArea<'_> {
+        let local = self.paint_bounds();
+        let pad = (3.0 * self.shadow_sigma * scale).ceil();
         let bounds = glyphon::TextBounds {
-            left: start_pos.x.floor() as i32,
-            top: start_pos.y.floor() as i32,
-            right: (start_pos.x + width as f32 * scale).ceil() as i32,
-            bottom: (start_pos.y + height as f32 * scale).ceil() as i32,
+            left: (start_pos.x + local.left as f32 * scale - pad).floor() as i32,
+            top: (start_pos.y + local.top as f32 * scale - pad).floor() as i32,
+            right: (start_pos.x + local.right as f32 * scale + pad).ceil() as i32,
+            bottom: (start_pos.y + local.bottom as f32 * scale + pad).ceil() as i32,
         };
         glyphon::TextArea {
             buffer: &self.layout.buffer,
@@ -610,45 +1041,53 @@ impl TextData {
         text: &str,
         format: TextFormat,
         constraint: &TextConstraint,
+        line_limit: TextLineLimit,
     ) -> Arc<ShapedText> {
         let TextFormat {
             font_size,
             line_height,
             font,
+            ..
         } = format;
         let mut text_buffer =
             glyphon::Buffer::new_empty(glyphon::Metrics::new(font_size, line_height));
-        if constraint.single_line {
-            text_buffer.set_wrap(glyphon::Wrap::None);
-            text_buffer.set_ellipsize(glyphon::cosmic_text::Ellipsize::End(
-                glyphon::cosmic_text::EllipsizeHeightLimit::Lines(1),
-            ));
-        } else {
-            text_buffer.set_wrap(glyphon::Wrap::WordOrGlyph);
-        }
+        line_limit.apply(&mut text_buffer, constraint);
         let single_line = (constraint.single_line && text.contains(['\r', '\n']))
             .then(|| text.replace(['\r', '\n'], " "));
-        text_buffer.set_size(constraint.max_width, constraint.max_height);
+        let attrs = glyphon::Attrs::new()
+            .family(font_family(font.family))
+            .weight(glyphon::Weight(font.weight))
+            .letter_spacing(font.tracking);
         text_buffer.set_text(
             single_line.as_deref().unwrap_or(text),
-            &glyphon::Attrs::new()
-                .family(
-                    font.family
-                        .map(fontdb::Family::Name)
-                        .unwrap_or(fontdb::Family::SansSerif),
-                )
-                .weight(glyphon::Weight(font.weight))
-                .letter_spacing(font.tracking),
+            &attrs,
             glyphon::Shaping::Advanced,
-            None,
+            format.align.and_then(TextAlign::shaping_alignment),
         );
         text_buffer.shape_until_scroll(font_system, false);
-        Arc::new(ShapedText::new(text_buffer, font_revision))
+        if line_limit.ellipsis == Some(true) && !constraint.single_line {
+            ellipsize_last_paragraph(&mut text_buffer, font_system, &attrs, line_limit.max_lines);
+        }
+        let mut layout = ShapedText::new(text_buffer, font_revision);
+        layout.block_format = (format.trim.is_some() || format.align.is_some()).then_some(format);
+        if layout.block_format.is_some() {
+            layout.apply_line_metrics(font_system);
+        }
+        Arc::new(layout)
     }
 
     pub(crate) fn set_color(&mut self, color: Color) {
         self.base_color = color;
         self.current_color = color;
+    }
+
+    pub(crate) fn editor_height(&self, format: TextFormat) -> u32 {
+        let height = self.layout.measure.size[1];
+        if self.layout.buffer.lines.len() == 1 && self.layout.buffer.lines[0].text().is_empty() {
+            height.max(format.empty_line_bottom().ceil() as u32)
+        } else {
+            height
+        }
     }
 
     pub(crate) fn measure_info(&self) -> TextMeasureInfo {
@@ -688,13 +1127,294 @@ impl TextData {
     }
 }
 
+fn font_family(name: Option<&str>) -> fontdb::Family<'_> {
+    match name {
+        None | Some("sans-serif") => fontdb::Family::SansSerif,
+        Some("serif") => fontdb::Family::Serif,
+        Some("monospace") => fontdb::Family::Monospace,
+        Some("cursive") => fontdb::Family::Cursive,
+        Some("fantasy") => fontdb::Family::Fantasy,
+        Some(name) => fontdb::Family::Name(name),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use compost_ui::Color;
 
     use crate::md3::theme::MaterialTypography;
 
-    use super::{TextConstraint, TextData};
+    use super::{TextConstraint, TextData, TextLineHeightTrim, TextLineLimit};
+
+    #[test]
+    fn constrained_paragraph_clips_glyphs_at_the_viewport_edge() {
+        use compost_ui::{ComputedData, Px, PxPosition};
+
+        let session = compost_ui::RuntimeSession::new();
+        let _session = session.enter();
+        let mut data = TextData::shape(
+            "The paragraph extends beyond its viewport".into(),
+            Color::BLACK,
+            MaterialTypography::default().body_large,
+            TextConstraint::default(),
+        );
+        let measure = data.measure_info();
+        assert!(measure.size[0] > 40);
+        let viewport = ComputedData {
+            width: Px(40),
+            height: Px(measure.size[1] as i32),
+        };
+        data.set_paragraph_viewport(viewport);
+        let area = data.text_area(PxPosition { x: 10.0, y: 20.0 }, 1.5);
+        assert_eq!(area.bounds.left, 10);
+        assert_eq!(area.bounds.right, 70);
+        assert_eq!(area.bounds.top, 20);
+        assert_eq!(data.measure_info(), measure);
+    }
+
+    #[test]
+    fn fitting_paragraph_keeps_ink_from_stacked_combining_marks() {
+        use compost_ui::{ComputedData, Dp, Px, PxPosition};
+
+        let session = compost_ui::RuntimeSession::new();
+        let _session = session.enter();
+        super::write_font_system().db_mut().load_font_data(
+            include_bytes!("../../../assets/Roboto-Regular.ttf").to_vec(),
+        );
+        let mut style = MaterialTypography::default().body_large;
+        style.font_family = Some("Roboto");
+        style.font_size = Dp(32.0);
+        style.line_height = Some(Dp(32.0));
+        let mut data = TextData::shape(
+            "a\u{0302}\u{0302}\u{0302}\u{0302}".into(),
+            Color::BLACK,
+            style,
+            TextConstraint::default(),
+        );
+        let [width, height] = data.measure_info().size;
+        data.set_paragraph_viewport(ComputedData {
+            width: Px(width as i32),
+            height: Px(height as i32),
+        });
+        let bounds = data.text_area(PxPosition::ZERO, 1.0).bounds;
+        let mut buffer = data.selection_layout().clone();
+        let mut overhang = false;
+        buffer.draw(
+            &mut super::shaping_fonts(),
+            &mut glyphon::SwashCache::new(),
+            glyphon::Color::rgb(0, 0, 0),
+            |x, y, w, h, color| {
+                if color.a() > 0 {
+                    overhang |= x < 0 || y < 0 || x + w as i32 > width as i32
+                        || y + h as i32 > height as i32;
+                    assert!(x >= bounds.left && y >= bounds.top);
+                    assert!(x + w as i32 <= bounds.right && y + h as i32 <= bounds.bottom);
+                }
+            },
+        );
+        assert!(overhang, "the stacked marks must extend beyond the line box");
+    }
+
+    #[test]
+    fn medium_text_resolves_equal_weight_distances_using_the_host_policy() {
+        use glyphon::{Attrs, Family, FontSystem, Weight, cosmic_text::fallback::FontFallbackIter};
+
+        for (windows, expected) in [(true, Weight::SEMIBOLD), (false, Weight::NORMAL)] {
+            let mut db = glyphon::fontdb::Database::new();
+            db.load_font_data(include_bytes!("../../../assets/Roboto-Regular.ttf").to_vec());
+            let mut semibold = db.faces().next().unwrap().clone();
+            semibold.weight = Weight::SEMIBOLD;
+            db.push_face_info(semibold);
+            db.set_sans_serif_family("Roboto");
+            let policy = crate::pipelines::text::font_metrics::LocaleFallback { windows };
+            let mut fonts = FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, policy);
+            let attrs = Attrs::new().family(Family::SansSerif).weight(Weight::MEDIUM);
+            let matches = fonts.get_font_matches(&attrs);
+            let face = FontFallbackIter::new(&mut fonts, &matches, &[&attrs.family], &[], "", attrs.weight)
+                .next().unwrap();
+            assert_eq!(fonts.db().face(face.id()).unwrap().weight, expected);
+        }
+    }
+
+    #[test]
+    fn paragraph_alignment_places_each_line_within_its_own_text_bounds() {
+        let mut db = glyphon::fontdb::Database::new();
+        db.load_font_data(include_bytes!("../../../assets/Roboto-Regular.ttf").to_vec());
+        db.set_sans_serif_family("Roboto");
+        let mut fonts = glyphon::FontSystem::new_with_locale_and_db("en-US".into(), db);
+        let style = MaterialTypography::default().body_large;
+        let width = 100.0;
+        for (align, fraction) in [
+            (super::TextAlign::Start, 0.0),
+            (super::TextAlign::Center, 0.5),
+            (super::TextAlign::End, 1.0),
+        ] {
+            let layout = TextData::build_layout(
+                &mut fonts,
+                0,
+                "MMMM\nM",
+                super::TextFormat::from(style).with_alignment(Some(align)),
+                &TextConstraint { max_width: Some(width), ..Default::default() },
+                TextLineLimit::default(),
+            );
+            assert_eq!(layout.measure.size[0], 100);
+            let runs: Vec<_> = layout.buffer.layout_runs().collect();
+            assert_eq!(runs.len(), 2);
+            assert!(runs[0].line_w > runs[1].line_w);
+            for run in runs {
+                let expected_x = (width - run.line_w) * fraction;
+                let x = run.glyphs[0].x;
+                assert!((x - expected_x).abs() < 0.01, "{align:?}: {x} vs {expected_x}");
+            }
+        }
+    }
+
+    #[test]
+    fn short_line_height_preserves_outer_glyph_extents_and_inner_baseline_spacing() {
+        let mut db = glyphon::fontdb::Database::new();
+        db.load_font_data(include_bytes!("../../../assets/Roboto-Regular.ttf").to_vec());
+        let mut fonts = glyphon::FontSystem::new_with_locale_and_db("en-US".into(), db);
+        let mut style = MaterialTypography::default().body_large;
+        style.font_family = Some("Roboto");
+        style.line_height = Some(compost_ui::Dp(8.0));
+        let format = super::TextFormat::from(style).with_line_height_trim(TextLineHeightTrim::None);
+        let shape = |fonts: &mut glyphon::FontSystem, text| {
+            TextData::build_layout(
+                fonts,
+                0,
+                text,
+                format,
+                &TextConstraint::default(),
+                TextLineLimit::default(),
+            )
+            .measure
+        };
+        let single = shape(&mut fonts, "FIRE");
+        assert_eq!(single.size[1], 19);
+        assert_eq!(single.first_baseline, 15.0);
+        assert_eq!(single.first_baseline, single.last_baseline);
+        let empty = shape(&mut fonts, "");
+        assert_eq!(empty.size[1], single.size[1]);
+        assert_eq!(empty.first_baseline, 15.203125);
+        let two = shape(&mut fonts, "FIRE\nWATER");
+        assert_eq!(two.size[1], 28);
+        assert_eq!(two.first_baseline, 15.6015625);
+        assert_eq!(two.last_baseline, 24.0);
+    }
+
+    #[test]
+    fn trim_both_uses_the_natural_font_extents_at_the_paragraph_edges() {
+        let mut db = glyphon::fontdb::Database::new();
+        db.load_font_data(include_bytes!("../../../assets/Roboto-Regular.ttf").to_vec());
+        db.set_sans_serif_family("Roboto");
+        let mut fonts = glyphon::FontSystem::new_with_locale_and_db("en-US".into(), db);
+        let style = MaterialTypography::default().body_large;
+        let format = super::TextFormat::from(style).with_line_height_trim(TextLineHeightTrim::Both);
+        let layout = TextData::build_layout(
+            &mut fonts,
+            0,
+            "FIRE\nWATER",
+            format,
+            &TextConstraint::default(),
+            TextLineLimit::default(),
+        );
+        assert_eq!(layout.measure.size[1], 44);
+        assert_eq!(layout.measure.first_baseline, 15.6015625);
+        assert_eq!(layout.measure.last_baseline, 40.0);
+        let runs: Vec<_> = layout.buffer.layout_runs().collect();
+        assert_eq!((runs[0].line_y, runs[1].line_y), (15.6015625, 40.0));
+        assert_eq!((runs[0].line_height, runs[1].line_height), (22.0, 22.0));
+    }
+
+    #[test]
+    fn missing_font_families_use_the_shaped_fallback_for_line_metrics() {
+        let mut db = glyphon::fontdb::Database::new();
+        db.load_font_data(include_bytes!("../../../assets/Roboto-Regular.ttf").to_vec());
+        db.set_sans_serif_family("Unavailable Sans");
+        let mut fonts = glyphon::FontSystem::new_with_locale_and_db("en-US".into(), db);
+        for family in [None, Some("Unavailable Face")] {
+            let mut style = MaterialTypography::default().body_large;
+            style.font_family = family;
+            let format = super::TextFormat::from(style);
+            assert_eq!(
+                format.natural_font_extents(&mut fonts),
+                Some((15.203125, 4.0))
+            );
+        }
+    }
+
+    #[test]
+    fn generic_monospace_shapes_with_the_font_system_monospace_face() {
+        let mut db = glyphon::fontdb::Database::new();
+        db.load_font_data(include_bytes!("../../../assets/Roboto-Regular.ttf").to_vec());
+        db.load_font_data(
+            include_bytes!("../../../../compost-cosmic-text/fonts/FiraMono-Medium.ttf").to_vec(),
+        );
+        db.set_sans_serif_family("Roboto");
+        db.set_monospace_family("Fira Mono");
+        let monospace = db
+            .faces()
+            .find(|face| face.monospaced)
+            .expect("fixture monospace face")
+            .id;
+        let mut fonts = glyphon::FontSystem::new_with_locale_and_db("en-US".into(), db);
+        let mut style = MaterialTypography::default().body_small;
+        style.font_family = Some("monospace");
+        let layout = TextData::build_layout(
+            &mut fonts,
+            0,
+            "Wi",
+            style.into(),
+            &TextConstraint::default(),
+            TextLineLimit::default(),
+        );
+        let run = layout.buffer.layout_runs().next().expect("text layout");
+        assert_eq!(run.glyphs.len(), 2);
+        assert!(run.glyphs.iter().all(|glyph| glyph.font_id == monospace));
+    }
+
+    #[test]
+    fn line_limited_text_shapes_an_ellipsis_at_the_last_visible_paragraph() {
+        let session = compost_ui::RuntimeSession::new();
+        let _session = session.enter();
+        let style = MaterialTypography::default().body_large;
+        let original = "First\nSecond\nThird";
+        crate::fonts::prepare(original, style.font_family);
+        let limit = TextLineLimit {
+            max_lines: Some(2),
+            ellipsis: Some(true),
+        };
+        let narrow = TextConstraint {
+            max_width: Some(240.0),
+            ..Default::default()
+        };
+        let mut data = TextData::shape_prepared(
+            original.into(),
+            Color::BLACK,
+            style.into(),
+            narrow.clone(),
+            limit,
+        );
+        let runs: Vec<_> = data.layout.buffer.layout_runs().collect();
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].text, "First");
+        assert_eq!(runs[1].text, "Second…");
+        assert_eq!(
+            runs[1].glyphs.last().map(|glyph| glyph.end),
+            Some("Second…".len())
+        );
+
+        data.relayout_with_limit(
+            &narrow,
+            TextLineLimit {
+                max_lines: Some(3),
+                ..limit
+            },
+        );
+        let runs: Vec<_> = data.layout.buffer.layout_runs().collect();
+        assert_eq!(runs.len(), 3);
+        assert_eq!(runs[2].text, "Third");
+    }
 
     #[test]
     fn independent_short_text_layouts_measure_consistently_across_constraints() {
@@ -831,6 +1551,9 @@ mod tests {
         let phrase = TextData::shape("alpha beta".into(), Color::BLACK, style, narrow.clone());
         let runs: Vec<_> = phrase.layout.buffer.layout_runs().collect();
         assert_eq!(runs.len(), 2);
+        assert_eq!(phrase.measure_info().size[0], width.ceil() as u32);
+        let short_lines = TextData::shape("a\nb".into(), Color::BLACK, style, narrow.clone());
+        assert!(short_lines.measure_info().size[0] < width as u32);
         assert!(runs[0].glyphs.iter().all(|glyph| glyph.end <= 6));
         assert_eq!(runs[1].glyphs[0].start, 6);
         let unconstrained = TextData::shape(

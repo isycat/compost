@@ -44,13 +44,7 @@ const VARIANTS: [SplitButtonVariant; 4] = [
     SplitButtonVariant::Outlined,
 ];
 
-const SIZES: [SplitButtonSize; 5] = [
-    SplitButtonSize::ExtraSmall,
-    SplitButtonSize::Small,
-    SplitButtonSize::Medium,
-    SplitButtonSize::Large,
-    SplitButtonSize::ExtraLarge,
-];
+const SIZES: [SplitButtonSize; 5] = SplitButtonSize::ALL;
 
 fn variant_name(variant: SplitButtonVariant) -> &'static str {
     match variant {
@@ -348,15 +342,9 @@ fn overview(menu: Menu) {
         "ui-same-size-range-as-buttons-and-icon-buttons-xs-s-m-l-xl".into(),
     ]);
     gap(Dp(32.0));
-    panel(RenderSlot::new(move || {
-        demo(
-            menu,
-            "ui-overview",
-            SplitButtonVariant::Filled,
-            SplitButtonSize::Medium,
-            true,
-        );
-    }));
+    subheading("ui-size".into());
+    gap(Dp(16.0));
+    size_examples(menu, SplitButtonVariant::Filled);
     gap(Dp(16.0));
     caption("ui-split-buttons-are-made-of-a-common-button-and-a-menu-icon-button");
 }
@@ -403,46 +391,19 @@ fn configurations(menu: Menu) {
         "ui-split-buttons-use-the-same-five-sizes-as-buttons-and-icon-buttons-small-is-the-default",
     );
     gap(Dp(24.0));
+    size_examples(menu, SplitButtonVariant::Tonal);
+}
+
+#[compost]
+fn size_examples(menu: Menu, variant: SplitButtonVariant) {
     panel(RenderSlot::new(move || {
         flow_row()
             .item_spacing(Dp(16.0))
             .line_spacing(Dp(16.0))
             .children(move || {
-                demo(
-                    menu,
-                    "XS",
-                    SplitButtonVariant::Tonal,
-                    SplitButtonSize::ExtraSmall,
-                    true,
-                );
-                demo(
-                    menu,
-                    "S",
-                    SplitButtonVariant::Tonal,
-                    SplitButtonSize::Small,
-                    true,
-                );
-                demo(
-                    menu,
-                    "M",
-                    SplitButtonVariant::Tonal,
-                    SplitButtonSize::Medium,
-                    true,
-                );
-                demo(
-                    menu,
-                    "L",
-                    SplitButtonVariant::Tonal,
-                    SplitButtonSize::Large,
-                    true,
-                );
-                demo(
-                    menu,
-                    "XL",
-                    SplitButtonVariant::Tonal,
-                    SplitButtonSize::ExtraLarge,
-                    true,
-                );
+                for (name, size) in ["XS", "S", "M", "L", "XL"].into_iter().zip(SIZES) {
+                    demo(menu, name, variant, size, true);
+                }
             });
     }));
 }
@@ -458,32 +419,6 @@ fn tokens() {
             size_token_table(size);
         }
     });
-    gap(Dp(32.0));
-    spec_table(
-        vec![
-            "ui-variant".into(),
-            "ui-container".into(),
-            "ui-label-and-icon".into(),
-        ],
-        vec![
-            vec!["ui-filled".into(), "Primary".into(), "On primary".into()],
-            vec![
-                "ui-tonal".into(),
-                "Secondary container".into(),
-                "On secondary container".into(),
-            ],
-            vec![
-                "ui-elevated".into(),
-                "Surface container low".into(),
-                "Primary".into(),
-            ],
-            vec![
-                "ui-outlined".into(),
-                "ui-transparent".into(),
-                "On surface variant".into(),
-            ],
-        ],
-    );
 }
 
 #[compost]

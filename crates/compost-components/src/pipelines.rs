@@ -14,6 +14,7 @@ pub(crate) mod image;
 pub(crate) mod image_vector;
 pub(crate) mod linear_wave;
 pub(crate) mod loading_shape;
+pub(crate) mod path_mask;
 pub(crate) mod path_stroke;
 pub(crate) mod progress_arc;
 pub(crate) mod shape;
@@ -35,6 +36,36 @@ pub fn register_pipelines(context: &mut compost_ui::render::PipelineContext<'_>)
 use std::{cell::RefCell, sync::Arc};
 
 use compost_ui::wgpu::{self, util::DeviceExt};
+
+fn scene_shader(
+    device: &wgpu::Device,
+    mut descriptor: wgpu::ShaderModuleDescriptor<'_>,
+) -> wgpu::ShaderModule {
+    if let wgpu::ShaderSource::Wgsl(source) = &descriptor.source {
+        descriptor.source = wgpu::ShaderSource::Wgsl(
+            format!("{}\n{}", include_str!("pipelines/scene_blend.wgsl"), source).into(),
+        );
+    }
+    device.create_shader_module(descriptor)
+}
+
+fn scene_shader_constants(space: compost_ui::render::SceneBlendSpace) -> [(&'static str, f64); 1] {
+    [(
+        "compost_srgb_blend",
+        if space == compost_ui::render::SceneBlendSpace::Srgb {
+            1.0
+        } else {
+            0.0
+        },
+    )]
+}
+
+fn scene_blend_state(space: compost_ui::render::SceneBlendSpace) -> wgpu::BlendState {
+    match space {
+        compost_ui::render::SceneBlendSpace::Linear => wgpu::BlendState::ALPHA_BLENDING,
+        compost_ui::render::SceneBlendSpace::Srgb => wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+    }
+}
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]

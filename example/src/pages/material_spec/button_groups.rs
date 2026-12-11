@@ -43,13 +43,7 @@ const DO_COLOR: Color = Color::from_rgb(0.121, 0.478, 0.196);
 const CAUTION_COLOR: Color = Color::from_rgb(0.705, 0.365, 0.0);
 const DONT_COLOR: Color = Color::from_rgb(0.741, 0.161, 0.161);
 
-const SIZES: [ButtonGroupsSize; 5] = [
-    ButtonGroupsSize::ExtraSmall,
-    ButtonGroupsSize::Small,
-    ButtonGroupsSize::Medium,
-    ButtonGroupsSize::Large,
-    ButtonGroupsSize::ExtraLarge,
-];
+const SIZES: [ButtonGroupsSize; 5] = ButtonGroupsSize::ALL;
 
 const STATES: [&str; 5] = [
     "ui-enabled",
@@ -406,6 +400,27 @@ fn overview() {
             });
     }));
     caption("ui-button-groups-can-contain-buttons-and-icon-buttons");
+    gap(Dp(32.0));
+    subheading("ui-size".into());
+    gap(Dp(16.0));
+    panel(RenderSlot::new(|| {
+        column().children(|| {
+            for (name, size) in ["XS", "S", "M", "L", "XL"].into_iter().zip(SIZES) {
+                text(name);
+                gap(Dp(4.0));
+                group(
+                    vec![
+                        icon_only(filled::BLUETOOTH_SVG, "ui-bluetooth"),
+                        icon_only(filled::WIFI_SVG, "Wi-Fi"),
+                    ],
+                    ButtonGroupsStyle::Connected,
+                )
+                .size(size)
+                .selected(vec![0]);
+                gap(Dp(12.0));
+            }
+        });
+    }));
 }
 
 #[compost]

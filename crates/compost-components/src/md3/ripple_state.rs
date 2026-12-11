@@ -7,9 +7,9 @@
 
 use std::time::Duration;
 
-use compost_ui::{Dp, PxSize, time::Instant};
+use compost_ui::{Color, Dp, PxSize, time::Instant};
 
-use crate::md3::theme::MaterialAlpha;
+use crate::{md3::theme::MaterialAlpha, pipelines::shape::command::RippleProps};
 
 /// Controls how the ripple should be drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,6 +46,18 @@ pub struct RippleAnimation {
     pub radius: f32,
     /// Alpha applied to the ripple wave before blending (0.0..=1.0).
     pub alpha: f32,
+}
+
+impl RippleAnimation {
+    pub(crate) fn props(self, color: Color, bounded: bool) -> RippleProps {
+        RippleProps {
+            center: [self.center[0] - 0.5, self.center[1] - 0.5],
+            bounded,
+            radius: self.radius,
+            alpha: self.alpha,
+            color: color.with_alpha(1.0),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Copy, Debug)]

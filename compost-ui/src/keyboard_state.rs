@@ -4,9 +4,57 @@
 //!
 //! Preserve keyboard shortcuts during slow frames.
 
-use std::collections::VecDeque;
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    rc::{Rc, Weak},
+};
 
 use winit::keyboard::ModifiersState;
+
+use crate::{CallbackWith, compost, remember};
+
+type WindowKeyCallback = CallbackWith<(KeyboardEvent, ModifiersState), bool>;
+
+#[derive(Default)]
+struct WindowKeyHandlers(RefCell<Vec<Rc<Cell<WindowKeyCallback>>>>);
+
+struct WindowKeyRegistration {
+    handlers: Weak<WindowKeyHandlers>,
+    callback: Rc<Cell<WindowKeyCallback>>,
+}
+
+impl Drop for WindowKeyRegistration {
+    fn drop(&mut self) {
+        if let Some(handlers) = self.handlers.upgrade() {
+            handlers.0.borrow_mut().retain(|entry| !Rc::ptr_eq(entry, &self.callback));
+        }
+    }
+}
+
+/// Handles unconsumed window keys, including when no control has focus.
+/// The most recently mounted handler runs first. Return true to consume the key.
+#[compost]
+pub fn window_key_handler(on_key: CallbackWith<(KeyboardEvent, ModifiersState), bool>) {
+    let registration = remember(|| {
+        let handlers = crate::runtime_resource::<WindowKeyHandlers>();
+        let callback = Rc::new(Cell::new(on_key));
+        handlers.0.borrow_mut().push(callback.clone());
+        WindowKeyRegistration { handlers: Rc::downgrade(&handlers), callback }
+    });
+    registration.with(|registration| registration.callback.set(on_key));
+}
+
+pub(crate) fn dispatch_window_key(event: &KeyboardEvent, modifiers: ModifiersState) {
+    let handlers = crate::local_runtime_resource::<WindowKeyHandlers>();
+    let callbacks: smallvec::SmallVec<[_; 2]> =
+        handlers.0.borrow().iter().rev().map(|callback| callback.get()).collect();
+    for callback in callbacks {
+        if callback.call((event.clone(), modifiers)) {
+            break;
+        }
+    }
+}
 
 /// An owned keyboard sample accepted from a window or synthetic input.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,6 +188,43 @@ impl<E> KeyboardQueue<E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::testing::{TestProbe, UiTest};
+
+    #[compost]
+    fn window_keys_fixture(mounted: crate::State<bool>, calls: TestProbe<Vec<&'static str>>) {
+        use winit::keyboard::NamedKey;
+        let outer = calls.clone();
+        window_key_handler(move |_| {
+            outer.with_mut(|log| log.push("outer"));
+            true
+        });
+        if mounted.get() {
+            window_key_handler(move |(event, _): (KeyboardEvent, ModifiersState)| {
+                calls.with_mut(|log| log.push("inner"));
+                event.logical_key == winit::keyboard::Key::Named(NamedKey::F12)
+            });
+        }
+    }
+
+    #[test]
+    fn unconsumed_window_keys_reach_mounted_handlers_in_reverse_order() {
+        use winit::keyboard::NamedKey;
+        let calls = TestProbe::new(Vec::new());
+        let session = UiTest::new();
+        let mounted = session.state(true);
+        let mut ui = session.content(|| window_keys_fixture(mounted, calls.clone()));
+        ui.frame();
+        ui.press_key(NamedKey::F12);
+        ui.press_key(NamedKey::F11);
+        ui.frame();
+        assert_eq!(calls.get(), ["inner", "inner", "outer"]);
+        ui.run(|| mounted.set(false));
+        ui.frame();
+        ui.press_key(NamedKey::F12);
+        ui.frame();
+        assert_eq!(calls.get(), ["inner", "inner", "outer", "outer"]);
+    }
 
     #[test]
     fn modifier_release_does_not_rewrite_queued_shortcuts() {

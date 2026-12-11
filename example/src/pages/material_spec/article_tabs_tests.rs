@@ -47,7 +47,6 @@ fn ink(renderer: &UiTest, index: usize, label: bool) -> Vec<(usize, usize)> {
 #[compost]
 fn fixture(output: compost_ui::testing::TestProbe<Option<Observed>>) {
     let selected = remember(|| "ui-specs");
-    let scroll = remember(ScrollableController::new);
     let pinned = remember(|| false);
     output.set(Some((selected, pinned)));
     material_theme().child(move || {
@@ -59,7 +58,7 @@ fn fixture(output: compost_ui::testing::TestProbe<Option<Observed>>) {
                     .background(compost_ui::Color::WHITE),
             )
             .children(move || {
-                article_tabs(selected, scroll).pinned(pinned).pages(
+                article_tabs(selected).pinned(pinned).pages(
                     ARTICLE_TAB_TITLES
                         .map(|title| ArticlePage {
                             title,

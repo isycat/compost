@@ -4,7 +4,7 @@
 //!
 //! Locate test targets by tags, labels, roles, and their published ancestry.
 
-use std::{collections::HashMap, num::NonZero};
+use std::{collections::HashMap, num::NonZero, sync::OnceLock};
 
 use accesskit::{Node, NodeId as SemanticId, Role, TreeUpdate};
 
@@ -201,7 +201,7 @@ pub struct AccessibilitySnapshot {
     session: RuntimeSessionId,
     tree: TreeUpdate,
     indexes: HashMap<SemanticId, usize>,
-    parents: HashMap<SemanticId, SemanticId>,
+    parents: OnceLock<HashMap<SemanticId, SemanticId>>,
 }
 
 impl AccessibilitySnapshot {
@@ -212,17 +212,22 @@ impl AccessibilitySnapshot {
             .enumerate()
             .map(|(index, (id, _))| (*id, index))
             .collect();
-        let parents = tree
-            .nodes
-            .iter()
-            .flat_map(|(id, node)| node.children().iter().map(move |child| (*child, *id)))
-            .collect();
         Self {
             session,
             tree,
             indexes,
-            parents,
+            parents: OnceLock::new(),
         }
+    }
+
+    fn parents(&self) -> &HashMap<SemanticId, SemanticId> {
+        self.parents.get_or_init(|| {
+            self.tree
+                .nodes
+                .iter()
+                .flat_map(|(id, node)| node.children().iter().map(move |child| (*child, *id)))
+                .collect()
+        })
     }
 
     /// Returns published nodes in their snapshot order.
@@ -233,10 +238,11 @@ impl AccessibilitySnapshot {
     /// Visits published nodes in the reading order declared by their children.
     pub fn reading_order(&self) -> impl Iterator<Item = (SemanticId, &Node)> {
         let root = self.tree.tree.as_ref().map(|tree| tree.root).or_else(|| {
+            let parents = self.parents();
             self.tree
                 .nodes
                 .iter()
-                .find(|(id, _)| !self.parents.contains_key(id))
+                .find(|(id, _)| !parents.contains_key(id))
                 .map(|(id, _)| *id)
         });
         root.into_iter().flat_map(|root| self.subtree(root))
@@ -294,7 +300,7 @@ impl AccessibilitySnapshot {
             if node.role() == role {
                 return Some((id, node));
             }
-            current = self.parents.get(&id).copied();
+            current = self.parents().get(&id).copied();
         }
         None
     }

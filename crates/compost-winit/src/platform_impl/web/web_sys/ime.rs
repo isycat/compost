@@ -315,6 +315,14 @@ impl Ime {
             }
         }
         state.action.set(options.action);
+        {
+            let input = state.input.borrow();
+            if options.purpose == ImePurpose::Number {
+                input.element().set_attribute("inputmode", "numeric").unwrap();
+            } else {
+                input.element().remove_attribute("inputmode").unwrap();
+            }
+        }
         state
             .input
             .borrow()

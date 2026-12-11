@@ -35,6 +35,7 @@ pub(crate) struct SessionState {
     density: Cell<f64>,
     execution_context: OnceCell<RefCell<ExecutionContext>>,
     runtime_globals: OnceCell<Box<RuntimeGlobals>>,
+    dispatch: Arc<crate::dispatcher::DispatchQueue>,
     resources: RefCell<Resources>,
     previous: RefCell<SessionSelection>,
     gate: Arc<AccessGate>,
@@ -55,6 +56,7 @@ struct AccessGate {
 struct GateEntry {
     gate: Arc<AccessGate>,
     state: SessionPtr,
+    dispatch: Arc<crate::dispatcher::DispatchQueue>,
 }
 
 #[derive(Clone, Copy)]
@@ -75,6 +77,14 @@ fn gate_entry(session: u128) -> Option<(Arc<AccessGate>, SessionPtr)> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(&session)
         .map(|entry| (entry.gate.clone(), entry.state))
+}
+
+pub(crate) fn dispatch_queue(session: u128) -> Option<Arc<crate::dispatcher::DispatchQueue>> {
+    gates()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&session)
+        .map(|entry| entry.dispatch.clone())
 }
 
 pub(crate) fn with_inactive_session<R>(session: u128, access: impl FnOnce() -> R) -> Option<R> {
@@ -258,6 +268,7 @@ impl RuntimeSession {
             density: Cell::new(1.0),
             execution_context: OnceCell::new(),
             runtime_globals: OnceCell::new(),
+            dispatch: Arc::new(crate::dispatcher::DispatchQueue::new(true)),
             resources: RefCell::new(Resources::default()),
             previous: RefCell::default(),
             gate: gate.clone(),
@@ -271,6 +282,7 @@ impl RuntimeSession {
                 GateEntry {
                     gate,
                     state: SessionPtr(Rc::as_ptr(&state)),
+                    dispatch: state.dispatch.clone(),
                 },
             );
         Self(state)
@@ -326,6 +338,10 @@ impl RuntimeSession {
 
     pub(crate) fn accepts_work(&self) -> bool {
         !self.0.closing.get()
+    }
+
+    pub(crate) fn dispatch_queue(&self) -> Arc<crate::dispatcher::DispatchQueue> {
+        self.0.dispatch.clone()
     }
 
     pub(crate) fn for_root() -> Self {
@@ -705,7 +721,7 @@ mod tests {
         let mut session = UiTest::new().content(|| owned_state_reader(value, output.clone()));
         session.frame();
         assert_eq!(output.get(), 7);
-        let target = crate::dispatcher::register_current();
+        let target = crate::dispatcher::current_session();
         assert!(
             std::thread::spawn(move || {
                 crate::dispatcher::dispatch_to_session(target, move || value.set(11))
@@ -890,7 +906,7 @@ mod tests {
     impl Drop for DispatcherOnDrop {
         fn drop(&mut self) {
             if let Some(output) = self.0.get_mut().take() {
-                output.set(Some(crate::dispatcher::register_current()));
+                output.set(Some(crate::dispatcher::current_session()));
             }
         }
     }
@@ -918,7 +934,7 @@ mod tests {
     fn session_shutdown_rejects_dispatched_work_and_closes_external_models() {
         let runtime = RuntimeSession::new();
         let model = runtime.run(crate::runtime::ModelScope::new);
-        let target = runtime.run(crate::dispatcher::register_current);
+        let target = runtime.run(crate::dispatcher::current_session);
         let value = runtime.run(|| model.own_state(7usize));
         drop(runtime);
         assert!(!model.is_alive());

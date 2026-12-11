@@ -1,4 +1,5 @@
 use compost_components::{
+    alignment::Alignment,
     boxed::boxed,
     column::column,
     flow_row::flow_row,
@@ -7,6 +8,7 @@ use compost_components::{
         scrollable::{ScrollBarBehavior, ScrollableController},
         surface::surface,
         text::text,
+        theme::MaterialTheme,
     },
     shape_def::Shape,
 };
@@ -14,6 +16,7 @@ use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
 use compost_shard::RouterController;
 use compost_ui::{
     Callback, CallbackWith, Dp, Modifier, Px, State, compost, modifier::FocusModifierExt as _,
+    use_context,
 };
 
 use crate::{
@@ -414,24 +417,45 @@ pub(crate) fn component_directory(
     height: State<Px>,
     on_open: CallbackWith<usize>,
 ) {
+    let theme = use_context::<MaterialTheme>().expect("MaterialTheme must be provided");
+    let background = theme.with(|theme| {
+        if theme.color_scheme.is_dark {
+            theme.color_scheme.surface
+        } else {
+            BACKGROUND
+        }
+    });
+    let entrance = compost_ui::remember(|| 0.0_f32);
+    compost_ui::launch(
+        (),
+        super::article_tab_visual::fade_in(move |progress| {
+            entrance.set_if_changed(progress);
+        }),
+    );
     surface()
-        .style(BACKGROUND.into())
+        .style(background.into())
         .modifier(Modifier::new().fill_max_size())
         .child(move || {
+            let opacity = entrance.get();
             super::scroll_viewport::spec_scroll_viewport(directory_scroll)
                 .scroll_content(false)
-                .viewport_modifier(Modifier::new().on_layout_coordinates(
-                    move |coordinates: compost_ui::LayoutCoordinates| {
-                        let next = Dp::from(coordinates.local_size.width);
-                        if width.get() != next {
-                            width.set(next);
-                        }
-                        let next = coordinates.local_size.height;
-                        if height.get() != next {
-                            height.set(next);
-                        }
-                    },
-                ))
+                .viewport_modifier(
+                    Modifier::new()
+                        .alpha(opacity)
+                        .offset(Dp::ZERO, Dp(10.0 * f64::from(1.0 - opacity)))
+                        .on_layout_coordinates(
+                            move |coordinates: compost_ui::LayoutCoordinates| {
+                                let next = Dp::from(coordinates.local_size.width);
+                                if width.get() != next {
+                                    width.set(next);
+                                }
+                                let next = coordinates.local_size.height;
+                                if height.get() != next {
+                                    height.set(next);
+                                }
+                            },
+                        ),
+                )
                 .children(move || {
                     let columns = directory_columns(width.get());
                     let list = lazy_column()
@@ -442,7 +466,13 @@ pub(crate) fn component_directory(
                         .estimated_item_size(Dp(320.0))
                         .max_viewport_main(height.get())
                         .item(move || {
-                            super::media::page_header("ui-components", "", width.get());
+                            let hero_width = Dp(width.get().0.min(1760.0));
+                            boxed()
+                                .alignment(Alignment::TopCenter)
+                                .modifier(Modifier::new().fill_max_width())
+                                .children(move || {
+                                    super::media::page_header("ui-components", "", hero_width)
+                                });
                         });
                     for (category, title) in [
                         "ui-buttons",
@@ -459,7 +489,10 @@ pub(crate) fn component_directory(
                             column().children(move || {
                                 gap(Dp(if category == 0 { 72.0 } else { 80.0 }));
                                 boxed()
-                                    .modifier(Modifier::new().padding_symmetric(Dp(33.0), Dp::ZERO))
+                                    .modifier(Modifier::new().padding_symmetric(
+                                        Dp(directory_inset(width.get()).0 + 25.0),
+                                        Dp::ZERO,
+                                    ))
                                     .children(move || {
                                         heading(title.to_owned()).compact(width.get().0 <= 600.0);
                                     });
@@ -504,12 +537,13 @@ pub(super) fn component_index(demo: usize) -> Option<usize> {
 #[compost]
 fn directory_group(entries: Vec<(usize, Component)>, on_open: CallbackWith<usize>, width: Dp) {
     let columns = directory_columns(width) as f64;
-    let card_width = Dp(((width.0 - 16.0 - (columns - 1.0) * 8.0) / columns).max(0.0));
+    let inset = directory_inset(width);
+    let card_width = Dp(((width.0 - 2.0 * inset.0 - (columns - 1.0) * 8.0) / columns).max(0.0));
     flow_row()
         .modifier(
             Modifier::new()
                 .fill_max_width()
-                .padding_symmetric(Dp(8.0), Dp::ZERO),
+                .padding_symmetric(inset, Dp::ZERO),
         )
         .cross_axis_alignment(compost_components::alignment::CrossAxisAlignment::Stretch)
         .item_spacing(Dp(8.0))
@@ -519,6 +553,10 @@ fn directory_group(entries: Vec<(usize, Component)>, on_open: CallbackWith<usize
                 component_card(component, index, on_open, card_width);
             }
         });
+}
+
+fn directory_inset(width: Dp) -> Dp {
+    Dp((8.0 + ((width.0 - 720.0) * 0.26).clamp(0.0, 80.0)).max((width.0 - 1200.0) * 0.5))
 }
 
 fn directory_columns(width: Dp) -> usize {
@@ -533,8 +571,18 @@ fn directory_columns(width: Dp) -> usize {
 
 #[compost]
 fn component_card(component: Component, index: usize, on_open: CallbackWith<usize>, width: Dp) {
+    let (panel, ink) = use_context::<MaterialTheme>()
+        .expect("MaterialTheme must be provided")
+        .with(|theme| {
+            let scheme = &theme.color_scheme;
+            if scheme.is_dark {
+                (scheme.surface_container_high, scheme.on_surface)
+            } else {
+                (PANEL, INK)
+            }
+        });
     surface()
-        .style(PANEL.into())
+        .style(panel.into())
         .shape(Shape::rounded_rectangle(Dp(24.0)))
         .modifier(Modifier::new().width(width).semantics(SemanticsArgs {
             test_tag: Some(format!("component-card-{index}")),
@@ -556,11 +604,11 @@ fn component_card(component: Component, index: usize, on_open: CallbackWith<usiz
                         .children(move || {
                             text(I18N.text(component.title))
                                 .style(type_style(24.0, 32.0))
-                                .color(INK);
+                                .color(ink);
                             gap(Dp(8.0));
                             text(I18N.text(component.description))
                                 .style(type_style(16.0, 24.0))
-                                .color(INK);
+                                .color(ink);
                         });
                 });
         });

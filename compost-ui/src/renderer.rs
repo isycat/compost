@@ -3,11 +3,16 @@
 //! handling, and rendering pipeline for cross-platform UI applications.
 
 pub(crate) mod core;
+mod viewport;
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+mod desktop_geometry;
 
 #[cfg(target_os = "macos")]
 mod macos_titlebar;
 #[cfg(target_os = "windows")]
 mod windows_icon;
+#[cfg(target_os = "windows")]
+mod windows_wheel;
 
 use std::{
     cell::Cell,
@@ -27,8 +32,64 @@ use winit::{
     error::EventLoopError,
     event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    window::{ResizeDirection, Window, WindowId},
+    window::{ResizeDirection, Theme, Window, WindowId},
 };
+
+struct SystemTheme {
+    _owner: crate::runtime::ModelScope,
+    value: crate::State<Option<Theme>>,
+}
+
+impl Default for SystemTheme {
+    fn default() -> Self {
+        let owner = crate::runtime::ModelScope::new();
+        let value = owner.own_state(None);
+        Self {
+            _owner: owner,
+            value,
+        }
+    }
+}
+
+/// Returns the active window's system appearance, when supplied by its host.
+/// Reading the value during composition tracks changes from the window host.
+pub fn system_theme() -> Option<Theme> {
+    crate::local_runtime_resource::<SystemTheme>().value.get()
+}
+
+#[cfg(target_os = "linux")]
+fn refresh_linux_system_theme() {
+    let output = std::process::Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--timeout",
+            "1",
+            "--dest",
+            "org.freedesktop.portal.Desktop",
+            "--object-path",
+            "/org/freedesktop/portal/desktop",
+            "--method",
+            "org.freedesktop.portal.Settings.Read",
+            "org.freedesktop.appearance",
+            "color-scheme",
+        ])
+        .output();
+    let theme = output
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| {
+            let value = std::str::from_utf8(&output.stdout).ok()?;
+            match value.split("uint32 ").nth(1)?.chars().next()? {
+                '1' => Some(Theme::Dark),
+                '2' => Some(Theme::Light),
+                _ => None,
+            }
+        });
+    crate::local_runtime_resource::<SystemTheme>()
+        .value
+        .set_if_changed(theme);
+}
 
 use crate::{
     ImeRequest, ImeState, PxPosition, ScrollEventContent,
@@ -111,7 +172,7 @@ use winit::platform::android::{
 #[derive(Debug)]
 enum RendererUserEvent {
     AccessKit(AccessKitEvent),
-    RuntimeRedrawWake,
+    RuntimeRedrawWake(WindowId),
     #[cfg(target_family = "wasm")]
     WebInitReady(u64),
 }
@@ -143,7 +204,10 @@ struct RuntimePendingWork {
 pub(crate) const MAX_FRAME_SETTLING_RETRIES: usize = 8;
 
 pub(crate) fn frame_settling_can_progress(pending_keyboard_retry: bool) -> bool {
-    pending_keyboard_retry || has_ready_build_invalidations() || has_pending_layout_invalidations()
+    has_ready_build_invalidations() || has_pending_layout_invalidations()
+        || (pending_keyboard_retry && !CompostRuntime::with(|runtime| {
+            runtime.component_tree.focus_owner().awaiting_keyboard_effects()
+        }))
 }
 
 impl RuntimePendingWork {
@@ -201,6 +265,12 @@ pub(crate) fn resolve_profiler_output_path(config: &CompostConfig) -> PathBuf {
 /// Window creation options for desktop platforms.
 #[derive(Debug, Clone)]
 pub struct WindowConfig {
+    /// Requested initial client size in density-independent units on desktop.
+    pub initial_inner_size: Option<[crate::Dp; 2]>,
+    /// Requested initial desktop frame size, including system decorations.
+    pub initial_outer_size: Option<DesktopOuterSize>,
+    /// Smallest desktop frame size in density-independent units.
+    pub minimum_outer_size: Option<[crate::Dp; 2]>,
     /// Application identifier used to associate desktop windows with their launcher.
     pub application_id: Option<String>,
     /// Icon displayed by desktop window managers.
@@ -215,22 +285,84 @@ pub struct WindowConfig {
     pub transparent: bool,
     /// Whether the window is resizable.
     pub resizable: bool,
+    /// Appearance requested for the system window frame.
+    pub theme: Option<Theme>,
+}
+
+/// How to size a new desktop window, including its native decorations.
+#[derive(Debug, Clone, Copy)]
+pub enum DesktopOuterSize {
+    /// Size in density-independent units on the window's display.
+    Logical([crate::Dp; 2]),
+    /// Size and center the window within the primary display's usable area.
+    PrimaryWorkArea {
+        /// Target size in physical pixels before adding the frame allowance.
+        target_pixels: [u32; 2],
+        /// Extra space for frame pixels which extend beyond the visible window.
+        logical_frame_allowance: [crate::Dp; 2],
+    },
 }
 
 impl Default for WindowConfig {
     fn default() -> Self {
         Self {
+            initial_inner_size: None,
+            initial_outer_size: None,
+            minimum_outer_size: None,
             application_id: None,
             icon: None,
             decorations: true,
             integrated_titlebar: false,
-            transparent: true,
+            transparent: !desktop_window_controls_available(),
             resizable: true,
+            theme: None,
         }
     }
 }
 
 impl WindowConfig {
+    /// Chooses the native desktop frame. Desktop windows use it by default.
+    pub fn with_window_frame(mut self, enabled: bool) -> Self {
+        if desktop_window_controls_available() {
+            self.decorations = enabled;
+            self.integrated_titlebar = false;
+        }
+        self
+    }
+
+    /// Requests an initial desktop client size in logical units.
+    pub fn with_initial_inner_size(mut self, width: crate::Dp, height: crate::Dp) -> Self {
+        if desktop_window_controls_available()
+            && width.0.is_finite()
+            && width.0 > 0.0
+            && height.0.is_finite()
+            && height.0 > 0.0
+        {
+            self.initial_inner_size = Some([width, height]);
+            self.initial_outer_size = None;
+        }
+        self
+    }
+
+    /// Requests an initial desktop frame size, including the title bar and borders.
+    pub fn with_initial_outer_size(mut self, size: DesktopOuterSize) -> Self {
+        self.initial_outer_size = Some(size);
+        self.initial_inner_size = None;
+        self
+    }
+
+    /// Sets a desktop window's minimum size including its native decorations.
+    pub fn with_minimum_outer_size(mut self, width: crate::Dp, height: crate::Dp) -> Self {
+        self.minimum_outer_size = Some([width, height]);
+        self
+    }
+
+    /// Requests an appearance for the desktop window frame.
+    pub fn with_theme(mut self, theme: Theme) -> Self {
+        self.theme = Some(theme);
+        self
+    }
+
     /// Integrates the app bar with the desktop window. macOS keeps its native
     /// controls. Other desktops can draw window controls in the app bar.
     pub fn with_app_titlebar(mut self) -> Self {
@@ -344,7 +476,7 @@ pub struct Renderer<F> {
     keyboard_state: KeyboardState,
     ime_state: ImeState,
     ime_bridge_state: RendererImeBridgeState,
-    modules: Vec<Box<dyn RenderModule>>,
+    modules: Arc<Vec<Box<dyn RenderModule>>>,
     config: CompostConfig,
     accessibility_adapter: Option<AccessKitAdapter>,
     accessibility_active: bool,
@@ -370,6 +502,14 @@ pub struct Renderer<F> {
     pending_close_requested: bool,
     resize_in_progress: bool,
     pending_window_size: Option<winit::dpi::PhysicalSize<u32>>,
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    dialog_owner: Option<Arc<Window>>,
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    dialog_close_requested: bool,
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    dialog_relationship: Option<crate::owned_dialog::native::Relationship>,
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    owned_dialog: Option<Box<OwnedDialog>>,
     #[cfg(target_family = "wasm")]
     pending_web_inits: Rc<RefCell<Vec<(u64, RenderCore)>>>,
     #[cfg(target_family = "wasm")]
@@ -378,6 +518,14 @@ pub struct Renderer<F> {
     web_init_in_progress: bool,
     #[cfg(feature = "profiling")]
     pending_redraw_reasons: BTreeSet<RedrawReason>,
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+struct OwnedDialog {
+    id: u64,
+    on_close: crate::Callback,
+    content: Rc<crate::owned_dialog::desktop::DialogContent>,
+    renderer: Renderer<Box<dyn Fn()>>,
 }
 
 impl<F, Output> Renderer<F>
@@ -429,7 +577,7 @@ where
             entry_point,
             cursor_state,
             keyboard_state,
-            modules,
+            modules: Arc::new(modules),
             ime_state,
             ime_bridge_state,
             config,
@@ -452,6 +600,14 @@ where
             pending_close_requested: false,
             resize_in_progress: false,
             pending_window_size: None,
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            dialog_owner: None,
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            dialog_close_requested: false,
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            dialog_relationship: None,
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            owned_dialog: None,
             #[cfg(target_family = "wasm")]
             pending_web_inits: Rc::new(RefCell::new(Vec::new())),
             #[cfg(target_family = "wasm")]
@@ -505,7 +661,7 @@ where
             entry_point,
             cursor_state,
             keyboard_state,
-            modules,
+            modules: Arc::new(modules),
             ime_state,
             ime_bridge_state,
             config,
@@ -562,7 +718,7 @@ where
         let event_loop_proxy = event_loop.create_proxy();
         let android_back = crate::android::system_back::BackBridge::new(
             &android_app,
-            session.run(crate::dispatcher::register_current),
+            session.run(crate::dispatcher::current_session),
         );
         let android_platform_view_host =
             crate::android::platform_views::PlatformViewHost::new(&android_app);
@@ -579,7 +735,7 @@ where
             entry_point,
             cursor_state,
             keyboard_state,
-            modules,
+            modules: Arc::new(modules),
             ime_state,
             ime_bridge_state,
             config,
@@ -1007,6 +1163,7 @@ where
         flush_pending_focus_callbacks();
         timings.input += input_timer.elapsed();
         crate::component_tree::flush_pending_globally_positioned_callbacks();
+        crate::runtime::tick_frame_clock_after_input();
         let pending_keyboard_retry = pending_keyboard_retry
             || CompostRuntime::with(|runtime| runtime.component_tree.has_pending_focus_reveal());
 
@@ -1156,7 +1313,7 @@ where
         begin_frame_build_invalidations();
         // Tick frame-nanos receivers before build so their state writes are
         // consumed by the current recomposition pass.
-        tick_frame_clock();
+        tick_frame_clock(args.cursor_state.has_pending_events());
         // notify the windowing system before rendering
         // this will help winit to properly schedule and make assumptions about
         // its internal state
@@ -1164,14 +1321,14 @@ where
         // and tell runtime the new size
         CompostRuntime::with_mut(|rt| {
             rt.component_tree.begin_frame_diagnostics();
-            rt.window_size = args.app.size().into();
+            rt.window_size = args.app.scene_size().into();
         });
         // Build the component tree and measure time
         let mut build_tree_result = build_component_tree(entry_point);
         debug!("Component tree build mode: {:?}", build_tree_result.mode());
 
         // Compute draw commands
-        let screen_size: PxSize = args.app.size().into();
+        let screen_size: PxSize = args.app.scene_size().into();
         let (
             mut new_graph,
             mut window_requests,
@@ -1337,9 +1494,10 @@ where
             );
 
             if should_set_cursor {
-                args.app
-                    .window()
-                    .set_cursor(winit::window::Cursor::Icon(window_requests.cursor_icon));
+                args.app.window().set_cursor(winit::window::Cursor::Icon(
+                    crate::pointer_input::captured_mouse_cursor()
+                        .unwrap_or(window_requests.cursor_icon),
+                ));
             }
         }
 
@@ -1492,14 +1650,36 @@ where
         }
     }
 
+    fn next_timer_redraw(&mut self, now: Instant) -> Option<Instant> {
+        let _session = self.session.enter();
+        let surface_retry = self.app.as_mut()?.surface_retry_deadline(now);
+        let deadline = crate::time::next_deadline()
+            .into_iter()
+            .chain(surface_retry)
+            .min()
+            .filter(|deadline| {
+                if *deadline > now { return true; }
+                self.request_redraw_now();
+                false
+            });
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if let Some(dialog) = &mut self.owned_dialog {
+            return deadline.into_iter().chain(dialog.renderer.next_timer_redraw(now)).min();
+        }
+        deadline
+    }
+
     fn install_runtime_redraw_waker(&self) {
         let _session = self.session.enter();
         let Some(proxy) = self.event_loop_proxy.clone() else {
             clear_redraw_waker();
             return;
         };
+        let Some(window) = self.app.as_ref().map(|app| app.window().id()) else {
+            return;
+        };
         install_redraw_waker(Arc::new(move || {
-            let _ = proxy.send_event(RendererUserEvent::RuntimeRedrawWake);
+            let _ = proxy.send_event(RendererUserEvent::RuntimeRedrawWake(window));
         }));
     }
 
@@ -1517,9 +1697,10 @@ where
         let sample_count = self.config.sample_count;
         let transparent = self.config.window.transparent;
         let max_bindings = self.config.max_non_sampler_bindings;
+        let blend_space = crate::render_module::scene_blend_space(&self.modules);
         spawn_local(async move {
             let render_core =
-                RenderCore::new(window, sample_count, transparent, max_bindings).await;
+                RenderCore::new(window, sample_count, transparent, max_bindings, blend_space).await;
             pending_web_inits.borrow_mut().push((epoch, render_core));
             let _ = proxy.send_event(RendererUserEvent::WebInitReady(epoch));
         });
@@ -1544,7 +1725,7 @@ where
         }
 
         let mut context = PipelineContext::new(&mut render_core);
-        for module in &self.modules {
+        for module in self.modules.iter() {
             module.register_pipelines(&mut context);
         }
 
@@ -1595,6 +1776,8 @@ where
     // These keep behavior identical but reduce per-function complexity.
     fn handle_close_requested(&mut self, event_loop: &ActiveEventLoop) {
         let _session = self.session.enter();
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        self.finish_owned_dialog(event_loop, false);
         if let Some(context) = self.plugin_context(event_loop) {
             crate::plugin::plugins_shutdown(&context);
         }
@@ -1603,7 +1786,159 @@ where
         {
             warn!("Failed to save pipeline cache: {}", e);
         }
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if self.dialog_owner.is_some() {
+            self.dialog_close_requested = true;
+            return;
+        }
         event_loop.exit();
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    fn reconcile_owned_dialog(&mut self, event_loop: &ActiveEventLoop) {
+        use crate::owned_dialog::desktop::{self, DialogContent, Requests};
+
+        if self.dialog_owner.is_some() {
+            return;
+        }
+        let host = crate::local_runtime_resource::<Requests>();
+        let pending = host.first();
+        if let Some(dialog) = self.owned_dialog.as_mut()
+            && let Some((id, request)) = pending.as_ref()
+            && dialog.id == *id
+        {
+            dialog.on_close = request.on_close;
+            dialog.content.update(request.content.clone());
+            if let Some(app) = dialog.renderer.app.as_ref()
+                && dialog.renderer.config.window_title != request.title
+            {
+                app.window().set_title(&request.title);
+                dialog
+                    .renderer
+                    .config
+                    .window_title
+                    .clone_from(&request.title);
+            }
+            dialog.renderer.about_to_wait(event_loop);
+            if dialog.renderer.dialog_close_requested {
+                self.finish_owned_dialog(event_loop, true);
+            }
+            return;
+        }
+        self.finish_owned_dialog(event_loop, false);
+
+        let Some((id, request)) = pending else {
+            return;
+        };
+        let Some(owner) = self.app.as_ref().map(RenderCore::window_arc) else {
+            return;
+        };
+        let content = Rc::new(DialogContent::new(request.content));
+        let build_content = content.clone();
+        let entry_point: Box<dyn Fn()> = Box::new(move || {
+            desktop::dialog_root(build_content.clone());
+        });
+        let parent = crate::session::current_session_identity().expect("active dialog owner");
+        let session = crate::RuntimeSession::new();
+        session.run(|| desktop::set_parent_session(parent));
+        let mut config = self.config.clone();
+        config.window_title = request.title;
+        config.window = config
+            .window
+            .with_window_frame(true)
+            .with_initial_inner_size(request.width, request.height);
+        config.window.resizable = true;
+        config.window.transparent = false;
+        let mut renderer = Renderer {
+            session,
+            app: None,
+            entry_point,
+            cursor_state: CursorState::default(),
+            keyboard_state: KeyboardState::default(),
+            ime_state: ImeState::default(),
+            ime_bridge_state: RendererImeBridgeState::default(),
+            modules: self.modules.clone(),
+            config,
+            accessibility_adapter: None,
+            accessibility_active: false,
+            event_loop_proxy: self.event_loop_proxy.clone(),
+            #[cfg(target_os = "windows")]
+            windows_platform_views: None,
+            #[cfg(target_os = "linux")]
+            linux_platform_views: None,
+            #[cfg(target_os = "macos")]
+            macos_platform_views: Rc::default(),
+            #[cfg(target_os = "macos")]
+            macos_titlebar: macos_titlebar::TitleBarInput::default(),
+            pending_desktop_window_action: Rc::default(),
+            frame_index: 0,
+            redraw_request_pending: Arc::new(AtomicBool::new(false)),
+            pending_close_requested: false,
+            resize_in_progress: false,
+            pending_window_size: None,
+            dialog_owner: Some(owner.clone()),
+            dialog_close_requested: false,
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            dialog_relationship: None,
+            owned_dialog: None,
+            #[cfg(feature = "profiling")]
+            pending_redraw_reasons: BTreeSet::new(),
+        };
+        renderer.resumed(event_loop);
+        if let Some(app) = renderer.app.as_ref() {
+            let child = renderer
+                .session
+                .run(|| crate::session::current_session_identity().expect("active dialog session"));
+            crate::runtime::register_owned_dialog_observer(child);
+            if let Some(relationship) = &renderer.dialog_relationship {
+                relationship.activate(&owner, app.window());
+            }
+            self.owned_dialog = Some(Box::new(OwnedDialog {
+                id,
+                on_close: request.on_close,
+                content,
+                renderer,
+            }));
+        } else {
+            host.remove(id);
+            request.on_close.call();
+        }
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    fn finish_owned_dialog(&mut self, event_loop: &ActiveEventLoop, notify_owner: bool) {
+        use crate::owned_dialog::desktop::Requests;
+
+        let _session = self.session.enter();
+        let Some(mut dialog) = self.owned_dialog.take() else {
+            return;
+        };
+        let child = dialog
+            .renderer
+            .session
+            .run(|| crate::session::current_session_identity().expect("active dialog session"));
+        crate::runtime::unregister_owned_dialog_observer(child);
+        let owner = dialog.renderer.dialog_owner.clone();
+        if let (Some(owner), Some(app), Some(relationship)) = (
+            owner.as_ref(),
+            dialog.renderer.app.as_ref(),
+            dialog.renderer.dialog_relationship.take(),
+        ) {
+            relationship.detach(owner, app.window());
+        }
+        if !dialog.renderer.dialog_close_requested {
+            dialog.renderer.handle_close_requested(event_loop);
+        }
+        let id = dialog.id;
+        let on_close = dialog.on_close;
+        drop(dialog);
+        if notify_owner {
+            crate::local_runtime_resource::<Requests>().remove(id);
+            on_close.call();
+        }
+        if let Some(owner) = owner {
+            owner.focus_window();
+        }
     }
 
     fn apply_window_drag(&mut self, window: &Window, _request: WindowDragRequest) {
@@ -1768,9 +2103,7 @@ where
 
     fn handle_cursor_left(&mut self) {
         let _session = self.session.enter();
-        // Clear cursor position when it leaves the window
-        // This also set the position to None
-        self.cursor_state.clear();
+        self.cursor_state.update_position(None);
         debug!("Cursor left the window");
     }
 
@@ -1871,6 +2204,8 @@ where
         if self.resize_in_progress {
             return;
         }
+        #[cfg(target_os = "windows")]
+        let delta = windows_wheel::apply_system_scroll_amount(delta);
         let scroll = ScrollEventContent::from_wheel(delta);
         let discrete = crate::scroll::is_discrete_platform_wheel(&scroll);
         if !scroll.delta_x.is_finite()
@@ -2083,6 +2418,10 @@ where
         #[cfg(feature = "profiling")]
         let frame_timer = Instant::now();
         crate::window_insets::platform::refresh(app.window(), event_loop);
+        #[cfg(not(target_os = "linux"))]
+        crate::local_runtime_resource::<SystemTheme>()
+            .value
+            .set_if_changed(app.window().theme());
         app.resize_if_needed();
         let accessibility_enabled =
             self.accessibility_adapter.is_some() && self.accessibility_active;
@@ -2286,8 +2625,18 @@ where
             .with_window_icon(self.config.window.icon.clone())
             .with_decorations(self.config.window.decorations)
             .with_resizable(self.config.window.resizable)
+            .with_theme(self.config.window.theme)
             .with_transparent(self.config.window.transparent)
             .with_visible(false); // Hide initially for AccessKit
+        let window_attributes = match self.config.window.initial_inner_size {
+            Some([width, height])
+                if desktop_window_controls_available()
+                    && self.config.window.initial_outer_size.is_none() =>
+            {
+                window_attributes.with_inner_size(winit::dpi::LogicalSize::new(width.0, height.0))
+            }
+            _ => window_attributes,
+        };
         #[cfg(target_os = "windows")]
         let window_attributes = {
             use winit::platform::windows::WindowAttributesExtWindows;
@@ -2347,6 +2696,12 @@ where
                 window_attributes.with_append(true)
             }
         };
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        let window_attributes = if let Some(owner) = &self.dialog_owner {
+            crate::owned_dialog::native::attributes(owner, window_attributes)
+        } else {
+            window_attributes
+        };
         let window = match event_loop.create_window(window_attributes) {
             Ok(window) => Arc::new(window),
             Err(err) => {
@@ -2359,6 +2714,20 @@ where
         if let Some(icon) = &self.config.window.icon {
             windows_icon::install_class_icon(&window, icon);
         }
+
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if let Some(owner) = &self.dialog_owner {
+            match crate::owned_dialog::native::Relationship::attach(owner, &window) {
+                Ok(relationship) => self.dialog_relationship = Some(relationship),
+                Err(error) => {
+                    tracing::warn!(%error, "Failed to attach the owned dialog window");
+                    return;
+                }
+            }
+        }
+
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        desktop_geometry::configure(&window, &self.config.window);
 
         // Initialize AccessKit adapter BEFORE showing the window
         if let Some(proxy) = self.event_loop_proxy.clone() {
@@ -2407,6 +2776,7 @@ where
                 self.config.sample_count,
                 self.config.window.transparent,
                 self.config.max_non_sampler_bindings,
+                crate::render_module::scene_blend_space(&self.modules),
                 #[cfg(target_os = "windows")]
                 self.windows_platform_views.clone(),
             ));
@@ -2416,18 +2786,18 @@ where
             render_core.set_ios_platform_views(self.ios_platform_views.clone());
             #[cfg(target_os = "macos")]
             render_core.set_macos_platform_views(self.macos_platform_views.clone());
-            #[cfg(target_os = "windows")]
-            render_core.set_windows_platform_views(self.windows_platform_views.clone());
             #[cfg(target_os = "linux")]
             render_core.set_linux_platform_views(self.linux_platform_views.clone());
 
             // Register pipelines
             let mut context = PipelineContext::new(&mut render_core);
-            for module in &self.modules {
+            for module in self.modules.iter() {
                 module.register_pipelines(&mut context);
             }
 
             self.app = Some(render_core);
+            #[cfg(target_os = "linux")]
+            refresh_linux_system_theme();
             self.apply_pending_window_size();
             self.install_runtime_redraw_waker();
             #[cfg(feature = "profiling")]
@@ -2500,8 +2870,15 @@ where
         self.pending_redraw_reasons.clear();
     }
 
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        self.finish_owned_dialog(event_loop, false);
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let _session = self.session.enter();
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        self.reconcile_owned_dialog(event_loop);
         #[cfg(target_os = "linux")]
         if self
             .linux_platform_views
@@ -2516,29 +2893,83 @@ where
         } else if let Some(app) = self.app.as_ref() {
             crate::window_insets::platform::refresh(app.window(), event_loop);
         }
-        #[cfg(target_os = "ios")]
-        {
-            let flow = if self.redraw_request_pending.load(Ordering::Acquire) {
-                ControlFlow::Poll
-            } else {
-                ControlFlow::Wait
-            };
-            event_loop.set_control_flow(flow);
-        }
+        let deadline = self.next_timer_redraw(Instant::now());
+        let flow = if cfg!(target_os = "ios") && self.redraw_request_pending.load(Ordering::Acquire) {
+            ControlFlow::Poll
+        } else {
+            deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
+        };
+        event_loop.set_control_flow(flow);
     }
 
     #[tracing::instrument(level = "debug", skip(self, event_loop))]
     fn window_event(
         &mut self,
         event_loop: &ActiveEventLoop,
-        _window_id: WindowId,
+        window_id: WindowId,
         event: WindowEvent,
     ) {
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if let Some(dialog) = self.owned_dialog.as_mut()
+            && dialog
+                .renderer
+                .app
+                .as_ref()
+                .is_some_and(|app| app.window().id() == window_id)
+        {
+            if matches!(event, WindowEvent::Destroyed) {
+                self.finish_owned_dialog(event_loop, true);
+                return;
+            }
+            dialog.renderer.window_event(event_loop, window_id, event);
+            if dialog.renderer.dialog_close_requested {
+                self.finish_owned_dialog(event_loop, true);
+            }
+            return;
+        }
+        if self
+            .app
+            .as_ref()
+            .is_some_and(|app| app.window().id() != window_id)
+        {
+            return;
+        }
         let _session = self.session.enter();
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if matches!(event, WindowEvent::Destroyed) {
+            self.finish_owned_dialog(event_loop, false);
+        }
         if self.pending_close_requested {
             self.pending_close_requested = false;
             self.handle_close_requested(event_loop);
             return;
+        }
+
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if let Some(dialog) = &self.owned_dialog {
+            match event {
+                WindowEvent::Focused(true)
+                | WindowEvent::MouseInput {
+                    state: winit::event::ElementState::Pressed,
+                    ..
+                } => {
+                    if let Some(app) = &dialog.renderer.app {
+                        app.window().focus_window();
+                    }
+                    return;
+                }
+                WindowEvent::CursorMoved { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::Ime(_)
+                | WindowEvent::Touch(_)
+                | WindowEvent::PinchGesture { .. }
+                | WindowEvent::PanGesture { .. }
+                | WindowEvent::RotationGesture { .. }
+                | WindowEvent::DoubleTapGesture { .. } => return,
+                _ => {}
+            }
         }
 
         // Forward event to AccessKit adapter
@@ -2551,6 +2982,12 @@ where
         #[cfg(feature = "profiling")]
         let mut redraw_reasons = Vec::new();
         match event {
+            WindowEvent::ThemeChanged(theme) => {
+                crate::local_runtime_resource::<SystemTheme>()
+                    .value
+                    .set_if_changed(Some(theme));
+                request_redraw = true;
+            }
             WindowEvent::CloseRequested => {
                 self.handle_close_requested(event_loop);
             }
@@ -2567,12 +3004,7 @@ where
                 }
             }
             WindowEvent::Occluded(occluded) => {
-                #[cfg(target_os = "linux")]
-                {
-                    request_redraw = !occluded;
-                }
-                #[cfg(not(target_os = "linux"))]
-                let _ = occluded;
+                request_redraw = !occluded;
             }
             WindowEvent::CursorMoved {
                 device_id: _,
@@ -2697,6 +3129,8 @@ where
                     self.handle_resized(size);
                 }
                 if let Some(app) = self.app.as_ref() {
+                    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+                    desktop_geometry::apply_minimum(app.window(), &self.config.window);
                     self.update_native_window_shape(app.window());
                 }
                 request_redraw = true;
@@ -2764,6 +3198,13 @@ where
                 redraw_reasons.push(RedrawReason::ImeEvent);
             }
             WindowEvent::Focused(focused) => {
+                if !focused {
+                    crate::pointer_input::cancel_mouse_capture();
+                }
+                #[cfg(target_os = "linux")]
+                if focused {
+                    refresh_linux_system_theme();
+                }
                 #[cfg(target_os = "linux")]
                 if !focused && let Some(host) = &self.linux_platform_views {
                     host.borrow_mut().clear_input();
@@ -2821,13 +3262,38 @@ where
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: RendererUserEvent) {
+        let window_id = match &event {
+            RendererUserEvent::RuntimeRedrawWake(window) => Some(*window),
+            RendererUserEvent::AccessKit(event) => Some(event.window_id),
+            #[cfg(target_family = "wasm")]
+            RendererUserEvent::WebInitReady(_) => None,
+        };
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if let Some(dialog) = self.owned_dialog.as_mut()
+            && dialog
+                .renderer
+                .app
+                .as_ref()
+                .is_some_and(|app| Some(app.window().id()) == window_id)
+        {
+            dialog.renderer.user_event(event_loop, event);
+            return;
+        }
+        if let Some(window_id) = window_id
+            && self
+                .app
+                .as_ref()
+                .is_some_and(|app| app.window().id() != window_id)
+        {
+            return;
+        }
         let _session = self.session.enter();
         use accesskit_winit::WindowEvent as AccessKitWindowEvent;
         #[cfg(not(target_family = "wasm"))]
         let _ = event_loop;
 
         match event {
-            RendererUserEvent::RuntimeRedrawWake => {
+            RendererUserEvent::RuntimeRedrawWake(_) => {
                 // A frame can consume invalidations before their queued wake arrives.
                 let pending = RuntimePendingWork::capture(false);
                 if !pending.requires_redraw() {
@@ -2852,6 +3318,14 @@ where
                         self.send_accessibility_update();
                     }
                     AccessKitWindowEvent::ActionRequested(action_request) => {
+                        #[cfg(any(
+                            target_os = "windows",
+                            target_os = "linux",
+                            target_os = "macos"
+                        ))]
+                        if self.owned_dialog.is_some() {
+                            return;
+                        }
                         // Dispatch action to the appropriate component handler
                         let handled = CompostRuntime::with_mut(|runtime| {
                             let (tree, metadatas, focus_owner) =
@@ -3196,7 +3670,7 @@ mod tests {
         }
 
         let probe = ColdProbe::default();
-        let mut session = UiTest::new().content(|| cold_geometry_fixture(probe.clone()));
+        let mut session = UiTest::new().viewport(800, 600).content(|| cold_geometry_fixture(probe.clone()));
         let _guard = WakerGuard;
         crate::runtime::install_redraw_waker(std::sync::Arc::new({
             let wakes = probe.wakes.clone();

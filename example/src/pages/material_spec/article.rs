@@ -23,9 +23,9 @@ use compost_foundation::modifier::{
     ClickableArgs, InteractionState, ModifierExt as _, Padding, SemanticsArgs,
 };
 use compost_ui::{
-    Callback, Dp, LayoutCoordinates, Modifier, Px, PxPosition, RenderSlot, State, accesskit::Role,
-    compost, focus, launch, modifier::FocusModifierExt as _, remember, use_context,
-    with_frame_time,
+    Callback, Color, Dp, LayoutCoordinates, Modifier, Px, PxPosition, RenderSlot, State,
+    accesskit::Role, compost, focus, launch, modifier::FocusModifierExt as _, remember,
+    use_context, with_frame_time,
 };
 
 use crate::res::I18N;
@@ -106,9 +106,52 @@ pub(super) fn article(
         "ui-specs"
     };
     let selected = remember(|| initial_page);
+    let chapter = remember(|| initial_page);
+    let chapter_motion = remember(|| (1.0_f32, Dp::ZERO));
+    let target = selected.get();
+    launch(target, async move {
+        let from = chapter.get();
+        if from == target {
+            chapter_motion.set_if_changed((1.0, Dp::ZERO));
+            return;
+        }
+        let index = |page| ARTICLE_TAB_TITLES.iter().position(|title| *title == page);
+        let direction = if index(target) > index(from) {
+            1.0
+        } else {
+            -1.0
+        };
+        let (start_alpha, start_offset) = chapter_motion.get();
+        let mut started = None;
+        loop {
+            let finished = with_frame_time(|now| {
+                let elapsed = now.saturating_duration_since(*started.get_or_insert(now));
+                let progress = (elapsed.as_secs_f32() / 0.1).min(1.0);
+                let eased = article_tab_visual::emphasized_decelerate(progress);
+                let end_offset = -10.0 * direction;
+                chapter_motion.set_if_changed((
+                    start_alpha * (1.0 - eased),
+                    Dp(start_offset.0 + (end_offset - start_offset.0) * f64::from(eased)),
+                ));
+                progress >= 1.0
+            })
+            .await;
+            if finished {
+                break;
+            }
+        }
+        chapter.set(target);
+        chapter_motion.set((0.0, Dp(10.0 * direction)));
+        article_tab_visual::fade_in(|progress| {
+            chapter_motion
+                .set_if_changed((progress, Dp(10.0 * direction * f64::from(1.0 - progress))));
+        })
+        .await;
+    });
+    let chapter = chapter.get();
     let alternate = pages
         .as_ref()
-        .and_then(|pages| pages.iter().find(|page| page.title == selected.get()));
+        .and_then(|pages| pages.iter().find(|page| page.title == chapter));
     let (sections, intro, hero) = if let Some(page) = alternate {
         (page.sections.clone(), page.intro, None)
     } else {
@@ -121,10 +164,10 @@ pub(super) fn article(
         hero,
         intro,
         compact_content_inset,
-        page: selected.get(),
+        page: chapter,
         section_heading_level: page_heading_levels
             .as_ref()
-            .and_then(|levels| levels.get(selected.get()))
+            .and_then(|levels| levels.get(chapter))
             .copied()
             .unwrap_or(2),
     };
@@ -137,13 +180,40 @@ pub(super) fn article(
         }
         data.set(current);
     }
+    let entrance = remember(|| 0.0_f32);
+    launch(
+        (),
+        article_tab_visual::fade_in(move |progress| {
+            entrance.set_if_changed(progress);
+        }),
+    );
+    let theme = use_context::<MaterialTheme>().expect("MaterialTheme must be provided");
+    let background = theme.with(|theme| {
+        if theme.color_scheme.is_dark {
+            theme.color_scheme.surface
+        } else {
+            BACKGROUND
+        }
+    });
     surface()
-        .style(BACKGROUND.into())
+        .style(background.into())
         .modifier(Modifier::new().fill_max_size())
         .child(move || {
-            lazy_sections::viewport(data, selected, scroll, width)
-                .pages_optional(pages.clone())
-                .route_optional(route.clone());
+            let opacity = entrance.get();
+            let pages = pages.clone();
+            let route = route.clone();
+            boxed()
+                .modifier(
+                    Modifier::new()
+                        .fill_max_size()
+                        .alpha(opacity)
+                        .offset(Dp::ZERO, Dp(10.0 * f64::from(1.0 - opacity))),
+                )
+                .children(move || {
+                    lazy_sections::viewport(data, selected, scroll, width, chapter_motion)
+                        .pages_optional(pages.clone())
+                        .route_optional(route.clone());
+                });
         });
 }
 
@@ -321,13 +391,23 @@ fn article_footer_link(
     } else {
         "ui-up-next"
     };
+    let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
+    let (panel, ink) = if scheme.is_dark {
+        if previous {
+            (scheme.secondary_container, scheme.on_secondary_container)
+        } else {
+            (scheme.surface_container_low, scheme.on_surface)
+        }
+    } else {
+        (srgb(248, 241, 246), INK)
+    };
     let corner = RoundedCorner::manual(Dp(24.0), 2.0);
     boxed()
         .modifier(
             Modifier::new()
                 .weight(1.0)
                 .background_with_shape(
-                    srgb(248, 241, 246),
+                    panel,
                     Shape::RoundedRectangle {
                         top_left: corner,
                         top_right: corner,
@@ -381,30 +461,33 @@ fn article_footer_link(
                                 .painter(filled::ARROW_RIGHT_ALT_SVG)
                                 .rotation(180.0)
                                 .size(Dp(24.0))
-                                .tint(INK);
+                                .tint(ink);
                         }
                         text(I18N.text(label))
                             .style(type_style(16.0, 24.0))
-                            .color(INK);
+                            .color(ink);
                         if !previous {
                             icon()
                                 .painter(filled::ARROW_RIGHT_ALT_SVG)
                                 .size(Dp(24.0))
-                                .tint(INK);
+                                .tint(ink);
                         }
                     });
                 gap(Dp(8.0));
                 text(I18N.text(&(title)))
                     .style(type_style(24.0, 32.0))
-                    .color(INK);
+                    .color(ink);
             });
         });
+}
+
+fn article_header_width(viewport: Dp) -> Dp {
+    Dp(viewport.0.min(1760.0))
 }
 
 #[compost]
 fn article_tabs(
     selected: State<&'static str>,
-    scroll: State<ScrollableController>,
     pages: Option<Vec<ArticlePage>>,
     pinned: Option<State<bool>>,
 ) {
@@ -414,7 +497,12 @@ fn article_tabs(
     } else {
         remember(|| false)
     };
-    // Preserve the inline flow extent when the pinned navigation contracts.
+    let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
+    let background = if scheme.is_dark {
+        scheme.surface
+    } else {
+        BACKGROUND
+    };
     boxed()
         .alignment(Alignment::TopCenter)
         .modifier(
@@ -435,7 +523,7 @@ fn article_tabs(
                     .fill_max_width()
                     .height(Dp(if pinned.get() { 72.0 } else { 88.0 }))
                     .background_with_shape(
-                        BACKGROUND,
+                        background,
                         Shape::RoundedRectangle {
                             top_left: RoundedCorner::manual(Dp::ZERO, 2.0),
                             top_right: RoundedCorner::manual(Dp::ZERO, 2.0),
@@ -444,14 +532,13 @@ fn article_tabs(
                         },
                     ),
             );
-            article_tab_row(selected, scroll, width, pinned).pages_optional(pages.clone());
+            article_tab_row(selected, width, pinned).pages_optional(pages.clone());
         });
 }
 
 #[compost]
 fn article_tab_row(
     selected: State<&'static str>,
-    scroll: State<ScrollableController>,
     width: State<Dp>,
     pinned: State<bool>,
     pages: Option<Vec<ArticlePage>>,
@@ -528,7 +615,7 @@ fn article_tab_row(
         .children(move || {
             if previous {
                 article_navigation_arrow(
-                    selected, scroll, horizontal, width, pinned, contents, navigation, true,
+                    selected, horizontal, width, pinned, contents, navigation, true,
                 );
                 spacer().modifier(Modifier::new().width(Dp(8.0)));
             }
@@ -536,7 +623,7 @@ fn article_tab_row(
                 .modifier(
                     Modifier::new()
                         .width(Dp::from(viewport_width))
-                        .height(Dp(if pinned.get() { 63.0 } else { 79.0 })),
+                        .height(article_tab_height(pinned.get())),
                 )
                 .children(move || {
                     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
@@ -551,11 +638,17 @@ fn article_tab_row(
                                     ..Default::default()
                                 },
                             )
-                            .background_with_shape(srgb(248, 241, 246), Shape::CAPSULE),
+                            .background_with_shape(
+                                if scheme.is_dark {
+                                    scheme.surface_container_low
+                                } else {
+                                    srgb(248, 241, 246)
+                                },
+                                Shape::CAPSULE,
+                            ),
                     );
                     article_tab_strip(
                         selected,
-                        scroll,
                         horizontal,
                         pinned,
                         contents,
@@ -568,14 +661,18 @@ fn article_tab_row(
             if next {
                 spacer().modifier(Modifier::new().width(Dp(8.0)));
                 article_navigation_arrow(
-                    selected, scroll, horizontal, width, pinned, contents, navigation, false,
+                    selected, horizontal, width, pinned, contents, navigation, false,
                 );
             }
         });
 }
 
+fn article_tab_height(pinned: bool) -> Dp {
+    Dp(if pinned { 63.0 } else { 79.0 })
+}
+
 fn article_tab_width(width: Dp, pinned: bool) -> Px {
-    let available = (width.0 - 16.0).max(0.0);
+    let available = (article_header_width(width).0 - 16.0).max(0.0);
     Dp(if pinned {
         available.min(1024.0)
     } else {
@@ -655,7 +752,6 @@ fn adjacent_article_tab(selected: &str, available: [bool; 4], previous: bool) ->
 #[compost]
 fn article_navigation_arrow(
     selected: State<&'static str>,
-    scroll: State<ScrollableController>,
     horizontal: State<ScrollableController>,
     width: State<Dp>,
     pinned: State<bool>,
@@ -663,12 +759,21 @@ fn article_navigation_arrow(
     navigation: State<ArticleNavigationState>,
     previous: bool,
 ) {
+    let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     icon_button()
         .standard()
-        .modifier(Modifier::new().size(Dp(48.0), Dp(if pinned.get() { 63.0 } else { 79.0 })))
+        .modifier(Modifier::new().size(Dp(48.0), article_tab_height(pinned.get())))
         .shape(Shape::CAPSULE)
-        .color(srgb(248, 241, 246))
-        .content_color(srgb(77, 66, 86))
+        .color(if scheme.is_dark {
+            scheme.surface_container_low
+        } else {
+            srgb(248, 241, 246)
+        })
+        .content_color(if scheme.is_dark {
+            scheme.on_surface_variant
+        } else {
+            srgb(77, 66, 86)
+        })
         .icon(if previous {
             filled::ARROW_BACK_SVG
         } else {
@@ -693,7 +798,6 @@ fn article_navigation_arrow(
             let sizes = article_tab_sizes(minimums, available, Px(viewport));
             reveal_article_tab(horizontal, sizes, target, Px(viewport), false);
             selected.set(ARTICLE_TAB_TITLES[target]);
-            scroll.with_mut(|scroll| scroll.set_scroll_position(PxPosition::ZERO));
             if (previous && target == first) || (!previous && target == last) {
                 focus_article_tab(navigation, target);
             } else {
@@ -705,7 +809,6 @@ fn article_navigation_arrow(
 #[compost]
 fn article_tab_strip(
     selected: State<&'static str>,
-    scroll: State<ScrollableController>,
     horizontal: State<ScrollableController>,
     pinned: State<bool>,
     contents: State<[Dp; 4]>,
@@ -760,6 +863,7 @@ fn article_tab_strip(
         .children(move || {
             let sizes =
                 article_tab_sizes(article_tab_minimums(contents), available, viewport_width);
+            let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
             for (index, label) in ARTICLE_TAB_TITLES.into_iter().enumerate() {
                 if !available[index] {
                     continue;
@@ -769,23 +873,43 @@ fn article_tab_strip(
                 let (hovered, pressed) =
                     interaction.with(|value| (value.is_hovered(), value.is_pressed()));
                 let focus_visible = article_tab_focus_visible(navigation, index);
+                let foreground = if scheme.is_dark {
+                    if active {
+                        scheme.on_secondary_container
+                    } else {
+                        scheme.on_surface_variant
+                    }
+                } else {
+                    article_tab_visual::foreground(active, hovered, pressed)
+                };
+                let opacity = if pressed {
+                    0.12
+                } else if hovered {
+                    0.08
+                } else {
+                    0.0
+                };
+                let background = if scheme.is_dark {
+                    Color::new(foreground.r, foreground.g, foreground.b, opacity)
+                } else {
+                    article_tab_visual::background(false, hovered, pressed)
+                };
+                let selection = if scheme.is_dark {
+                    let color = scheme.secondary_container;
+                    Color::new(color.r, color.g, color.b, progress[index])
+                } else {
+                    article_tab_visual::pill_color(progress[index], hovered, pressed)
+                };
                 boxed()
                     .alignment(Alignment::Center)
                     .modifier(article_tab_visual::focus_modifier(
                         article_tab_modifier(
                             Modifier::new()
                                 .width(Dp::from(sizes[index]))
-                                .height(Dp(if pinned.get() { 63.0 } else { 79.0 }))
-                                .background_with_shape(
-                                    article_tab_visual::background(false, hovered, pressed),
-                                    Shape::CAPSULE,
-                                )
+                                .height(article_tab_height(pinned.get()))
+                                .background_with_shape(background, Shape::CAPSULE)
                                 .background_with_scaled_shape(
-                                    article_tab_visual::pill_color(
-                                        progress[index],
-                                        hovered,
-                                        pressed,
-                                    ),
+                                    selection,
                                     Shape::CAPSULE,
                                     [0.32 + 0.68 * progress[index], 1.0],
                                 ),
@@ -794,9 +918,6 @@ fn article_tab_strip(
                             Callback::new(move || {
                                 super::article_navigation::focus_article_tab(navigation, index);
                                 selected.set(label);
-                                scroll.with_mut(|scroll| {
-                                    scroll.set_scroll_position(PxPosition::ZERO)
-                                });
                                 focus::defer_keyboard_until_layout();
                             }),
                             Some(interaction),
@@ -826,7 +947,7 @@ fn article_tab_strip(
                                 icon()
                                     .painter(article_tab_visual::asset(index, active))
                                     .size(Dp(24.0))
-                                    .tint(article_tab_visual::foreground(active, hovered, pressed));
+                                    .tint(foreground);
                                 spacer().modifier(Modifier::new().width(Dp(8.0)));
                                 text(I18N.text(label))
                                     .style(compost_components::md3::theme::TextStyle {
@@ -836,9 +957,7 @@ fn article_tab_strip(
                                         font_weight: 500,
                                         ..type_style(16.0, 24.0)
                                     })
-                                    .color(article_tab_visual::foreground(
-                                        active, hovered, pressed,
-                                    ));
+                                    .color(foreground);
                             });
                     });
             }

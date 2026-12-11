@@ -10,6 +10,50 @@ use super::{FloatRect, scaled_box};
 
 type ObservedInput = (bool, Option<PxPosition>, Option<PxPosition>, f32, bool);
 
+#[derive(Clone, PartialEq)]
+struct ScrollContents(State<PxPosition>);
+
+impl crate::modifier::LayoutModifier for ScrollContents {
+    fn measure(
+        &self,
+        input: &crate::modifier::LayoutModifierInput<'_>,
+        child: &mut dyn crate::modifier::LayoutModifierChild,
+    ) -> Result<LayoutResult, crate::MeasurementError> {
+        child.measure(&Constraint::new(
+            crate::AxisConstraint::exact(Px(80)),
+            crate::AxisConstraint::exact(Px(140)),
+        ))?;
+        child.place(input.placement(|| self.0.get()));
+        Ok(LayoutResult::new(ComputedData { width: Px(80), height: Px(40) }))
+    }
+}
+
+#[crate::compost]
+fn content_observer_fixture(probe: GeometryProbe) {
+    let origin = crate::remember(|| PxPosition::ZERO);
+    probe.child_offset.set(Some(origin));
+    layout(Stack).modifier(
+        Modifier::new().push_layout(ScrollContents(origin))
+            .on_content_layout_coordinates(probe.coordinates.recorder())
+    );
+}
+
+#[test]
+fn content_coordinates_follow_inner_placement_inside_a_stationary_viewport() {
+    let probe = GeometryProbe::default();
+    let mut ui = UiTest::new().viewport(80, 40).content(|| content_observer_fixture(probe.clone()));
+    ui.frame();
+    let offset = PxPosition::from_f32_xy(0.0, -38.5);
+    probe.child_offset.get().unwrap().set(offset);
+    ui.frame();
+    ui.frame();
+    let observations = probe.coordinates.get();
+    assert_eq!(observations.len(), 2);
+    assert_eq!(observations[0].local_to_window.translation(), PxPosition::ZERO);
+    assert_eq!(observations[1].local_to_window.translation(), offset);
+    assert_eq!(observations[1].local_size, crate::PxSize::new(Px(80), Px(140)));
+}
+
 #[derive(Clone, Default, PartialEq)]
 struct GeometryProbe {
     visible_bounds: crate::testing::TestProbe<Vec<Option<FloatRect>>>,
@@ -39,9 +83,10 @@ impl LayoutPolicy for SizeOnlyRoot {
         &self,
         scope: &mut MeasureScope<'_>,
     ) -> Result<LayoutResult, crate::MeasurementError> {
+        let constraint = scope.parent_constraint();
         let mut result = LayoutResult::new(ComputedData {
-            width: Px(300),
-            height: Px(200),
+            width: constraint.width().clamp(Px(300)),
+            height: constraint.height().clamp(Px(200)),
         });
         if self.0.get() {
             let child = scope.children()[0].measure(scope, &Constraint::NONE)?;
@@ -332,9 +377,10 @@ impl LayoutPolicy for SpaceContent {
         let size = self.1.get();
         let child =
             scope.children()[0].measure(scope, &Constraint::exact(size.width, size.height))?;
+        let constraint = scope.parent_constraint();
         let mut result = LayoutResult::new(ComputedData {
-            width: Px(300),
-            height: Px(200),
+            width: constraint.width().clamp(Px(300)),
+            height: constraint.height().clamp(Px(200)),
         });
         if self.0.get() {
             result.place_child(child, PxPosition::from_f32_xy(10.25, 20.5));
@@ -632,6 +678,20 @@ impl crate::PlacementModifierNode for StateTranslation {
     }
 }
 
+#[derive(Clone, PartialEq)]
+struct LooseOverlay;
+
+impl LayoutPolicy for LooseOverlay {
+    fn measure(&self, scope: &mut MeasureScope<'_>) -> Result<LayoutResult, crate::MeasurementError> {
+        let mut result = LayoutResult::new(ComputedData::min_from_constraint(scope.parent_constraint().as_ref()));
+        for index in 0..scope.children().len() {
+            let child = scope.measure_at(index, &Constraint::NONE)?;
+            result.place_child(child, PxPosition::ZERO);
+        }
+        Ok(result)
+    }
+}
+
 #[crate::compost]
 fn observer_follow_fixture(probe: GeometryProbe) {
     let source = crate::remember(|| PxPosition::ZERO);
@@ -641,7 +701,7 @@ fn observer_follow_fixture(probe: GeometryProbe) {
         height: Px(10),
     });
     probe.parent_offset.set(Some(source));
-    layout(Stack).child(move || {
+    layout(LooseOverlay).child(move || {
         let input = probe.input.clone();
         scaled_box(0.625).child(move || {
             crate::layout::layout(SizeOnlyContent(size)).modifier(
@@ -842,9 +902,10 @@ impl LayoutPolicy for Anchor {
         scope: &mut MeasureScope<'_>,
     ) -> Result<LayoutResult, crate::MeasurementError> {
         let child = scope.children()[0].measure(scope, &Constraint::exact(Px(150), Px(35)))?;
+        let constraint = scope.parent_constraint();
         let mut result = LayoutResult::new(ComputedData {
-            width: Px(300),
-            height: Px(200),
+            width: constraint.width().clamp(Px(300)),
+            height: constraint.height().clamp(Px(200)),
         });
         result.place_child(child, PxPosition::from_f32_xy(10.25, 20.5));
         Ok(result)
@@ -992,6 +1053,159 @@ fn dynamic_ancestor_scale_updates_unobserved_pointer_coordinates_and_scroll_unit
             "Local scroll units at scale {scale}"
         );
     }
+}
+
+struct RotatedImage;
+
+impl crate::SemanticsModifierNode for RotatedImage {
+    fn apply(
+        &self,
+        node: &mut crate::AccessibilityNode,
+        _: &mut Option<crate::AccessibilityActionHandler>,
+    ) {
+        node.role = Some(accesskit::Role::Image);
+        node.label = Some("Seal".to_owned());
+    }
+}
+
+#[crate::compost]
+fn rotation_fixture(degrees: State<f32>, probe: GeometryProbe) {
+    let visible = crate::remember(|| true);
+    let size = crate::remember(|| ComputedData {
+        width: Px(80),
+        height: Px(40),
+    });
+    layout(SizeOnlyRoot(visible)).child(move || {
+        let probe = probe.clone();
+        super::rotated_box(degrees.get()).child(move || {
+            layout(SizeOnlyContent(size)).modifier(
+                Modifier::new()
+                    .push_pointer_input(ObserveInput(false, probe.input.clone()))
+                    .on_layout_coordinates(probe.coordinates.recorder())
+                    .push_semantics(RotatedImage),
+            );
+        });
+    });
+}
+
+#[test]
+fn rotated_descendants_publish_window_bounds_and_receive_local_pointer_input() {
+    let probe = GeometryProbe::default();
+    let ui = UiTest::new().viewport(300, 200);
+    let degrees = ui.state(90.0);
+    let mut ui = ui.content(|| rotation_fixture(degrees, probe.clone()));
+    ui.frame();
+    let coordinates = probe.coordinates.get().pop().expect("placed child");
+    assert_eq!(coordinates.local_size, crate::PxSize::new(Px(80), Px(40)));
+    assert_eq!(
+        coordinates.window_bounds(),
+        FloatRect {
+            x: 30.25,
+            y: 0.5,
+            width: 40.0,
+            height: 80.0
+        }
+    );
+    let publication = ui
+        .inspect_accessibility()
+        .expect("accessibility publication");
+    let (_, image) = publication
+        .find("Seal", accesskit::Role::Image)
+        .expect("image");
+    assert_eq!(
+        image.bounds().unwrap(),
+        accesskit::Rect::new(30.25, 0.5, 70.25, 80.5)
+    );
+
+    let point = PxPosition::from_f32_xy(62.25, 12.5);
+    ui.pointer_scroll(crate::MOUSE_POINTER_ID, point, 16., 0.);
+    ui.frame();
+    let samples = probe.input.get();
+    assert_eq!(samples.len(), 1);
+    assert_eq!(samples[0].1, Some(PxPosition::from_f32_xy(12., 8.)));
+    assert_eq!(samples[0].3, -16.);
+
+    ui.run(|| degrees.set(45.0));
+    ui.frame();
+    probe.input.with_mut(Vec::clear);
+    ui.pointer_scroll(
+        crate::MOUSE_POINTER_ID,
+        PxPosition::from_f32_xy(12., 3.),
+        0.,
+        8.,
+    );
+    ui.frame();
+    assert!(
+        probe.input.with(Vec::is_empty),
+        "empty corners of rotated bounds must pass through"
+    );
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ScaleAboutCenter(State<f32>);
+
+impl crate::PlacementModifierNode for ScaleAboutCenter {
+    fn transform_position(&self, position: PxPosition) -> PxPosition {
+        position
+    }
+
+    fn transform_layer(&self, size: crate::PxSize, _origin: PxPosition) -> crate::LocalToWindow {
+        crate::LocalToWindow::scale_around(
+            self.0.get(),
+            PxPosition::from_f32_xy(size.width.to_f32() * 0.5, size.height.to_f32() * 0.5),
+        )
+        .expect("valid scale")
+    }
+}
+
+#[crate::compost]
+fn graphics_layer_fixture(scale: State<f32>, probe: GeometryProbe) {
+    let visible = crate::remember(|| true);
+    let size = crate::remember(|| ComputedData { width: Px(80), height: Px(40) });
+    layout(SizeOnlyRoot(visible)).child(move || {
+        let coordinates = probe.coordinates.recorder();
+        layout(SizeOnlyContent(size))
+            .modifier(Modifier::new()
+                .push_placement(ScaleAboutCenter(scale))
+                .on_layout_coordinates(coordinates)
+                .push_pointer_input(ObserveInput(true, probe.input.clone())));
+    });
+}
+
+#[test]
+fn pivot_scale_changes_window_geometry_and_input_without_remeasuring() {
+    let probe = GeometryProbe::default();
+    let ui = UiTest::new().viewport(300, 200);
+    let scale = ui.state(1.0);
+    let mut ui = ui.content(|| graphics_layer_fixture(scale, probe.clone()));
+    ui.frame();
+    let original = probe.coordinates.with(|events| *events.last().expect("initial geometry"));
+    let size = crate::PxSize::new(Px(80), Px(40));
+    assert_eq!(original.local_size, size);
+    assert_eq!(original.window_bounds(), FloatRect { x: 10.25, y: 20.5, width: 80.0, height: 40.0 });
+
+    ui.run(|| scale.set(0.5));
+    ui.frame();
+    let scaled = probe.coordinates.with(|events| *events.last().expect("scaled geometry"));
+    let diagnostics = ui.diagnostics();
+    assert_eq!(diagnostics.measure_node_calls, diagnostics.cache_hits_direct);
+    assert_eq!(scaled.local_size, size);
+    assert_eq!(scaled.window_bounds(), FloatRect { x: 30.25, y: 30.5, width: 40.0, height: 20.0 });
+
+    probe.input.with_mut(Vec::clear);
+    let center = PxPosition::from_f32_xy(50.25, 40.5);
+    ui.pointer_scroll(crate::MOUSE_POINTER_ID, center, 0.0, 12.0);
+    ui.frame();
+    let input = probe.input.with(Clone::clone);
+    assert_eq!(input.len(), 1);
+    assert_eq!(input[0].1, Some(PxPosition::from_f32_xy(40.0, 20.0)));
+    assert_eq!(input[0].2, Some(center));
+    assert_eq!(input[0].3, 24.0);
+
+    probe.input.with_mut(Vec::clear);
+    ui.pointer_scroll(crate::MOUSE_POINTER_ID, PxPosition::from_f32_xy(20.0, 40.0), 0.0, 12.0);
+    ui.frame();
+    assert!(probe.input.with(Vec::is_empty));
 }
 
 #[crate::compost]

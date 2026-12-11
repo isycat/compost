@@ -25,20 +25,6 @@ const DEFAULT_SPATIAL_STIFFNESS: f32 = 700.0;
 #[cfg(test)]
 mod tests;
 
-fn composite_over(base: Color, overlay: Color) -> Color {
-    let overlay_a = overlay.a.clamp(0.0, 1.0);
-    let base_a = base.a.clamp(0.0, 1.0);
-    let out_a = overlay_a + base_a * (1.0 - overlay_a);
-    if out_a <= 0.0 {
-        return Color::TRANSPARENT;
-    }
-
-    let r = (overlay.r * overlay_a + base.r * base_a * (1.0 - overlay_a)) / out_a;
-    let g = (overlay.g * overlay_a + base.g * base_a * (1.0 - overlay_a)) / out_a;
-    let b = (overlay.b * overlay_a + base.b * base_a * (1.0 - overlay_a)) / out_a;
-    Color::new(r, g, b, out_a)
-}
-
 #[derive(Clone, PartialEq, Debug)]
 struct CardElevationSpring {
     last_frame: Option<Instant>,
@@ -250,7 +236,7 @@ impl CardDefaults {
         let disabled_overlay = scheme
             .surface_variant
             .with_alpha(Self::DISABLED_CONTAINER_OPACITY);
-        let disabled_container = composite_over(container, disabled_overlay);
+        let disabled_container = disabled_overlay.composite_over_srgb(container);
         CardColors {
             container_color: container,
             content_color: content,
@@ -291,10 +277,8 @@ impl CardDefaults {
         let color = if enabled {
             scheme.outline_variant
         } else {
-            composite_over(
-                scheme.surface_container_low,
-                scheme.outline.with_alpha(Self::DISABLED_OUTLINE_ALPHA),
-            )
+            scheme.outline.with_alpha(Self::DISABLED_OUTLINE_ALPHA)
+                .composite_over_srgb(scheme.surface_container_low)
         };
         CardBorder {
             width: Dp(1.0),

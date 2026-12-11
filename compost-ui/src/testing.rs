@@ -55,6 +55,8 @@ pub struct UiTest<'a> {
     #[cfg(all(feature = "headless", not(target_family = "wasm")))]
     format: wgpu::TextureFormat,
     frame_step: Duration,
+    auto_advance: bool,
+    record_scene: bool,
     frame_origin: Instant,
     time: Duration,
     cursor: crate::cursor::CursorState,
@@ -87,6 +89,8 @@ impl<'a> UiTest<'a> {
             #[cfg(all(feature = "headless", not(target_family = "wasm")))]
             format: crate::headless::HeadlessConfig::default().format,
             frame_step: Duration::from_nanos(16_666_667),
+            auto_advance: true,
+            record_scene: false,
             frame_origin: Instant::now(),
             time: Duration::ZERO,
             cursor: Default::default(),
@@ -131,6 +135,24 @@ impl<'a> UiTest<'a> {
     /// Sets the virtual time advanced by [`UiTest::frames`]; defaults to 60 Hz.
     pub fn frame_step(mut self, step: Duration) -> Self {
         self.frame_step = step;
+        self
+    }
+
+    /// Controls automatic clock advancement for semantic interactions.
+    ///
+    /// Disable it when testing an active caret or looping animation. Queries
+    /// and actions still run a frame at the current virtual time. Use
+    /// [`frames`](Self::frames) or [`advance`](Self::advance) to move the clock.
+    pub fn auto_advance(mut self, enabled: bool) -> Self {
+        self.auto_advance = enabled;
+        self
+    }
+
+    /// Records draw modifiers and scene geometry without a GPU.
+    ///
+    /// Use for CPU tests that need draw-defined clips or other scene metadata.
+    pub fn record_scene(mut self) -> Self {
+        self.record_scene = true;
         self
     }
 
@@ -237,6 +259,7 @@ impl<'a> UiTest<'a> {
         for _ in 0..1_000 {
             let idle = self.run(|| {
                 crate::runtime::frame_clock_diagnostics().waiting_tasks == 0
+                    && !crate::dispatcher::has_pending()
                     && !crate::runtime::has_pending_build_invalidations()
                     && !crate::runtime::has_pending_layout_invalidations()
             });
@@ -259,6 +282,32 @@ impl<'a> UiTest<'a> {
             snapshot: std::borrow::Cow::Owned(snapshot),
             selector: selector.into(),
             click: Some(Box::new(move |position| self.click_at(position))),
+        }
+    }
+
+    /// Selects one visible node by its published accessibility label.
+    pub fn on_node_with_label(
+        &mut self,
+        label: impl Into<String>,
+    ) -> SemanticNodeInteraction<'_, 'a> {
+        let label = label.into();
+        self.on_node_matching(format!("label {label:?}"), move |node| {
+            text_matches(node.label(), &label)
+        })
+    }
+
+    /// Selects one visible published node matching a semantic predicate.
+    ///
+    /// The description identifies the selector in assertion failures.
+    pub fn on_node_matching<'ui>(
+        &'ui mut self,
+        description: impl Into<String>,
+        matches: impl Fn(&Node) -> bool + 'ui,
+    ) -> SemanticNodeInteraction<'ui, 'a> {
+        SemanticNodeInteraction {
+            ui: self,
+            description: description.into(),
+            matches: Box::new(matches),
         }
     }
 
@@ -350,28 +399,33 @@ impl<'a> UiTest<'a> {
         delta_x: f32,
         delta_y: f32,
     ) {
-        self.pointer_change(
-            pointer,
-            position,
-            crate::CursorEventContent::Scroll(crate::ScrollEventContent {
+        self.pointer_scroll_event(pointer, position, crate::ScrollEventContent {
                 delta_x,
                 delta_y,
                 unit: crate::ScrollDeltaUnit::Pixel,
                 source: crate::ScrollEventSource::Wheel,
-            }),
-        );
+        });
+    }
+
+    /// Queues a scroll sample with its original wheel units and input source.
+    pub fn pointer_scroll_event(&mut self, pointer: crate::PointerId, position: PxPosition, scroll: crate::ScrollEventContent) {
+        self.pointer_change(pointer, position, crate::CursorEventContent::Scroll(scroll));
     }
 
     /// Starts a touch contact.
     pub fn touch_start(&mut self, touch: u64, position: PxPosition) {
         let _session = self.session.enter();
-        self.cursor.handle_touch_start(touch, position);
+        self.cursor
+            .handle_touch_start_at(touch, position, self.frame_origin + self.time);
     }
 
     /// Moves a touch contact, scrolling after touch slop is crossed.
     pub fn touch_move(&mut self, touch: u64, position: PxPosition) {
         let _session = self.session.enter();
-        if let Some(scroll) = self.cursor.handle_touch_move(touch, position) {
+        if let Some(scroll) = self
+            .cursor
+            .handle_touch_move_at(touch, position, self.frame_origin + self.time)
+        {
             self.cursor.push_event(scroll);
         }
     }
@@ -379,13 +433,13 @@ impl<'a> UiTest<'a> {
     /// Ends a touch contact.
     pub fn touch_end(&mut self, touch: u64) {
         let _session = self.session.enter();
-        self.cursor.handle_touch_end(touch);
+        self.cursor.finish_touch_at(touch, false, self.frame_origin + self.time);
     }
 
     /// Cancels a touch contact without producing a tap or fling.
     pub fn touch_cancel(&mut self, touch: u64) {
         let _session = self.session.enter();
-        self.cursor.handle_touch_cancel(touch);
+        self.cursor.finish_touch_at(touch, true, self.frame_origin + self.time);
     }
 
     /// Queues an owned or native keyboard sample.
@@ -596,13 +650,13 @@ impl<'a> UiTest<'a> {
 
     fn layout_frame(&mut self) {
         let session = self.session.enter();
-        crate::work::begin();
+        crate::work::begin(std::mem::take(&mut self.work));
         begin_frame_clock(self.frame_origin + self.time);
         crate::runtime::begin_frame_build_invalidations();
         #[cfg(not(target_family = "wasm"))]
         crate::asset::settle();
         // Match renderer frame order so frame callbacks update state before build.
-        tick_frame_clock();
+        tick_frame_clock(self.cursor.has_pending_events());
         let _ = build_component_tree(&self.content);
 
         let screen_size = PxSize::new(
@@ -643,13 +697,18 @@ impl<'a> UiTest<'a> {
                             modifiers,
                             layout_dirty_nodes,
                         },
-                        ComputeMode::LayoutOnly,
+                        if self.record_scene {
+                            ComputeMode::Full
+                        } else {
+                            ComputeMode::LayoutOnly
+                        },
                     );
                     (diagnostics, next_move, next_reveal, next_keyboard)
                 });
             frame_diagnostics.accumulate_pass(diagnostics);
             flush_pending_focus_callbacks();
             crate::component_tree::flush_pending_globally_positioned_callbacks();
+            crate::runtime::tick_frame_clock_after_input();
             let next_keyboard = next_keyboard
                 || CompostRuntime::with(|runtime| {
                     runtime.component_tree.has_pending_focus_reveal()
@@ -828,6 +887,94 @@ impl ComponentSnapshotNode {
 
     fn bottom(&self) -> i32 {
         self.y() + self.height()
+    }
+}
+
+/// Assertions and actions on a node in the published accessibility tree.
+pub struct SemanticNodeInteraction<'ui, 'content> {
+    ui: &'ui mut UiTest<'content>,
+    description: String,
+    matches: Box<dyn Fn(&Node) -> bool + 'ui>,
+}
+
+impl SemanticNodeInteraction<'_, '_> {
+    fn synchronize(&mut self) {
+        if self.ui.auto_advance {
+            self.ui.settle();
+        } else {
+            self.ui.step();
+        }
+    }
+
+    fn resolve(&mut self) -> (NodeId, Node, NodeId) {
+        self.synchronize();
+        let tree = self.ui.inspect_accessibility().expect("accessibility tree");
+        let mut matches = tree
+            .reading_order()
+            .filter(|(_, node)| !node.is_hidden() && (self.matches)(node));
+        let (id, node) = matches.next().unwrap_or_else(|| {
+            panic!(
+                "missing visible accessibility node matching {}",
+                self.description
+            )
+        });
+        assert!(
+            matches.next().is_none(),
+            "ambiguous accessibility node matching {}",
+            self.description
+        );
+        (id, node.clone(), tree.focus())
+    }
+
+    /// Asserts that the selected node is published and visible.
+    pub fn assert_exists(mut self) -> Self {
+        self.resolve();
+        self
+    }
+
+    /// Asserts the published checked, unchecked, or mixed state.
+    pub fn assert_toggled(mut self, expected: crate::accesskit::Toggled) -> Self {
+        assert_eq!(
+            self.resolve().1.toggled(),
+            Some(expected),
+            "node {:?}",
+            self.description
+        );
+        self
+    }
+
+    /// Asserts that the selected node is enabled.
+    pub fn assert_enabled(mut self) -> Self {
+        assert!(
+            !self.resolve().1.is_disabled(),
+            "disabled node matching {}",
+            self.description
+        );
+        self
+    }
+
+    /// Asserts that the selected node owns published accessibility focus.
+    pub fn assert_focused(mut self) -> Self {
+        let (id, _, focus) = self.resolve();
+        assert_eq!(id, focus, "unfocused node matching {}", self.description);
+        self
+    }
+
+    /// Exercises the published click action and synchronizes the resulting UI work.
+    pub fn perform_click(mut self) -> Self {
+        let (id, node, _) = self.resolve();
+        assert!(
+            node.supports_action(Action::Click),
+            "node {:?} has no click action",
+            self.description
+        );
+        assert!(
+            self.ui.accessibility_action(id, Action::Click),
+            "click on {:?} was not handled",
+            self.description
+        );
+        self.synchronize();
+        self
     }
 }
 
@@ -1282,6 +1429,59 @@ mod tests {
         session.frames(1).node("layout-dependent-build").width(80);
     }
 
+    struct ConstraintSlotPress {
+        counts: State<[u32; 2]>,
+        branch: usize,
+    }
+
+    impl crate::modifier::PointerInputModifierNode for ConstraintSlotPress {
+        fn on_pointer_input(&self, input: crate::PointerInput<'_>) {
+            for change in input.pointer_changes.iter() {
+                if matches!(change.content, crate::CursorEventContent::Pressed(crate::PressKeyEventType::Left)) {
+                    self.counts.with_mut(|counts| counts[self.branch] += 1);
+                }
+            }
+        }
+    }
+
+    #[compost]
+    fn constraint_slot_fixture(probe: super::TestProbe<Option<State<[u32; 2]>>>) {
+        let counts = remember(|| [0; 2]);
+        probe.set(Some(counts));
+        crate::layout::constraint_box(move |constraint: crate::Constraint| {
+            let wide = constraint.width.resolve_max().is_some_and(|width| width >= Px(160));
+            crate::layout::layout(FixedSizePolicy {
+                width: if wide { 40 } else { 20 },
+                height: 20,
+            })
+            .modifier(Modifier::new()
+                .push_pointer_input(ConstraintSlotPress { counts, branch: if wide { 1 } else { 0 } })
+                .push_semantics(TestTagSemanticsModifier {
+                    tag: "adaptive-button".into(),
+                }));
+        });
+    }
+
+    #[test]
+    fn constraint_slot_measures_initial_content_and_dispatches_resize_input_to_the_new_branch() {
+        let probe = super::TestProbe::default();
+        let mut ui = UiTest::new()
+            .viewport(200, 80)
+            .auto_advance(false)
+            .content(|| constraint_slot_fixture(probe.clone()));
+        ui.frame().node("adaptive-button").rect(0, 0, 40, 20);
+        let counts = probe.get().expect("pointer observations");
+
+        ui.resize(100, 80);
+        ui.pointer_press(
+            crate::MOUSE_POINTER_ID,
+            crate::PxPosition::new(Px(10), Px(10)),
+            crate::PressKeyEventType::Left,
+        );
+        ui.frame().node("adaptive-button").rect(0, 0, 20, 20);
+        assert_eq!(ui.run(|| counts.get()), [1, 0]);
+    }
+
     #[compost]
     fn layout_feedback_fixture(probe: super::TestProbe<Option<State<i32>>>) {
         let width = remember(|| 1);
@@ -1684,6 +1884,104 @@ mod tests {
                 height: child_size.height,
             }))
         }
+    }
+
+    #[derive(Clone, PartialEq)]
+    struct OptionalBaseline(State<Option<Px>>);
+
+    impl LayoutPolicy for OptionalBaseline {
+        fn measure(
+            &self,
+            _: &mut MeasureScope<'_>,
+        ) -> Result<LayoutResult, crate::MeasurementError> {
+            let mut result = LayoutResult::new(ComputedData {
+                width: Px(20),
+                height: Px(20),
+            });
+            result.text_baselines.first = self.0.get();
+            Ok(result)
+        }
+    }
+
+    #[derive(Clone, PartialEq)]
+    struct BaselineAlignedChild(State<bool>);
+
+    impl LayoutPolicy for BaselineAlignedChild {
+        fn measure(
+            &self,
+            input: &mut MeasureScope<'_>,
+        ) -> Result<LayoutResult, crate::MeasurementError> {
+            let child = input.children()[0].measure(input, &Constraint::NONE)?;
+            let y = if self.0.get() {
+                child.text_baselines().first.unwrap_or(Px::ZERO)
+            } else {
+                Px(2)
+            };
+            let mut result = LayoutResult::new(ComputedData {
+                width: Px(80),
+                height: Px(80),
+            });
+            result.place_child(child, PxPosition::new(Px::ZERO, y));
+            Ok(result)
+        }
+    }
+
+    #[compost]
+    fn inherited_baseline_fixture(line: State<Option<Px>>, align: State<bool>) {
+        crate::layout::layout(BaselineAlignedChild(align)).child(move || {
+            crate::layout::layout(OffsetChildPolicy { x: 3 }).child(move || {
+                crate::layout::layout(OffsetChildPolicy { x: 1 }).child(move || {
+                    crate::layout::layout(OptionalBaseline(line)).modifier(
+                        Modifier::new().push_semantics(TestTagSemanticsModifier {
+                            tag: "baseline-leaf".into(),
+                        }),
+                    );
+                });
+            });
+        });
+    }
+
+    #[test]
+    fn changing_an_inherited_baseline_remeasures_only_the_layout_that_reads_it() {
+        use crate::work::WorkPhase;
+
+        let ui = UiTest::new().viewport(80, 80);
+        let line = ui.state(None::<Px>);
+        let align = ui.state(true);
+        let mut ui = ui.content(move || inherited_baseline_fixture(line, align));
+        ui.frame().node("baseline-leaf").position(4, 0);
+        line.set(Some(Px(7)));
+        ui.frame().node("baseline-leaf").position(4, 7);
+        assert_eq!(
+            ui.work()
+                .executed::<BaselineAlignedChild>(WorkPhase::Measure),
+            1
+        );
+        assert_eq!(
+            ui.work().executed::<OffsetChildPolicy>(WorkPhase::Measure),
+            0
+        );
+        align.set(false);
+        ui.frame().node("baseline-leaf").position(4, 2);
+        line.set(Some(Px(15)));
+        ui.frame().node("baseline-leaf").position(4, 2);
+        assert_eq!(
+            ui.work()
+                .executed::<BaselineAlignedChild>(WorkPhase::Measure),
+            0
+        );
+        assert_eq!(
+            ui.work().executed::<OffsetChildPolicy>(WorkPhase::Measure),
+            0
+        );
+        align.set(true);
+        ui.frame().node("baseline-leaf").position(4, 15);
+        line.set(None);
+        ui.frame().node("baseline-leaf").position(4, 0);
+        assert_eq!(
+            ui.work().executed::<OffsetChildPolicy>(WorkPhase::Measure),
+            0
+        );
     }
 
     struct TestTagSemanticsModifier {
@@ -2147,6 +2445,17 @@ mod tests {
     }
 
     #[test]
+    fn settling_runs_a_frame_task_launched_by_its_first_build() {
+        let mut session = UiTest::new()
+            .content(|| crate::layout::constraint_box(|_| animated_layout_sample()))
+            .viewport(200, 100);
+
+        session.settle();
+
+        session.node("moving").rect(100, 0, 20, 20);
+    }
+
+    #[test]
     fn ui_test_advances_animation_frames() {
         let _runtime_session = crate::RuntimeSession::new();
         let _runtime_scope = _runtime_session.enter();
@@ -2390,6 +2699,185 @@ mod tests {
                     .width(20)
                     .height(20);
             });
+    }
+
+    #[test]
+    fn input_frame_waiter_runs_after_queued_pointer_dispatch_at_the_same_frame_time() {
+        use crate::{CursorEventContent, MOUSE_POINTER_ID, PointerEventPass};
+
+        #[compost]
+        fn fixture(trace: super::TestProbe<Vec<(&'static str, u64)>>) {
+            let frames = trace.clone();
+            crate::launch_once(async move {
+                loop {
+                    crate::with_input_frame_time(|_| {
+                        let mut events = frames.get();
+                        events.push(("frame", crate::runtime::frame_nanos_since_origin()));
+                        frames.set(events);
+                    })
+                    .await;
+                }
+            });
+            crate::layout::layout(crate::layout::Stack)
+                .modifier(Modifier::new().pointer_input_once(move |mut scope| {
+                    let trace = trace.clone();
+                    async move {
+                        loop {
+                            let event = scope.await_pointer_event(PointerEventPass::Main).await;
+                            if event.is_cancelled() {
+                                break;
+                            }
+                            if event.changes.iter().any(|change| matches!(change.content, CursorEventContent::Scroll(_))) {
+                                let mut events = trace.get();
+                                events.push(("wheel", crate::runtime::frame_nanos_since_origin()));
+                                trace.set(events);
+                            }
+                        }
+                    }
+                }))
+                .child(|| {
+                    tagged_box().tag("tracking".to_owned()).width(30).height(30);
+                });
+        }
+
+        let trace = super::TestProbe::default();
+        let mut ui = UiTest::new().viewport(30, 30).content(|| fixture(trace.clone()));
+        ui.frames(3);
+        let point = PxPosition::new(Px(15), Px(15));
+        trace.set(Vec::new());
+        ui.pointer_scroll(MOUSE_POINTER_ID, point, 0.0, -1.0);
+        ui.frames(1);
+        let events = trace.get();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].0, "wheel");
+        assert_eq!(events[1], ("frame", events[0].1));
+    }
+
+    #[test]
+    fn stationary_pointer_refreshes_local_position_before_queued_wheel() {
+        use crate::{CursorEventContent, MOUSE_POINTER_ID, PointerEventPass};
+
+        #[compost]
+        fn fixture(
+            offset: super::TestProbe<Option<State<i32>>>,
+            samples: super::TestProbe<Vec<(bool, f32)>>,
+        ) {
+            let position = remember(|| 0);
+            offset.set(Some(position));
+            crate::layout::layout(PlacementStatePolicy {
+                offset: position,
+                transform: false,
+            })
+            .child(move || {
+                crate::layout::layout(crate::layout::Stack)
+                    .modifier(Modifier::new().pointer_input_once({
+                        let samples = samples.clone();
+                        move |mut scope| {
+                            let samples = samples.clone();
+                            async move {
+                                loop {
+                                    let event = scope.await_pointer_event(PointerEventPass::Main).await;
+                                    if event.is_cancelled() {
+                                        break;
+                                    }
+                                    if let Some(position) = event.cursor_position {
+                                        for change in &event.changes {
+                                            let wheel = match change.content {
+                                                CursorEventContent::Moved(_) => false,
+                                                CursorEventContent::Scroll(_) => true,
+                                                _ => continue,
+                                            };
+                                            let mut trace = samples.get();
+                                            trace.push((wheel, position.x));
+                                            samples.set(trace);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }));
+            });
+        }
+
+        let offset = super::TestProbe::default();
+        let samples = super::TestProbe::default();
+        let mut ui = UiTest::new().viewport(200, 60).content(|| {
+            fixture(offset.clone(), samples.clone());
+        });
+        let point = PxPosition::new(Px(15), Px(10));
+        ui.pointer_move(MOUSE_POINTER_ID, point);
+        ui.frame();
+        assert_eq!(samples.get(), [(false, 15.0)]);
+        ui.run(|| offset.get().unwrap().set(5));
+        ui.pointer_scroll(MOUSE_POINTER_ID, point, 0.0, -1.0);
+        ui.frame();
+        assert_eq!(samples.get(), [(false, 15.0), (false, 10.0), (true, 10.0)]);
+    }
+
+    #[test]
+    fn a_repositioned_popup_takes_pointer_input_after_the_stationary_hover_refresh() {
+        use crate::{CursorEventContent, MOUSE_POINTER_ID, PointerEventPass, popup};
+
+        #[derive(Clone, Copy, PartialEq)]
+        struct FollowAnchor;
+
+        impl popup::PopupPositionPolicy for FollowAnchor {
+            fn position(&self, input: &popup::PopupPositionInput) -> PxPosition {
+                input.anchor.local_to_window.map_point(PxPosition::ZERO)
+            }
+        }
+
+        #[compost]
+        fn anchor() {
+            crate::layout::layout(crate::layout::Stack).child(|| {
+                popup::popup(FollowAnchor).child(|| {
+                    tagged_box().tag("floating".to_owned()).width(20).height(20);
+                });
+            });
+        }
+
+        #[compost]
+        fn fixture(offset: super::TestProbe<Option<State<i32>>>, wheels: super::TestProbe<usize>) {
+            let position = remember(|| 35);
+            offset.set(Some(position));
+            crate::layout::layout(PlacementStatePolicy {
+                offset: position,
+                transform: false,
+            })
+            .modifier(Modifier::new().pointer_input_once(move |mut scope| {
+                let wheels = wheels.clone();
+                async move {
+                    loop {
+                        let event = scope.await_pointer_event(PointerEventPass::Main).await;
+                        if event.is_cancelled() {
+                            break;
+                        }
+                        if event.changes.iter().any(|change| {
+                            matches!(change.content, CursorEventContent::Scroll(_))
+                        }) {
+                            wheels.set(wheels.get() + 1);
+                        }
+                    }
+                }
+            }))
+            .child(|| anchor());
+        }
+
+        let offset = super::TestProbe::default();
+        let wheels = super::TestProbe::default();
+        let mut ui = UiTest::new().viewport(200, 60).content(|| {
+            fixture(offset.clone(), wheels.clone());
+        });
+        let point = PxPosition::new(Px(15), Px(10));
+        ui.pointer_move(MOUSE_POINTER_ID, point);
+        ui.frame().node("floating").position(35, 0);
+        ui.run(|| offset.get().unwrap().set(5));
+        ui.pointer_scroll(MOUSE_POINTER_ID, point, 0.0, -1.0);
+        ui.frame().node("floating").position(5, 0);
+        assert_eq!(wheels.get(), 1);
+        ui.pointer_scroll(MOUSE_POINTER_ID, point, 0.0, -1.0);
+        ui.frame();
+        assert_eq!(wheels.get(), 1);
     }
 
     #[test]

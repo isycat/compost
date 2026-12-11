@@ -209,6 +209,17 @@ enum RenderSlotRepr {
 }
 
 impl RenderSlot {
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    pub(crate) fn snapshot_for_owned_window(self) -> std::rc::Rc<dyn Fn()> {
+        match self.repr {
+            RenderSlotRepr::Empty => std::rc::Rc::new(|| {}),
+            RenderSlotRepr::Handle(handle) => {
+                track_render_slot_read_dependency(handle);
+                crate::runtime::render_slot_snapshot(handle)
+            }
+        }
+    }
+
     /// Create a render slot from a closure.
     ///
     /// This must be called during a component build.

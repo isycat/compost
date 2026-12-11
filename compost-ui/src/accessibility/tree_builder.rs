@@ -13,7 +13,7 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use crate::{
     accessibility::{AccessibilityId, StoredSemantics},
     component_tree::{
-        ComponentNodeMetaDatas, ComponentNodeTree, ComputedData, NodeRole, blocked_by_modal,
+        ComponentNodeMetaDatas, ComponentNodeTree, NodeRole, blocked_by_modal,
         layer_ancestors, layer_order_prefix, sibling_index,
     },
     focus::{FocusOwner, bind_focus_owner},
@@ -508,7 +508,11 @@ fn build_node(
             }
         }));
 
-        // Set label
+        // AccessKit uses the value of static text when deriving an ancestor's name.
+        let label_as_value = (node.role() == accesskit::Role::Label
+            && accessibility_node.value.is_none())
+            .then(|| accessibility_node.label.clone())
+            .flatten();
         if let Some(label) = accessibility_node.label {
             node.set_label(label);
         }
@@ -539,7 +543,7 @@ fn build_node(
         }
 
         // Set value
-        if let Some(value) = accessibility_node.value {
+        if let Some(value) = accessibility_node.value.or(label_as_value) {
             node.set_value(value);
         }
 
@@ -675,56 +679,56 @@ fn semantic_bounds(
     node_id: ComponentNodeId,
 ) -> Option<Rect> {
     let metadata = metadatas.get(&node_id)?;
-    let scale = metadata
-        .local_to_window
-        .map_or(1.0, |transform| transform.scale());
-    let bounds = match metadata
-        .accessibility
-        .as_ref()
+    let origin = metadata.abs_position?;
+    let size = metadata.computed_data?;
+    let transform = metadata.local_to_window.unwrap_or_else(||
+        crate::LocalToWindow::new(1.0, origin).expect("finite layout position"));
+    let mut local = crate::FloatRect::from_position_size(PxPosition::ZERO, size.into());
+    if let Some(padding) = metadata.accessibility.as_ref()
         .and_then(StoredSemantics::extended)
-        .and_then(|node| node.bounds_padding)
-    {
-        Some(padding) => rect_from_geometry_with_padding(
-            metadata.abs_position,
-            metadata.computed_data,
-            padding,
-            scale,
-        ),
-        None => rect_from_geometry(metadata.abs_position, metadata.computed_data, scale),
-    }?;
+        .and_then(|node| node.bounds_padding) {
+        local.x -= padding.left.to_f32();
+        local.y -= padding.top.to_f32();
+        local.width += (padding.left + padding.right).to_f32();
+        local.height += (padding.top + padding.bottom).to_f32();
+    }
+    if let Some(allocated) = metadata.allocation {
+        let offset = metadata.allocation_offset();
+        if allocated.width < size.width {
+            let right = (local.x + local.width).min(allocated.width.to_f32() - offset.x);
+            local.x = local.x.max(-offset.x);
+            local.width = (right - local.x).max(0.0);
+        }
+        if allocated.height < size.height {
+            let bottom = (local.y + local.height).min(allocated.height.to_f32() - offset.y);
+            local.y = local.y.max(-offset.y);
+            local.height = (bottom - local.y).max(0.0);
+        }
+    }
+    let bounds = accesskit_rect(transform.map_rect(local));
     Some(if metadata.accessibility.is_some() {
-        clipped_shape_bounds(bounds, node_id, tree, metadatas)
+        clipped_semantic_bounds(bounds, node_id, tree, metadatas)
     } else {
         bounds
     })
 }
 
-fn rect_from_geometry(
-    abs_position: Option<PxPosition>,
-    computed_data: Option<ComputedData>,
-    scale: f32,
-) -> Option<Rect> {
-    let position = abs_position?;
-    let size = computed_data?;
-
-    let x0 = position.x as f64;
-    let y0 = position.y as f64;
-    let x1 = x0 + size.width.0 as f64 * scale as f64;
-    let y1 = y0 + size.height.0 as f64 * scale as f64;
-
-    Some(Rect { x0, y0, x1, y1 })
+fn accesskit_rect(bounds: crate::FloatRect) -> Rect {
+    Rect {
+        x0: f64::from(bounds.x),
+        y0: f64::from(bounds.y),
+        x1: f64::from(bounds.x + bounds.width),
+        y1: f64::from(bounds.y + bounds.height),
+    }
 }
 
-fn clipped_shape_bounds(
+fn clipped_semantic_bounds(
     mut bounds: Rect,
     node_id: ComponentNodeId,
     tree: &ComponentNodeTree,
     metadatas: &ComponentNodeMetaDatas,
 ) -> Rect {
-    let Some(metadata) = metadatas
-        .get(&node_id)
-        .filter(|metadata| metadata.has_shape_clipping)
-    else {
+    let Some(metadata) = metadatas.get(&node_id) else {
         return bounds;
     };
     let intersect = |bounds: Rect, clip: Rect| {
@@ -748,50 +752,27 @@ fn clipped_shape_bounds(
             },
         );
     }
+    if !metadata.has_shape_clipping {
+        return bounds;
+    }
     for ancestor in layer_ancestors(tree, node_id) {
         let Some(metadata) = metadatas.get(&ancestor) else {
             continue;
         };
-        let (Some(clip), Some(origin)) = (metadata.clip_region(), metadata.abs_position) else {
-            continue;
-        };
+        let Some(origin) = metadata.abs_position else { continue };
         let transform = metadata.local_to_window.unwrap_or_else(|| {
             crate::LocalToWindow::new(1.0, origin).expect("unit scale is a valid transform")
         });
-        let origin = transform.map_point(clip.position);
-        let scale = transform.scale();
-        bounds = intersect(
-            bounds,
-            Rect {
-                x0: origin.x as f64,
-                y0: origin.y as f64,
-                x1: (origin.x + clip.size[0] * scale) as f64,
-                y1: (origin.y + clip.size[1] * scale) as f64,
-            },
-        );
+        for clip in metadata.clip_region().into_iter().chain(metadata.nested_clips()) {
+            bounds = intersect(bounds, accesskit_rect(transform.map_rect(crate::FloatRect {
+                x: clip.position.x,
+                y: clip.position.y,
+                width: clip.size[0],
+                height: clip.size[1],
+            })));
+        }
     }
     bounds
-}
-
-fn rect_from_geometry_with_padding(
-    abs_position: Option<PxPosition>,
-    computed_data: Option<ComputedData>,
-    padding: crate::accessibility::AccessibilityPadding,
-    scale: f32,
-) -> Option<Rect> {
-    let position = abs_position?;
-    let size = computed_data?;
-
-    let x0 = position.x as f64 - padding.left.0 as f64 * scale as f64;
-    let y0 = position.y as f64 - padding.top.0 as f64 * scale as f64;
-    let x1 = x0
-        + size.width.0 as f64 * scale as f64
-        + (padding.left + padding.right).0 as f64 * scale as f64;
-    let y1 = y0
-        + size.height.0 as f64 * scale as f64
-        + (padding.top + padding.bottom).0 as f64 * scale as f64;
-
-    Some(Rect { x0, y0, x1, y1 })
 }
 
 /// Dispatches an action to a visible component. Focus requests the registered
@@ -871,7 +852,7 @@ mod tests {
     use crate::{
         Px,
         accessibility::AccessibilityNode,
-        component_tree::{ComponentNode, NodeRole},
+        component_tree::{ComponentNode, ComputedData, NodeRole},
     };
 
     use super::*;
@@ -1237,6 +1218,32 @@ mod tests {
     }
 
     #[test]
+    fn rectangular_parent_clip_limits_expanded_semantic_bounds() {
+        let session = crate::RuntimeSession::new();
+        let _scope = session.enter();
+        let mut tree = ComponentNodeTree::new();
+        let mut metadatas = ComponentNodeMetaDatas::new();
+        let root = append_node(&mut tree, &mut metadatas, None, None);
+        let mut semantics = AccessibilityNode::new().with_role(Role::Slider);
+        semantics.bounds_padding = Some(crate::accessibility::AccessibilityPadding {
+            left: crate::Px(10),
+            top: crate::Px::ZERO,
+            right: crate::Px(10),
+            bottom: crate::Px::ZERO,
+        });
+        let child = append_node(&mut tree, &mut metadatas, Some(root), Some(semantics));
+        let metadata = metadatas.get_mut(&child).unwrap();
+        metadata.abs_position = Some(PxPosition::ZERO);
+        metadata.computed_data = Some(ComputedData { width: crate::Px(320), height: crate::Px(44) });
+        metadata.event_clip_bounds = Some(crate::FloatRect { x: 0.0, y: 0.0, width: 320.0, height: 48.0 });
+
+        assert_eq!(
+            semantic_bounds(&tree, &metadatas, child),
+            Some(Rect { x0: 0.0, y0: 0.0, x1: 320.0, y1: 44.0 }),
+        );
+    }
+
+    #[test]
     fn fractional_shape_masks_clip_semantic_bounds_without_removing_controls() {
         let _runtime_session = crate::RuntimeSession::new();
         let _runtime_scope = _runtime_session.enter();
@@ -1496,6 +1503,33 @@ mod tests {
         assert!(node(&update, day).supports_action(Action::Click));
         assert!(node(&update, day).supports_action(Action::Focus));
         assert_eq!(update.focus, accesskit_id(day));
+    }
+
+    #[test]
+    fn static_text_supplies_the_value_used_to_name_an_unlabeled_button() {
+        let _runtime_session = crate::RuntimeSession::new();
+        let _runtime_scope = _runtime_session.enter();
+        let mut tree = ComponentNodeTree::new();
+        let mut metadatas = ComponentNodeMetaDatas::new();
+        let root = append_node(&mut tree, &mut metadatas, None, None);
+        let button = append_node(
+            &mut tree,
+            &mut metadatas,
+            Some(root),
+            Some(AccessibilityNode::new().with_role(Role::Button)),
+        );
+        let label = append_node(
+            &mut tree,
+            &mut metadatas,
+            Some(button),
+            Some(AccessibilityNode::new().with_role(Role::Label).with_label("Continue")),
+        );
+
+        let update = build_tree_update(&tree, &metadatas, root, None, None)
+            .expect("valid accessibility tree");
+        assert_eq!(node(&update, button).label(), None);
+        assert_eq!(node(&update, button).children(), &[accesskit_id(label)]);
+        assert_eq!(node(&update, label).value(), Some("Continue"));
     }
 
     #[test]

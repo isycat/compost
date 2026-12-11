@@ -22,7 +22,6 @@ futures-util.workspace = true
 accesskit.workspace = true
 accesskit_winit.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }
-dirs.workspace = true
 downcast-rs.workspace = true
 dyn-clone.workspace = true
 hashbrown.workspace = true
@@ -55,7 +54,7 @@ libc.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 x11-dl.workspace = true
 wayland-client = { workspace = true, features = ["system", "dlopen"] }
-wayland-protocols = { workspace = true, features = ["client"] }
+wayland-protocols = { workspace = true, features = ["client", "staging"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true, features = [
@@ -73,6 +72,7 @@ objc2-app-kit = { workspace = true, features = [
     "NSApplication",
     "NSEvent",
     "NSResponder",
+    "NSScreen",
     "NSView",
     "NSWindow",
     "objc2-quartz-core",
@@ -97,6 +97,7 @@ wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 web-sys = { workspace = true, features = ["console", "CssStyleDeclaration", "Document", "Element", "HtmlCanvasElement", "Window", "Response", "Url", "HtmlElement", "Event", "EventTarget", "DomRect", "VisualViewport", "Node"] }
 web-time.workspace = true
+wgpu = { workspace = true, features = ["webgl"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 accesskit_winit = { workspace = true, features = ["accesskit_android"] }

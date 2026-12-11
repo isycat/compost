@@ -6,6 +6,7 @@ use std::{
     ops::Deref,
     sync::{Arc, Mutex},
 };
+use wgpu::util::DeviceExt;
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutEntry,
     BindingResource, BindingType, BlendState, Buffer, BufferBindingType, ColorTargetState,
@@ -16,6 +17,50 @@ use wgpu::{
     ShaderStages, TextureFormat, TextureSampleType, TextureView, TextureViewDimension,
     VertexFormat, VertexState,
 };
+
+/// Maps grayscale glyph coverage to the encoded opacity for a text color.
+pub struct TextMaskTable([[u8; 256]; 8]);
+
+impl TextMaskTable {
+    /// Returns the opacity lookup table for a foreground color.
+    pub fn for_color(&self, color: crate::Color) -> &[u8; 256] {
+        &self.0[Self::level(color)]
+    }
+
+    pub(crate) fn level(color: crate::Color) -> usize {
+        let [r, g, b, _] = color.as_rgba().map(|channel| {
+            let level = usize::from(channel) >> 5;
+            (level << 5) | (level << 2) | (level >> 1)
+        });
+        ((54 * r + 183 * g + 19 * b) >> 8) >> 5
+    }
+}
+
+impl Default for TextMaskTable {
+    fn default() -> Self {
+        let defaults = (1.8_f32, 0.5_f32);
+        #[cfg(windows)]
+        let defaults = cosmic_text::system_text_rendering_parameters().unwrap_or(defaults);
+        let gamma = (defaults.0.clamp(1.0, 3.0) * 64.0).floor() / 64.0;
+        let contrast = (defaults.1.clamp(0.0, 1.0) * 255.0).round() / 255.0;
+        let mut table = [[0; 256]; 8];
+        for (level, row) in table.iter_mut().enumerate() {
+            let intensity = (level << 5) | (level << 2) | (level >> 1);
+            let ink = intensity as f32 / 255.0;
+            let paper = 1.0 - ink;
+            let paper_linear = paper.powf(gamma);
+            let ink_linear = ink.powf(gamma);
+            for (i, entry) in row.iter_mut().enumerate() {
+                let coverage = i as f32 / 255.0;
+                let boosted = coverage + coverage * (1.0 - coverage) * contrast * paper_linear;
+                let linear = paper_linear + boosted * (ink_linear - paper_linear);
+                let encoded = linear.max(0.0).powf(1.0 / gamma);
+                *entry = (255.0 * (encoded - paper) / (ink - paper)).round() as u8;
+            }
+        }
+        Self(table)
+    }
+}
 
 /// A cache to share common resources (e.g., pipelines, layouts, shaders)
 /// between multiple text renderers.
@@ -34,6 +79,7 @@ type InnerCache = Mutex<
 #[derive(Debug)]
 struct Inner {
     sampler: Sampler,
+    text_masks: Buffer,
     shader: ShaderModule,
     vertex_buffers: [Option<wgpu::VertexBufferLayout<'static>>; 1],
     atlas_layout: BindGroupLayout,
@@ -45,6 +91,11 @@ struct Inner {
 impl Cache {
     /// Creates a new `Cache` with the given `device`.
     pub fn new(device: &Device) -> Self {
+        let text_masks = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("text mask coverage"),
+            contents: TextMaskTable::default().0.as_flattened(),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
         let sampler = device.create_sampler(&SamplerDescriptor {
             label: Some("glyphon sampler"),
             min_filter: FilterMode::Nearest,
@@ -125,6 +176,16 @@ impl Cache {
                     ty: BindingType::Sampler(SamplerBindingType::Filtering),
                     count: None,
                 },
+                BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Buffer {
+                        ty: BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: NonZeroU64::new(2048),
+                    },
+                    count: None,
+                },
             ],
             label: Some("glyphon atlas bind group layout"),
         });
@@ -149,6 +210,7 @@ impl Cache {
         });
 
         Self(Arc::new(Inner {
+            text_masks,
             sampler,
             shader,
             vertex_buffers: [Some(vertex_buffer_layout)],
@@ -179,6 +241,10 @@ impl Cache {
                 BindGroupEntry {
                     binding: 2,
                     resource: BindingResource::Sampler(&self.0.sampler),
+                },
+                BindGroupEntry {
+                    binding: 3,
+                    resource: self.0.text_masks.as_entire_binding(),
                 },
             ],
             label: Some("glyphon atlas bind group"),
@@ -232,7 +298,7 @@ impl Cache {
                         entry_point: Some("fs_main"),
                         targets: &[Some(ColorTargetState {
                             format,
-                            blend: Some(BlendState::ALPHA_BLENDING),
+                            blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                             write_mask: ColorWrites::default(),
                         })],
                         compilation_options: PipelineCompilationOptions::default(),

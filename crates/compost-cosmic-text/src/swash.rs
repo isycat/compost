@@ -25,6 +25,24 @@ fn swash_image(
         return None;
     };
 
+    #[cfg(all(feature = "std", any(target_family = "wasm", test)))]
+    if font_system.windows_masks.is_some() {
+        let index = font_system.db().face(font.id())?.index;
+        if let Some(image) = font_system.windows_masks.as_mut()?.image(&font, index, cache_key) {
+            return Some(image);
+        }
+    }
+
+    #[cfg(all(windows, feature = "std"))]
+    if !cache_key.flags.intersects(CacheKeyFlags::FAKE_ITALIC | CacheKeyFlags::PIXEL_FONT) {
+        let face = font.directwrite.get_or_init(|| {
+            crate::directwrite::Face::new(font_system.db().face(font.id())?, font.data())
+        });
+        if let Some(image) = face.as_ref().and_then(|face| face.image(cache_key)) {
+            return Some(image);
+        }
+    }
+
     let variable_width = font
         .as_swash()
         .variations()

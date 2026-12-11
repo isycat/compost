@@ -4,11 +4,10 @@
 //!
 //! Navigate related views with arrows and activate them with Enter or Space.
 
-use std::any::TypeId;
 
 use compost_ui::{
     AccessibilityNode, Callback, FocusRequester, KeyboardInput, KeyboardInputModifierNode,
-    ParentDataMap, ParentDataModifierNode, SemanticsModifierNode, State, focus,
+    SemanticsModifierNode, State, focus,
     winit::{
         event::ElementState,
         keyboard::{Key, NamedKey},
@@ -23,12 +22,6 @@ pub(super) struct TabFocusData {
     pub selected: bool,
     pub enabled: bool,
     pub activate: Callback,
-}
-
-impl ParentDataModifierNode for TabFocusData {
-    fn apply_parent_data(&self, data: &mut ParentDataMap) {
-        data.insert(TypeId::of::<Self>(), Box::new(*self));
-    }
 }
 
 pub(super) struct TabListSemantics;

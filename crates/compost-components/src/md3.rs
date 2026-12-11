@@ -40,6 +40,7 @@ pub mod scaffold;
 pub mod scrollable;
 pub mod search;
 pub mod segmented_buttons;
+pub mod selection_container;
 pub mod shadow;
 pub mod side_sheet;
 pub mod slider;

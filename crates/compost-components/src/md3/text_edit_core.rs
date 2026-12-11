@@ -9,7 +9,7 @@ use std::ops::Range;
 use compost_platform::clipboard;
 use compost_ui::{
     CallbackWith, Color, ComputedData, Dp, FocusRequester, LayoutResult, MeasurementError, Px,
-    PxPosition, State, compost, launch_once, layout::MeasureScope, remember, time::Instant, winit,
+    PxPosition, State, compost, launch, layout::MeasureScope, remember, time::Instant, winit,
 };
 use glyphon::{
     Cursor, Edit,
@@ -28,8 +28,10 @@ use crate::{
     },
 };
 
-/// Width of the caret drawn by the text editor in device-independent pixels.
-const CURSOR_WIDTH: Dp = Dp(2.5);
+fn cursor_width() -> Px {
+    let thickness = if cfg!(target_os = "android") { 2.0 } else { 1.0 };
+    Px(Dp(thickness).to_pixels_f64().floor().max(1.0) as i32)
+}
 
 fn push_rect(fragment: &mut compost_ui::render::RenderFragment, rect: &RectDef, color: Color) {
     if rect.width <= Px::ZERO || rect.height <= Px::ZERO {
@@ -46,7 +48,7 @@ fn push_rect(fragment: &mut compost_ui::render::RenderFragment, rect: &RectDef, 
     }
 }
 
-fn push_highlight_rects(
+pub(super) fn push_highlight_rects(
     fragment: &mut compost_ui::render::RenderFragment,
     rects: &[RectDef],
     color: Color,
@@ -290,7 +292,7 @@ fn selection_class(character: char) -> SelectionClass {
 /// spaces, or a single punctuation mark. A caret just past the end of a word
 /// (a hit on the right half of its last glyph) selects that word, not the gap
 /// after it. A line break selects nothing.
-fn word_range_at_offset(text: &str, offset: usize) -> Option<Range<usize>> {
+pub(super) fn word_range_at_offset(text: &str, offset: usize) -> Option<Range<usize>> {
     let boundaries = char_boundary_offsets(text);
     let characters: Vec<char> = text.chars().collect();
     if characters.is_empty() {
@@ -327,7 +329,7 @@ fn word_range_at_offset(text: &str, offset: usize) -> Option<Range<usize>> {
     Some(boundaries[start]..boundaries[end])
 }
 
-fn line_range_at_offset(text: &str, offset: usize) -> Range<usize> {
+pub(super) fn line_range_at_offset(text: &str, offset: usize) -> Range<usize> {
     let clamped_offset = offset.min(text.len());
     let start = text[..clamped_offset]
         .rfind('\n')
@@ -494,7 +496,7 @@ struct TextLayoutSnapshot {
 struct DerivedLayoutGeometry {
     selection_rects: Vec<RectDef>,
     composition_rects: Vec<RectDef>,
-    cursor_position: Option<(i32, i32)>,
+    cursor_rect: Option<RectDef>,
     scroll_horizontal: Px,
 }
 
@@ -1491,6 +1493,7 @@ impl TextLayoutState {
         &self,
         input: DerivedGeometryInput,
         raw_editor: &glyphon::Editor<'_>,
+        style: TextStyle,
     ) -> Option<DerivedLayoutGeometry> {
         let DerivedGeometryInput {
             scroll_horizontal,
@@ -1519,7 +1522,7 @@ impl TextLayoutState {
             return Some(DerivedLayoutGeometry {
                 selection_rects: compute_selection_rects(&display_editor),
                 composition_rects,
-                cursor_position: display_editor.cursor_position(),
+                cursor_rect: editor_cursor_rect(&display_editor, style),
                 scroll_horizontal,
             });
         }
@@ -1529,7 +1532,7 @@ impl TextLayoutState {
         Some(DerivedLayoutGeometry {
             selection_rects: compute_selection_rects(raw_editor),
             composition_rects,
-            cursor_position: raw_editor.cursor_position(),
+            cursor_rect: editor_cursor_rect(raw_editor, style),
             scroll_horizontal,
         })
     }
@@ -1877,6 +1880,19 @@ pub(crate) struct ImeComposition {
     pub(crate) selection: TextSelection,
 }
 
+/// Editable text together with its directional selection and any active IME composition.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TextInputValue {
+    /// Full text, including any composing text.
+    pub text: String,
+    /// Fixed end of the selection as a UTF-8 byte offset into the text.
+    pub anchor: usize,
+    /// Active end of the selection as a UTF-8 byte offset into the text.
+    pub caret: usize,
+    /// Active composing span as UTF-8 byte offsets, when present.
+    pub composition: Option<Range<usize>>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ImeEditResult {
     pub(crate) selection: TextSelection,
@@ -1985,7 +2001,7 @@ impl TextEditorController {
             Some(self.edit_state.style),
         );
         let text_data = TextData::from_buffer(buffer);
-        let size = measured_editor_size(&text_data, constraint, self.single_line());
+        let size = measured_editor_size(&text_data, constraint, self.single_line(), self.text_style());
         self.intrinsic_size_cache = Some((
             TextLayoutCacheKey::new(self.text_layout_version(), constraint),
             size,
@@ -2084,7 +2100,7 @@ impl TextEditorController {
         (display.text() != raw).then_some(display)
     }
 
-    fn fonts_for(&self, display: Option<&TransformedText>) -> Option<u64> {
+    fn fonts_for(&self, display: Option<&TransformedText>) -> u64 {
         if let Some(display) = display {
             crate::fonts::prepare(display.text(), self.edit_state.style.font_family)
         } else {
@@ -2093,14 +2109,14 @@ impl TextEditorController {
         }
     }
 
-    fn set_fonts(&mut self, fonts: Option<u64>) {
+    fn set_fonts(&mut self, fonts: u64) {
         self.edit_state.editor.with_buffer_mut(|buffer| {
             for line in &mut buffer.lines {
                 line.reset_shaping();
             }
         });
         self.invalidate_text_layout();
-        self.fonts = fonts;
+        self.fonts = Some(fonts);
     }
 
     fn text_data(
@@ -2499,6 +2515,7 @@ impl TextEditorController {
                 raw_composition: self.ime_state.composition_cursor_range(&self.edit_state),
             },
             self.edit_state.editor(),
+            self.text_style(),
         )
     }
 
@@ -2862,9 +2879,60 @@ impl TextEditorController {
         self.set_text_and_selection(text, TextSelection::collapsed(cursor));
     }
 
+    /// Replaces the text and sets the selection anchor and caret in the new text.
+    ///
+    /// Both offsets are UTF-8 byte positions, rounded down to the nearest
+    /// character boundary and clamped to the text length. Pass the same
+    /// offset for both to place the caret without selecting text.
+    pub fn set_text_with_selection(&mut self, text: &str, anchor: usize, caret: usize) {
+        self.set_text_and_selection(
+            text,
+            TextSelection {
+                start: clamp_to_char_boundary(text, anchor),
+                end: clamp_to_char_boundary(text, caret),
+            },
+        );
+    }
+
     /// Returns the current text content.
     pub fn text(&self) -> String {
         self.edit_state.text()
+    }
+
+    /// Returns the full editable value, preserving backward selections.
+    pub fn value(&self) -> TextInputValue {
+        let selection = self.selection();
+        TextInputValue {
+            text: self.text(),
+            anchor: selection.start,
+            caret: selection.end,
+            composition: self.ime_state.composition_range(),
+        }
+    }
+
+    /// Replaces the editable value, clamping all offsets to UTF-8 boundaries.
+    ///
+    /// Programmatic updates do not call the editor's user-edit callbacks.
+    pub fn set_value(&mut self, value: &TextInputValue) {
+        let selection = TextSelection {
+            start: clamp_to_char_boundary(&value.text, value.anchor),
+            end: clamp_to_char_boundary(&value.text, value.caret),
+        };
+        let composition = value.composition.as_ref().and_then(|range| {
+            let start = clamp_to_char_boundary(&value.text, range.start.min(range.end));
+            let end = clamp_to_char_boundary(&value.text, range.start.max(range.end));
+            (start != end).then(|| ImeComposition {
+                range: start..end,
+                selection: selection.clone(),
+            })
+        });
+        if self.text() != value.text || self.selection() != selection {
+            self.set_text_and_selection(&value.text, selection);
+        }
+        if self.ime_state.composition != composition {
+            self.ime_state.composition = composition;
+            self.invalidate_layout_geometry();
+        }
     }
 
     /// Returns the current selection as UTF-8 byte offsets into [`Self::text`].
@@ -2901,7 +2969,9 @@ impl TextEditorController {
         self.set_text_and_selection(&next, TextSelection::collapsed(cursor));
     }
 
-    pub(crate) fn cursor_offset(&self) -> usize {
+    /// Returns the active end of the selection as a UTF-8 byte offset into
+    /// [the editor text](Self::text).
+    pub fn cursor_offset(&self) -> usize {
         self.edit_state.cursor_offset()
     }
 
@@ -3242,12 +3312,60 @@ fn fallback_buffer_hit(buffer: &glyphon::Buffer, x: f32, y: f32) -> Option<Curso
 }
 
 fn editor_hit_offset(editor: &glyphon::Editor<'_>, x: i32, y: i32) -> Option<usize> {
-    let cursor = editor.with_buffer(|buffer| {
-        buffer
-            .hit(x as f32, y as f32)
-            .or_else(|| fallback_buffer_hit(buffer, x as f32, y as f32))
-    })?;
-    Some(editor.with_buffer(|buffer| cursor_to_text_offset_in_buffer(buffer, cursor)))
+    editor.with_buffer(|buffer| buffer_hit_offset(buffer, x as f32, y as f32))
+}
+
+pub(super) fn buffer_hit_offset(buffer: &glyphon::Buffer, x: f32, y: f32) -> Option<usize> {
+    let cursor = buffer.hit(x, y).or_else(|| fallback_buffer_hit(buffer, x, y))?;
+    Some(cursor_to_text_offset_in_buffer(buffer, cursor))
+}
+
+pub(super) fn buffer_selection_rects(
+    buffer: &glyphon::Buffer,
+    range: Range<usize>,
+) -> Vec<RectDef> {
+    let start = text_offset_to_cursor_in_buffer(buffer, range.start);
+    let end = text_offset_to_cursor_in_buffer(buffer, range.end);
+    compute_range_rects(buffer, start, end)
+}
+
+fn editor_cursor_rect(editor: &glyphon::Editor<'_>, style: TextStyle) -> Option<RectDef> {
+    let cursor = editor.cursor();
+    editor.with_buffer(|buffer| {
+        buffer.layout_runs().find_map(|run| {
+            let x = run.cursor_position(&cursor)?;
+            let width = cursor_width();
+            let half = width.to_f32() * 0.5;
+            let center = x + half;
+            let center = if width.0 % 2 == 1 {
+                center.floor() + 0.5
+            } else {
+                center.round_ties_even()
+            };
+            let height = if run.text.is_empty() {
+                crate::pipelines::text::pipeline::TextFormat::from(style).empty_line_bottom()
+            } else {
+                run.line_height
+            };
+            Some(RectDef {
+                x: Px::from_f32(center - half),
+                y: Px::from_f32(run.line_top),
+                width,
+                height: Px::from_f32(height),
+            })
+        })
+    })
+}
+
+pub(super) fn buffer_selection_endpoint(
+    buffer: &glyphon::Buffer,
+    offset: usize,
+) -> Option<(f32, f32, f32, bool)> {
+    let cursor = text_offset_to_cursor_in_buffer(buffer, offset);
+    buffer.layout_runs().find_map(|run| {
+        let x = run.cursor_position(&cursor)?;
+        Some((x, run.line_top, run.line_height, run.rtl))
+    })
 }
 
 fn editor_motion_offset(
@@ -3563,12 +3681,14 @@ fn measured_editor_size(
     text: &TextData,
     constraint: &TextConstraint,
     single_line: bool,
+    style: TextStyle,
 ) -> ComputedData {
-    let [width, height] = text.measure_info().size;
+    let width = text.measure_info().size[0];
+    let height = text.editor_height(style.into());
     let height = constraint
         .max_height
         .map_or(height, |max| height.min(Px::from_f32(max).abs()));
-    let width = Px::from(width) + CURSOR_WIDTH.to_px();
+    let width = Px::from(width) + cursor_width();
     let width = if single_line {
         constraint
             .max_width
@@ -3601,7 +3721,7 @@ impl compost_ui::LayoutPolicy for TextEditLayout {
         let fonts = self
             .controller
             .with(|controller| controller.fonts_for(display.as_ref()));
-        if self.controller.with(|controller| controller.fonts) != fonts {
+        if self.controller.with(|controller| controller.fonts) != Some(fonts) {
             self.controller
                 .with_mut(|controller| controller.set_fonts(fonts));
         }
@@ -3640,11 +3760,10 @@ impl compost_ui::LayoutPolicy for TextEditLayout {
             .controller
             .with_mut(|c| c.text_data(text_constraint.clone(), display));
 
-        let line_height = self.controller.with(|c| c.line_height());
         let DerivedLayoutGeometry {
             mut selection_rects,
             mut composition_rects,
-            cursor_position: cursor_pos_raw,
+            cursor_rect,
             scroll_horizontal,
         } = self.controller.with(|c| {
             c.current_layout_geometry()
@@ -3658,15 +3777,13 @@ impl compost_ui::LayoutPolicy for TextEditLayout {
         let visible_y1 = max_height_pixels.unwrap_or(Px(i32::MAX));
         selection_rects = clip_and_take_visible(selection_rects, visible_x1, visible_y1);
         composition_rects = clip_and_take_visible(composition_rects, visible_x1, visible_y1);
-        let cursor_rect = cursor_pos_raw.map(|cursor_pos_raw| RectDef {
-            x: Px(cursor_pos_raw.0) - scroll_horizontal,
-            y: Px(cursor_pos_raw.1),
-            width: CURSOR_WIDTH.to_px(),
-            height: line_height,
+        let cursor_rect = cursor_rect.map(|mut rect| {
+            rect.x = (rect.x - scroll_horizontal).min(visible_x1 - rect.width).max(Px::ZERO);
+            rect
         });
         let ime_rect = active_ime_rect(&selection_rects, &composition_rects, cursor_rect.clone());
         let computed_data = self.controller.with(|controller| {
-            measured_editor_size(&text_data, &text_constraint, controller.single_line())
+            measured_editor_size(&text_data, &text_constraint, controller.single_line(), controller.text_style())
         });
         self.controller.with_mut(|c| {
             if self.show_scrollbar {
@@ -3785,33 +3902,21 @@ pub fn text_edit_core(
     compost_ui::layout::layout(policy)
         .draw(draw)
         .child(move || {
-            let focused = controller.with(|c| c.focus_handler().is_focused());
-            if focused {
-                launch_once(async move {
-                    let mut phase: Option<(u64, Instant)> = None;
+            let epoch = controller.with(|c| c.focus_handler().is_focused().then(|| c.blink_epoch()));
+            if let Some(epoch) = epoch {
+                launch(epoch, async move {
+                    use std::time::Duration;
+
+                    let start = compost_ui::time::frame_time();
+                    let half_period = Duration::from_millis(500);
                     loop {
-                        let now = compost_ui::with_frame_time(|now| now).await;
-                        let (is_focused, epoch) = controller.with(|controller| {
-                            (
-                                controller.focus_handler().is_focused(),
-                                controller.blink_epoch(),
-                            )
-                        });
-                        if !is_focused {
-                            break;
-                        }
-                        let start = match phase {
-                            Some((phase_epoch, start)) if phase_epoch == epoch => start,
-                            _ => {
-                                phase = Some((epoch, now));
-                                now
-                            }
-                        };
+                        let now = compost_ui::time::frame_time();
                         let elapsed = now.saturating_duration_since(start).as_nanos();
-                        let next = (epoch, elapsed % 1_000_000_000 < 500_000_000);
-                        if blink.get() != next {
-                            blink.set(next);
-                        }
+                        let half = half_period.as_nanos();
+                        let visible = (elapsed / half).is_multiple_of(2);
+                        blink.set_if_changed((epoch, visible));
+                        let remaining = Duration::from_nanos((half - elapsed % half) as u64);
+                        compost_ui::time::sleep_until(now + remaining).await;
                     }
                 });
             }
@@ -3972,7 +4077,7 @@ mod tests {
 
             use crate::md3::theme::TextStyle;
 
-            use super::super::CURSOR_WIDTH;
+            use super::super::cursor_width;
 
             let probe = Probe::default();
             let output = probe.clone();
@@ -4027,7 +4132,7 @@ mod tests {
             session.frames(3);
             assert_eq!(
                 probe.size.get().unwrap().width,
-                CURSOR_WIDTH.to_px(),
+                cursor_width(),
                 "intrinsic sizing must use transformed display text"
             );
         }
@@ -4855,6 +4960,27 @@ mod tests {
             ))
         );
         assert!(controller.editor().selection_bounds().is_none());
+    }
+
+    #[test]
+    fn replacing_text_with_selection_keeps_the_caret_at_the_active_end() {
+        let runtime = compost_ui::RuntimeSession::new();
+        let _scope = runtime.enter();
+        let mut controller = controller_with_text("original");
+
+        controller.set_text_with_selection("café suffix", 5, 1);
+        assert_eq!(controller.text(), "café suffix");
+        assert_eq!(controller.selection_range(), 1..5);
+        assert_eq!(controller.cursor_offset(), 1);
+
+        controller.set_text_with_selection("changed suffix", 7, 7);
+        assert_eq!(controller.text(), "changed suffix");
+        assert_eq!(controller.selection_range(), 7..7);
+        assert_eq!(controller.cursor_offset(), 7);
+
+        controller.set_text_with_selection("café", 7, 4);
+        assert_eq!(controller.selection_range(), 3..5);
+        assert_eq!(controller.cursor_offset(), 3);
     }
 
     #[test]

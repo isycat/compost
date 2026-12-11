@@ -213,6 +213,7 @@ impl ZwpTextInputV3Ext for ZwpTextInputV3 {
         let (hint, purpose) = match purpose {
             ImePurpose::Normal => (ContentHint::None, ContentPurpose::Normal),
             ImePurpose::Password => (ContentHint::SensitiveData, ContentPurpose::Password),
+            ImePurpose::Number => (ContentHint::None, ContentPurpose::Digits),
             ImePurpose::Terminal => (ContentHint::None, ContentPurpose::Terminal),
         };
         self.set_content_type(hint, purpose);

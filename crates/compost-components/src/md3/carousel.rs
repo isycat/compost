@@ -26,7 +26,6 @@ use compost_ui::{
     modifier::{FocusModifierExt as _, ModifierCapabilityExt as _},
     remember,
     render::{ClipRegion, ClipShape},
-    scroll::normalize_platform_scroll_delta,
     time::Instant,
     winit, with_frame_time,
 };
@@ -632,8 +631,7 @@ impl DrawModifierNode for ItemMask {
                 .config
                 .is_some_and(|config| config.variant == CarouselVariant::FullScreen)
         });
-        let mut metadata = ctx.render_input.metadata_mut();
-        let size = metadata.computed_data().expect("measured carousel item");
+        let size = ctx.render_input.metadata_mut().computed_data().expect("measured carousel item");
         let shape = match self.shape.resolve_for_size(size.into()) {
             ResolvedShape::Rounded {
                 corner_radii,
@@ -644,7 +642,7 @@ impl DrawModifierNode for ItemMask {
             },
             ResolvedShape::Ellipse => ClipShape::Ellipse,
         };
-        metadata.set_clip_region(ClipRegion {
+        ctx.render_input.draw_clipped(Some(ClipRegion {
             position: if vertical {
                 PxPosition::from_f32_xy(0.0, (size.height.to_f32() - width) * 0.5)
             } else {
@@ -656,8 +654,8 @@ impl DrawModifierNode for ItemMask {
                 [width, size.height.to_f32()]
             },
             shape,
-        });
-        content.draw(ctx.render_input);
+        }), content);
+
     }
 }
 
@@ -1228,12 +1226,7 @@ pub fn carousel(
                         if !event.is_pointer_inside() {
                             return;
                         }
-                        let (dx, dy) = normalize_platform_scroll_delta(
-                            scroll.delta_x,
-                            scroll.delta_y,
-                            scroll.unit,
-                            scroll.source,
-                        );
+                        let (dx, dy) = scroll.viewport_delta(event.size);
                         let delta = if vertical { dy } else { dx };
                         if delta.abs() <= 0.001 {
                             return;
@@ -2167,8 +2160,9 @@ mod tests {
         }
         let allocations = renderer
             .graphics_work()
-            .group("image_instances")
+            .group("frame_buffers")
             .buffer_allocations;
+        assert!(allocations > 0);
         let uploads = renderer
             .graphics_work()
             .group("image_textures")
@@ -2177,7 +2171,7 @@ mod tests {
         assert_eq!(
             renderer
                 .graphics_work()
-                .group("image_instances")
+                .group("frame_buffers")
                 .buffer_allocations,
             allocations
         );

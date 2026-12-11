@@ -5,8 +5,8 @@ use objc2::runtime::{NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{declare_class, mutability, sel, ClassType, DeclaredClass};
 use objc2_foundation::{CGPoint, CGRect, CGSize, MainThreadMarker, NSObject, NSRange, NSString};
 use objc2_ui_kit::{
-    UIReturnKeyType, UIScrollViewDelegate, UITextAutocapitalizationType, UITextAutocorrectionType,
-    UITextInput, UITextInputTraits, UITextView, UITextViewDelegate, UIView,
+    UIKeyboardType, UIReturnKeyType, UIScrollViewDelegate, UITextAutocapitalizationType,
+    UITextAutocorrectionType, UITextInput, UITextInputTraits, UITextView, UITextViewDelegate, UIView,
 };
 
 use super::app_state::{self, EventWrapper};
@@ -245,6 +245,15 @@ impl Ime {
             };
             set_trait(sel!(setAutocorrectionType:), correction.0);
             set_trait(sel!(setAutocapitalizationType:), capitalization.0);
+            set_trait(
+                sel!(setKeyboardType:),
+                if options.purpose == ImePurpose::Number {
+                    UIKeyboardType::NumberPad
+                } else {
+                    UIKeyboardType::Default
+                }
+                .0,
+            );
             set_trait(
                 sel!(setReturnKeyType:),
                 match options.action {

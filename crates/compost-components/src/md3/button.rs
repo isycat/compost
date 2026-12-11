@@ -13,14 +13,14 @@ use compost_ui::{
     compost,
     context::provide_context,
     launch,
-    layout::{MeasureScope, Stack, layout},
+    layout::MeasureScope,
     remember,
     time::Instant,
     use_context,
 };
 
 use crate::{
-    alignment::Alignment,
+    alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     animation::{Animatable, Motion, animate_to},
     boxed::boxed,
     md3::{
@@ -28,6 +28,7 @@ use crate::{
         surface::{RipplePresentation, SurfaceStyle, resolve_visual_interaction, surface},
         theme::{MaterialAlpha, MaterialColorScheme, MaterialTheme, TextStyle, content_color_for},
     },
+    row::row,
     shape_def::{RoundedCorner, Shape},
 };
 
@@ -76,6 +77,15 @@ pub enum ButtonSize {
 }
 
 impl ButtonSize {
+    /// The five Material 3 Expressive sizes, ordered from XS to XL.
+    pub const ALL: [Self; 5] = [
+        Self::ExtraSmall,
+        Self::Small,
+        Self::Medium,
+        Self::Large,
+        Self::ExtraLarge,
+    ];
+
     /// Returns the minimum visual container height.
     pub const fn height(self) -> Dp {
         Dp(match self {
@@ -175,9 +185,9 @@ impl ButtonDefaults {
     /// Minimum height for buttons (Material default = 40dp).
     pub const MIN_HEIGHT: Dp = Dp(40.0);
     /// Horizontal padding used inside buttons.
-    pub const CONTENT_HORIZONTAL_PADDING: Dp = Dp(16.0);
+    pub const CONTENT_HORIZONTAL_PADDING: Dp = Dp(24.0);
     /// Vertical padding used inside buttons.
-    pub const CONTENT_VERTICAL_PADDING: Dp = Dp(10.0);
+    pub const CONTENT_VERTICAL_PADDING: Dp = Dp(8.0);
 
     /// Default disabled container color for filled buttons.
     pub fn disabled_container_color(scheme: &MaterialColorScheme) -> Color {
@@ -345,6 +355,7 @@ struct ButtonResolvedArgs {
 /// - `variant` — optional visual variant
 ///   (`filled`/`elevated`/`tonal`/`outlined`/`text`).
 /// - `size` — Expressive size preset; defaults to small.
+/// - `animate_pressed_shape` — enable the Expressive press morph; defaults to false.
 /// - `shape_style` — round or square preset; defaults to round.
 /// - `selected` — controlled toggle state; omit for an ordinary action. Text
 ///   buttons do not support toggling. Update this value in `on_click`.
@@ -408,6 +419,7 @@ pub fn button(
     variant: Option<ButtonVariant>,
     size: Option<ButtonSize>,
     shape_style: Option<ButtonShape>,
+    animate_pressed_shape: Option<bool>,
     selected: Option<bool>,
     interaction_state: Option<State<InteractionState>>,
     presentation_state: Option<InteractionVisualState>,
@@ -440,6 +452,23 @@ pub fn button(
         .get()
         .color_scheme;
     let variant = variant.unwrap_or_default();
+    let standard_outline = variant == ButtonVariant::Outlined
+        && size.is_none()
+        && selected.is_none()
+        && shape_style.is_none()
+        && !animate_pressed_shape.unwrap_or(false);
+    let default_padding = match size {
+        Some(size) => size.content_padding(),
+        None if selected.is_some() => ButtonSize::Small.content_padding(),
+        None => Padding::symmetric(
+            if variant == ButtonVariant::Text {
+                Dp(12.0)
+            } else {
+                ButtonDefaults::CONTENT_HORIZONTAL_PADDING
+            },
+            ButtonDefaults::CONTENT_VERTICAL_PADDING,
+        ),
+    };
     let size = size.unwrap_or_default();
     assert!(
         variant != ButtonVariant::Text || selected.is_none(),
@@ -507,6 +536,16 @@ pub fn button(
             None,
             ButtonDefaults::disabled_container_color(&scheme),
             ButtonDefaults::disabled_border_color(&scheme),
+        ),
+        ButtonVariant::Outlined if standard_outline => (
+            Color::TRANSPARENT,
+            scheme.primary,
+            scheme.primary,
+            Dp(1.0),
+            Some(scheme.outline),
+            None,
+            Color::TRANSPARENT,
+            scheme.outline.with_alpha(0.12),
         ),
         ButtonVariant::Outlined => (
             Color::TRANSPARENT,
@@ -577,7 +616,7 @@ pub fn button(
             size,
             shape_style.unwrap_or_default(),
             selected.unwrap_or(false),
-            pressed,
+            pressed && animate_pressed_shape.unwrap_or(false),
         )
     };
     let target = ButtonMotionTarget {
@@ -601,7 +640,7 @@ pub fn button(
         shape: shape.unwrap_or_else(|| motion.with(ButtonMotion::shape)),
         padding: content_padding
             .or_else(|| padding.map(Padding::all))
-            .unwrap_or_else(|| size.content_padding()),
+            .unwrap_or(default_padding),
         on_click,
         ripple_color: ripple_color.unwrap_or(if selected.is_some() {
             content_color
@@ -616,8 +655,15 @@ pub fn button(
         tonal_elevation: tonal_elevation.unwrap_or(Dp(0.0)),
         disabled_container_color: disabled_container_color
             .unwrap_or(default_disabled_container_color),
-        disabled_content_color: disabled_content_color
-            .unwrap_or_else(|| ButtonDefaults::disabled_content_color(&scheme)),
+        disabled_content_color: disabled_content_color.unwrap_or_else(|| {
+            if standard_outline {
+                scheme
+                    .on_surface
+                    .with_alpha(ButtonDefaults::DISABLED_LABEL_ALPHA)
+            } else {
+                ButtonDefaults::disabled_content_color(&scheme)
+            }
+        }),
         disabled_border_color: disabled_border_color.unwrap_or(default_disabled_border_color),
         accessibility_label,
         accessibility_description,
@@ -631,9 +677,11 @@ pub fn button(
             .get(),
     );
     let child = RenderSlot::new(move || {
-        layout(Stack)
+        row()
             .modifier(Modifier::new().padding(padding))
-            .child(move || {
+            .main_axis_alignment(MainAxisAlignment::Center)
+            .cross_axis_alignment(CrossAxisAlignment::Center)
+            .children(move || {
                 provide_context(text_style, move || {
                     if leading_icon.is_some() || trailing_icon.is_some() {
                         compost_ui::layout::layout(ButtonContentLayout {
@@ -1091,6 +1139,82 @@ mod tests {
         renderer.frames(1);
         renderer.pointer_release(MOUSE_POINTER_ID, point, PressKeyEventType::Left);
         renderer.frames(8);
+    }
+
+    #[test]
+    fn content_siblings_share_a_centered_row() {
+        let mut ui = UiTest::new().viewport(260, 100).content(|| {
+            material_theme().child(|| {
+                button()
+                    .modifier(Modifier::new().width(Dp(200.0)))
+                    .child(|| {
+                        for (name, width, height) in [("First", 12.0, 8.0), ("Second", 20.0, 16.0)]
+                        {
+                            spacer().modifier(
+                                Modifier::new().size(Dp(width), Dp(height)).semantics(
+                                    SemanticsArgs {
+                                        role: Some(Role::Image),
+                                        label: Some(name.into()),
+                                        ..Default::default()
+                                    },
+                                ),
+                            );
+                        }
+                    });
+            });
+        });
+        ui.frames(1);
+        let tree = ui.accessibility_snapshot().unwrap();
+        let find = |name| {
+            tree.nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(name))
+                .unwrap()
+                .1
+                .bounds()
+                .unwrap()
+        };
+        let (first, second) = (find("First"), find("Second"));
+        let button = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::Button)
+            .unwrap()
+            .1
+            .bounds()
+            .unwrap();
+        assert_eq!(first.x1, second.x0);
+        assert_eq!(first.y0 + first.y1, second.y0 + second.y1);
+        assert_eq!(first.x0 + second.x1, button.x0 + button.x1);
+    }
+
+    #[test]
+    fn standard_and_sized_buttons_inset_custom_content() {
+        let mut renderer = UiTest::new().viewport(300, 240).content(|| {
+            material_theme().child(|| {
+                column().children(|| {
+                    for (index, variant, size) in [
+                        (0, ButtonVariant::Filled, None),
+                        (1, ButtonVariant::Text, None),
+                        (2, ButtonVariant::Filled, Some(ButtonSize::Small)),
+                    ] {
+                        button()
+                            .variant(variant)
+                            .size_optional(size)
+                            .accessibility_label(format!("Button {index}"))
+                            .child(|| {
+                                spacer().modifier(Modifier::new().width(Dp(80.0)).height(Dp(24.0)));
+                            });
+                    }
+                });
+            });
+        });
+        renderer.frames(1);
+        let tree = renderer.accessibility_snapshot().unwrap();
+        for (index, width) in [128.0, 104.0, 112.0].into_iter().enumerate() {
+            let rect = bounds(&tree, index);
+            assert_eq!(rect.x1 - rect.x0, width);
+        }
     }
 
     fn check_sizes() {

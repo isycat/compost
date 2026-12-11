@@ -166,6 +166,7 @@ fn menu_demo(
                 .children(move || {
                     floating_action_button_menu()
                         .controller(state)
+                        .popup_top_inset(Dp(152.0))
                         .color(color)
                         .alignment(if mirrored {
                             FloatingActionButtonMenuAlignment::Start
@@ -249,7 +250,7 @@ fn overview_intro() {
             "ui-overview",
             FloatingActionButtonMenuColor::Primary,
             false,
-            true,
+            false,
         );
     }));
     gap(Dp(16.0));
@@ -419,6 +420,7 @@ fn six_items() {
                 .children(move || {
                     floating_action_button_menu()
                         .controller(state)
+                        .popup_top_inset(Dp(152.0))
                         .color(FloatingActionButtonMenuColor::Primary)
                         .open_label(I18N.text("ui-open-six-action-menu"))
                         .close_label(I18N.text("ui-close-six-action-menu"))

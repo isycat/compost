@@ -1,6 +1,7 @@
 use std::num::NonZeroU64;
 
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 #[derive(Debug)]
 struct Page {
@@ -21,7 +22,7 @@ enum Binding {
 #[derive(Debug, Hash, Eq, PartialEq)]
 struct GroupKey {
     layout: wgpu::BindGroupLayout,
-    entries: Vec<(u32, Binding)>,
+    entries: SmallVec<[(u32, Binding); 1]>,
 }
 
 #[derive(Debug, Default)]
@@ -53,6 +54,12 @@ pub struct FrameBuffer {
 }
 
 impl FrameBuffer {
+    /// Returns exactly the staged range for vertex input.
+    pub fn slice(&self) -> wgpu::BufferSlice<'_> {
+        self.buffer
+            .slice(self.offset..self.offset + self.size.get())
+    }
+
     /// Binds this range without exposing other commands' data.
     pub fn binding(&self) -> wgpu::BindingResource<'_> {
         wgpu::BindingResource::Buffer(wgpu::BufferBinding {
@@ -61,27 +68,37 @@ impl FrameBuffer {
             size: Some(self.size),
         })
     }
+
+    /// Returns a page binding and the dynamic offset selecting this range.
+    /// Equal-sized ranges in the same page can share a bind group.
+    pub fn dynamic_binding(&self) -> (wgpu::BindingResource<'_>, wgpu::DynamicOffset) {
+        (
+            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: &self.buffer,
+                offset: 0,
+                size: Some(self.size),
+            }),
+            self.offset.try_into().expect("dynamic binding offset fits u32"),
+        )
+    }
 }
 
 impl super::GraphicsDevice {
-    /// Stages uniform or storage bytes in a reusable frame buffer. Each call
+    /// Stages uniform, storage, or vertex bytes in a reusable frame buffer. Each call
     /// owns a separate aligned range; pages are uploaded once before submission.
     pub fn frame_buffer(&self, usage: wgpu::BufferUsages, bytes: &[u8]) -> FrameBuffer {
-        assert!(
-            usage == wgpu::BufferUsages::UNIFORM || usage == wgpu::BufferUsages::STORAGE,
-            "frame buffers must be uniform or storage buffers"
-        );
-        let limits = self.device.limits();
-        let (alignment, maximum) = if usage == wgpu::BufferUsages::UNIFORM {
-            (
+        let limits = self.device_limits();
+        let (alignment, maximum) = match usage {
+            wgpu::BufferUsages::UNIFORM => (
                 limits.min_uniform_buffer_offset_alignment,
                 limits.max_uniform_buffer_binding_size,
-            )
-        } else {
-            (
+            ),
+            wgpu::BufferUsages::STORAGE => (
                 limits.min_storage_buffer_offset_alignment,
                 limits.max_storage_buffer_binding_size,
-            )
+            ),
+            wgpu::BufferUsages::VERTEX => (4, limits.max_buffer_size),
+            _ => panic!("frame buffers must be uniform, storage, or vertex buffers"),
         };
         let size = bytes.len() as u64;
         assert!(
@@ -155,7 +172,7 @@ impl super::GraphicsDevice {
     /// Reuses bindings for buffer ranges, textures and samplers across frames.
     /// Array bindings are not reused.
     pub fn cached_bind_group(&self, descriptor: &wgpu::BindGroupDescriptor<'_>) -> wgpu::BindGroup {
-        let entries: Option<Vec<_>> = descriptor
+        let entries: Option<SmallVec<[_; 1]>> = descriptor
             .entries
             .iter()
             .map(|entry| {
@@ -205,6 +222,40 @@ impl super::GraphicsDevice {
 
 #[cfg(all(test, feature = "headless", not(target_family = "wasm")))]
 mod tests {
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn frame_ranges_use_the_alignment_granted_to_each_device() {
+        let instance = wgpu::Instance::default();
+        for multiplier in [1, 2] {
+            let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+            let requested =
+                adapter.limits().min_uniform_buffer_offset_alignment.max(256) * multiplier;
+            let mut limits = wgpu::Limits::downlevel_defaults();
+            limits.min_uniform_buffer_offset_alignment = requested;
+            limits.max_non_sampler_bindings = 64;
+            let (device, queue) =
+                pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                    required_limits: limits,
+                    ..Default::default()
+                }))
+                .unwrap();
+            assert_eq!(
+                device.limits().min_uniform_buffer_offset_alignment,
+                requested
+            );
+            let graphics = crate::render::GraphicsDevice::new(
+                device,
+                queue,
+                crate::render::SceneBlendSpace::Srgb,
+            );
+            let _first = graphics.frame_buffer(wgpu::BufferUsages::UNIFORM, &[0; 4]);
+            let next = graphics
+                .clone()
+                .frame_buffer(wgpu::BufferUsages::UNIFORM, &[0; 4]);
+            assert_eq!(next.dynamic_binding().1, requested);
+        }
+    }
+
     #[test]
     #[ignore = "requires a native GPU adapter"]
     fn queued_frame_ranges_preserve_values_across_page_boundaries() {

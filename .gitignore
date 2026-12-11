@@ -1,4 +1,5 @@
 /target
+/example/assets/halp/
 .gradle/
 example/gen/web/pkg-web/
 example/gen/web/compost/

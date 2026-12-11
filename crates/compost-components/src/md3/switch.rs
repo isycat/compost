@@ -103,29 +103,18 @@ impl SwitchDefaults {
         if !flags.enabled {
             let disabled_container_alpha = MaterialAlpha::DISABLED_CONTAINER;
             let disabled_content_alpha = MaterialAlpha::DISABLED_CONTENT;
+            let over_surface = |color: Color, alpha| color.with_alpha(alpha).composite_over_srgb(scheme.surface);
 
             if flags.checked {
                 thumb_color = scheme.surface;
-                icon_color = scheme
-                    .surface
-                    .blend_over(scheme.on_surface, disabled_content_alpha);
-                track_color = scheme
-                    .surface
-                    .blend_over(scheme.on_surface, disabled_container_alpha);
+                icon_color = over_surface(scheme.on_surface, disabled_content_alpha);
+                track_color = over_surface(scheme.on_surface, disabled_container_alpha);
                 track_outline_color = Color::TRANSPARENT;
             } else {
-                thumb_color = scheme
-                    .surface
-                    .blend_over(scheme.on_surface, disabled_content_alpha);
-                icon_color = scheme
-                    .surface
-                    .blend_over(scheme.surface_container_highest, disabled_content_alpha);
-                track_color = scheme
-                    .surface
-                    .blend_over(scheme.surface_container_highest, disabled_container_alpha);
-                track_outline_color = scheme
-                    .surface
-                    .blend_over(scheme.on_surface, disabled_container_alpha);
+                thumb_color = over_surface(scheme.on_surface, disabled_content_alpha);
+                icon_color = over_surface(scheme.surface_container_highest, disabled_content_alpha);
+                track_color = over_surface(scheme.surface_container_highest, disabled_container_alpha);
+                track_outline_color = over_surface(scheme.on_surface, disabled_container_alpha);
             }
         }
 

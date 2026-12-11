@@ -1,6 +1,8 @@
 use std::{mem, time::Duration};
 
 use compost_components::{
+    alignment::Alignment,
+    boxed::boxed,
     column::column,
     md3::{lazy_list::lazy_column, slider::slider, text::text, theme::MaterialTheme},
     row::row,
@@ -69,49 +71,55 @@ pub fn custom_shader_page() {
 
     lazy_column()
         .modifier(Modifier::new().fill_max_size())
-        .estimated_item_size(Dp(120.0))
         .content_padding(Dp(24.0))
-        .item_spacing(Dp(16.0))
         .item(move || {
-            text(I18N.text("ui-custom-shader"))
-                .style(theme.with(|t| t.typography.headline_large))
-                .color(theme.with(|t| t.color_scheme.on_surface));
-        })
-        .item(move || {
-            text(I18N.text("ui-a-ray-tracing-demo"))
-                .style(theme.with(|t| t.typography.body_large))
-                .color(theme.with(|t| t.color_scheme.on_surface_variant))
-                .modifier(Modifier::new().size_in(None, Some(Dp(720.0)), None, None));
-        })
-        .item(move || {
-            raymarch_canvas(
-                Modifier::new()
-                    .size(RAYMARCH_CANVAS_WIDTH, RAYMARCH_CANVAS_HEIGHT)
-                    .clip_shape(theme.with(|t| t.shapes.extra_large)),
-                time_scale_slider,
-            );
-        })
-        .item(move || {
-            column()
-                .modifier(Modifier::new().width(RAYMARCH_CANVAS_WIDTH))
+            boxed()
+                .modifier(Modifier::new().fill_max_width())
+                .alignment(Alignment::TopCenter)
                 .children(move || {
-                    row().children(move || {
-                        text(I18N.text("ui-animation-speed"))
-                            .style(theme.with(|t| t.typography.title_small))
-                            .color(theme.with(|t| t.color_scheme.on_surface));
-                        spacer().modifier(Modifier::new().weight(1.0));
-                        text(I18N.format(
-                            "ui-time-scale-valuex",
-                            [("v0", format!("{:.2}", time_scale).into())],
-                        ))
-                        .style(theme.with(|t| t.typography.label_large))
-                        .color(theme.with(|t| t.color_scheme.on_surface_variant));
-                    });
-                    spacer().modifier(Modifier::new().height(Dp(8.0)));
-                    slider(time_scale_slider.get())
-                        .modifier(Modifier::new().fill_max_width())
-                        .accessibility_label(I18N.text("ui-animation-speed"))
-                        .on_change(move |value| time_scale_slider.set(value.clamp(0.0, 1.0)));
+                    column()
+                        .modifier(
+                            Modifier::new()
+                                .size_in(None, Some(RAYMARCH_CANVAS_WIDTH), None, None)
+                                .fill_max_width(),
+                        )
+                        .children(move || {
+                            text(I18N.text("ui-custom-shader"))
+                                .style(theme.with(|t| t.typography.headline_large))
+                                .color(theme.with(|t| t.color_scheme.on_surface));
+                            spacer().modifier(Modifier::new().height(Dp(16.0)));
+                            text(I18N.text("ui-a-ray-tracing-demo"))
+                                .style(theme.with(|t| t.typography.body_large))
+                                .color(theme.with(|t| t.color_scheme.on_surface_variant));
+                            spacer().modifier(Modifier::new().height(Dp(16.0)));
+                            raymarch_canvas(
+                                Modifier::new()
+                                    .fill_max_width()
+                                    .height(RAYMARCH_CANVAS_HEIGHT)
+                                    .clip_shape(theme.with(|t| t.shapes.extra_large)),
+                                time_scale_slider,
+                            );
+                            spacer().modifier(Modifier::new().height(Dp(16.0)));
+                            row().children(move || {
+                                text(I18N.text("ui-animation-speed"))
+                                    .style(theme.with(|t| t.typography.title_small))
+                                    .color(theme.with(|t| t.color_scheme.on_surface));
+                                spacer().modifier(Modifier::new().weight(1.0));
+                                text(I18N.format(
+                                    "ui-time-scale-valuex",
+                                    [("v0", format!("{:.2}", time_scale).into())],
+                                ))
+                                .style(theme.with(|t| t.typography.label_medium))
+                                .color(theme.with(|t| t.color_scheme.on_surface_variant));
+                            });
+                            spacer().modifier(Modifier::new().height(Dp(8.0)));
+                            slider(time_scale_slider.get())
+                                .modifier(Modifier::new().fill_max_width())
+                                .accessibility_label(I18N.text("ui-animation-speed"))
+                                .on_change(move |value| {
+                                    time_scale_slider.set(value.clamp(0.0, 1.0))
+                                });
+                        });
                 });
         });
 }

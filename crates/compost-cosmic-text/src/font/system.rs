@@ -24,28 +24,35 @@ pub struct FontMatchKey {
     pub(crate) font_weight_diff: u16,
     pub(crate) font_stretch_diff: u16,
     pub(crate) font_style_diff: u8,
-    pub(crate) font_weight: u16,
+    pub(crate) weight_order: u16,
     pub(crate) font_stretch: u16,
     pub(crate) id: fontdb::ID,
 }
 
 impl FontMatchKey {
-    fn new(attrs: &Attrs, face: &FaceInfo, db: &fontdb::Database) -> FontMatchKey {
+    fn new(
+        attrs: &Attrs,
+        face: &FaceInfo,
+        db: &fontdb::Database,
+        weight_axes: &mut HashMap<fontdb::ID, Option<[f32; 2]>>,
+        prefer_heavier: bool,
+    ) -> FontMatchKey {
         // TODO: smarter way of detecting emoji
         let not_emoji = !face.post_script_name.contains("Emoji");
         let variable_weight_match = attrs.weight != face.weight
-            && db.with_face_data(face.id, |font_data, face_index| {
-                let font_ref = skrifa::FontRef::from_index(font_data, face_index).ok()?;
-                let axis = font_ref.axes().get_by_tag(skrifa::Tag::new(b"wght"))?;
-                let w = attrs.weight.0 as f32;
-                Some(w >= axis.min_value() && w <= axis.max_value())
-            }) == Some(Some(true));
+            && matches_variable_weight(attrs.weight, face.id, db, weight_axes);
         let font_weight_diff = if variable_weight_match {
             0
         } else {
             attrs.weight.0.abs_diff(face.weight.0)
         };
-        let font_weight = face.weight.0;
+        // DirectWrite breaks equal distances toward heavier faces for medium and heavier requests.
+        let weight_order =
+            if prefer_heavier && font_weight_diff > 0 && attrs.weight.0 >= 500 {
+                u16::MAX - face.weight.0
+            } else {
+                face.weight.0
+            };
         let font_stretch_diff = attrs.stretch.to_number().abs_diff(face.stretch.to_number());
         let font_stretch = face.stretch.to_number();
         let font_style_diff = match (attrs.style, face.style) {
@@ -64,11 +71,35 @@ impl FontMatchKey {
             font_weight_diff,
             font_stretch_diff,
             font_style_diff,
-            font_weight,
+            weight_order,
             font_stretch,
             id,
         }
     }
+}
+
+fn matches_variable_weight(
+    weight: fontdb::Weight,
+    id: fontdb::ID,
+    db: &fontdb::Database,
+    weight_axes: &mut HashMap<fontdb::ID, Option<[f32; 2]>>,
+) -> bool {
+    let range = match weight_axes.get(&id) {
+        Some(&range) => range,
+        None => {
+            let Some(range) = db.with_face_data(id, |font_data, face_index| {
+                let font_ref = skrifa::FontRef::from_index(font_data, face_index).ok()?;
+                let axis = font_ref.axes().get_by_tag(skrifa::Tag::new(b"wght"))?;
+                Some([axis.min_value(), axis.max_value()])
+            }) else {
+                // A failed source read may recover on a later match.
+                return false;
+            };
+            weight_axes.insert(id, range);
+            range
+        }
+    };
+    range.is_some_and(|[minimum, maximum]| (minimum..=maximum).contains(&f32::from(weight.0)))
 }
 
 struct FontCachedCodepointSupportInfo {
@@ -132,6 +163,8 @@ impl FontCachedCodepointSupportInfo {
 
 /// Access to the system fonts.
 pub struct FontSystem {
+    #[cfg(all(feature = "std", feature = "swash", any(target_family = "wasm", test)))]
+    pub(crate) windows_masks: Option<crate::windows_mask::Masks>,
     /// The locale of the system.
     locale: String,
 
@@ -154,6 +187,10 @@ pub struct FontSystem {
 
     /// Cache for font matches.
     font_matches_cache: HashMap<FontMatchAttrs, Arc<Vec<FontMatchKey>>>,
+
+    // Match ranks share face metadata across families, styles, and weight requests.
+    weight_axes: HashMap<fontdb::ID, Option<[f32; 2]>>,
+    face_unicode_ranges: HashMap<fontdb::ID, Arc<[(u32, u32)]>>,
 
     /// Scratch buffer for shaping and laying out.
     pub(crate) shape_buffer: ShapeBuffer,
@@ -182,6 +219,13 @@ impl fmt::Debug for FontSystem {
 }
 
 impl FontSystem {
+    /// Selects Windows grayscale outline rasterization for an embedded font database.
+    #[cfg(all(feature = "std", feature = "swash", any(target_family = "wasm", test)))]
+    pub fn with_windows_grayscale(mut self) -> Self {
+        self.windows_masks = Some(crate::windows_mask::Masks::default());
+        self
+    }
+
     const FONT_MATCHES_CACHE_SIZE_LIMIT: usize = 256;
     /// Create a new [`FontSystem`], that allows access to any installed system
     /// fonts
@@ -341,12 +385,16 @@ impl FontSystem {
         let fallbacks = Fallbacks::new(&impl_fallback, &[], &locale);
 
         Self {
+            #[cfg(all(feature = "std", feature = "swash", any(target_family = "wasm", test)))]
+            windows_masks: None,
             locale,
             db,
             monospace_font_ids,
             per_script_monospace_font_ids,
             font_cache: HashMap::default(),
             font_matches_cache: HashMap::default(),
+            weight_axes: HashMap::default(),
+            face_unicode_ranges: HashMap::default(),
             font_codepoint_support_info_cache: HashMap::default(),
             monospace_fallbacks_buffer: BTreeSet::default(),
             #[cfg(feature = "shape-run-cache")]
@@ -375,8 +423,45 @@ impl FontSystem {
 
     /// Get a mutable reference to the database.
     pub fn db_mut(&mut self) -> &mut fontdb::Database {
-        self.font_matches_cache.clear();
+        self.invalidate_face_matches();
+        self.face_unicode_ranges.clear();
         &mut self.db
+    }
+
+    /// Adds a face with optional inclusive Unicode ranges that restrict its glyph coverage.
+    pub fn insert_font_face(
+        &mut self,
+        face: FaceInfo,
+        unicode_ranges: Option<Arc<[(u32, u32)]>>,
+    ) -> fontdb::ID {
+        self.invalidate_face_matches();
+        let id = self.db.push_face_info(face);
+        if let Some(ranges) = unicode_ranges {
+            self.face_unicode_ranges.insert(id, ranges);
+        }
+        id
+    }
+
+    /// Removes a face and its associated Unicode ranges.
+    pub fn remove_font_face(&mut self, id: fontdb::ID) {
+        self.invalidate_face_matches();
+        self.face_unicode_ranges.remove(&id);
+        self.font_cache.retain(|(cached_id, _), _| *cached_id != id);
+        self.font_codepoint_support_info_cache.remove(&id);
+        self.db.remove_face(id);
+    }
+
+    pub(crate) fn face_unicode_ranges(&self, id: fontdb::ID) -> Option<Arc<[(u32, u32)]>> {
+        self.face_unicode_ranges.get(&id).cloned()
+    }
+
+    fn invalidate_face_matches(&mut self) {
+        self.font_matches_cache.clear();
+        self.weight_axes.clear();
+        #[cfg(feature = "shape-run-cache")]
+        {
+            self.shape_run_cache = crate::ShapeRunCache::default();
+        }
     }
 
     /// Consume this [`FontSystem`] and return the locale and database.
@@ -456,11 +541,10 @@ impl FontSystem {
                 #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
                 let now = std::time::Instant::now();
 
-                let mut font_match_keys = self
-                    .db
-                    .faces()
-                    .map(|face| FontMatchKey::new(attrs, face, &self.db))
-                    .collect::<Vec<_>>();
+                let prefer_heavier = self.dyn_fallback.prefer_heavier_weight_match();
+                let mut key_for_face =
+                    |face| FontMatchKey::new(attrs, face, &self.db, &mut self.weight_axes, prefer_heavier);
+                let mut font_match_keys = self.db.faces().map(&mut key_for_face).collect::<Vec<_>>();
 
                 // Sort so we get the keys with weight_offset=0 first
                 font_match_keys.sort();
@@ -481,11 +565,29 @@ impl FontSystem {
                         .map(|(i, _)| i)
                     {
                         // if exists move to front
+                        let i = if prefer_heavier {
+                            let selected = font_match_keys[i];
+                            let family = self.db.family_name(&attrs.family);
+                            font_match_keys[..i]
+                                .iter()
+                                .position(|key| {
+                                    key.font_weight_diff == selected.font_weight_diff
+                                        && key.font_style_diff == selected.font_style_diff
+                                        && key.font_stretch_diff == selected.font_stretch_diff
+                                        && key.weight_order < selected.weight_order
+                                        && self.db.face(key.id).is_some_and(|face| {
+                                            face.families.iter().any(|(name, _)| name == family)
+                                        })
+                                })
+                                .unwrap_or(i)
+                        } else {
+                            i
+                        };
                         let match_key = font_match_keys.remove(i);
                         font_match_keys.insert(0, match_key);
                     } else if let Some(face) = self.db.face(id) {
                         // else insert in front
-                        let match_key = FontMatchKey::new(attrs, face, &self.db);
+                        let match_key = key_for_face(face);
                         font_match_keys.insert(0, match_key);
                     } else {
                         log::error!("Could not get face from db, that should've been there.");
@@ -561,5 +663,104 @@ impl<T> Deref for BorrowedWithFontSystem<'_, T> {
 impl<T> DerefMut for BorrowedWithFontSystem<'_, T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.inner
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unicode_ranges_exclude_overlapping_source_glyphs_in_either_load_order() {
+        let bytes: &'static [u8] = include_bytes!("../../fonts/Inter-Regular.ttf");
+        let mut source = fontdb::Database::new();
+        source.load_font_source(fontdb::Source::Binary(Arc::new(bytes)));
+        let face = source.faces().next().unwrap().clone();
+        for order in [[0, 1], [1, 0]] {
+            let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), fontdb::Database::new());
+            let mut ids = [fontdb::ID::dummy(); 2];
+            let allowed = [[(0x61, 0x7a)], [(0x2c, 0x2c)]];
+            for index in order {
+                ids[index] = fonts.insert_font_face(face.clone(), Some(Arc::from(allowed[index])));
+            }
+            let mut buffer = crate::Buffer::new_empty(crate::Metrics::new(14., 20.));
+            buffer.set_text("a,a", &Attrs::new(), crate::Shaping::Advanced, None);
+            buffer.shape_until_scroll(&mut fonts, false);
+            let line = buffer.layout_runs().next().unwrap();
+            assert_eq!(line.glyphs.iter().map(|glyph| glyph.font_id).collect::<Vec<_>>(), [ids[0], ids[1], ids[0]]);
+            assert!(line.glyphs.iter().all(|glyph| glyph.glyph_id != 0));
+        }
+    }
+
+    #[test]
+    fn font_matching_reads_each_weight_axis_in_a_font_collection() {
+        let fonts: [&[u8]; 2] = [
+            include_bytes!("../../fonts/Inter-Regular.ttf"),
+            include_bytes!("../../fonts/InterVariable.ttf"),
+        ];
+        let mut collection = Vec::from(&b"ttcf\x00\x01\x00\x00\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00"[..]);
+        for (face_index, font) in fonts.into_iter().enumerate() {
+            let start = collection.len().next_multiple_of(4);
+            collection.resize(start, 0);
+            let start_offset = u32::try_from(start).unwrap();
+            let header_offset = 12 + face_index * 4;
+            collection[header_offset..header_offset + 4]
+                .copy_from_slice(&start_offset.to_be_bytes());
+            collection.extend_from_slice(font);
+            let tables = u16::from_be_bytes(font[4..6].try_into().unwrap());
+            for table in 0..usize::from(tables) {
+                let offset = start + 12 + table * 16 + 8;
+                let table_offset =
+                    u32::from_be_bytes(collection[offset..offset + 4].try_into().unwrap());
+                collection[offset..offset + 4]
+                    .copy_from_slice(&(start_offset + table_offset).to_be_bytes());
+            }
+        }
+
+        let mut db = fontdb::Database::new();
+        let ids = db.load_font_source(fontdb::Source::Binary(Arc::new(collection)));
+        assert_eq!(ids.len(), 2);
+        let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), db);
+        for weight in [600, 900] {
+            let matches = fonts.get_font_matches(&Attrs::new().weight(fontdb::Weight(weight)));
+            let difference = |id| {
+                matches.iter().find(|face| face.id == id).unwrap().font_weight_diff
+            };
+            assert_eq!(difference(ids[0]), weight - 400);
+            assert_eq!(difference(ids[1]), 0);
+        }
+    }
+
+    #[test]
+    fn font_matching_preserves_variable_weights_after_replacing_the_database() {
+        let variable = include_bytes!("../../fonts/InterVariable.ttf");
+        let regular = include_bytes!("../../fonts/Inter-Regular.ttf");
+        let database = |font: &'static [u8]| {
+            let mut db = fontdb::Database::new();
+            let ids = db.load_font_source(fontdb::Source::Binary(Arc::new(font)));
+            assert_eq!(ids.len(), 1);
+            (db, ids[0])
+        };
+        let (db, variable_id) = database(variable);
+        let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), db);
+        let matches = |fonts: &mut FontSystem, weight| {
+            let matches = fonts.get_font_matches(&Attrs::new().weight(fontdb::Weight(weight)));
+            assert_eq!(matches.len(), 1);
+            (matches[0].id, matches[0].font_weight_diff)
+        };
+        for weight in [300, 600, 900] {
+            assert_eq!(matches(&mut fonts, weight), (variable_id, 0));
+        }
+
+        let (db, regular_id) = database(regular);
+        assert_eq!(regular_id, variable_id);
+        *fonts.db_mut() = db;
+        for (weight, difference) in [(300, 100), (600, 200), (900, 500)] {
+            assert_eq!(matches(&mut fonts, weight), (regular_id, difference));
+        }
+
+        let (db, variable_id) = database(variable);
+        *fonts.db_mut() = db;
+        assert_eq!(matches(&mut fonts, 600), (variable_id, 0));
     }
 }

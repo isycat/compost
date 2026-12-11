@@ -11,23 +11,24 @@ mod layout;
 mod semantics;
 mod visual;
 
-use compost_ui::{AxisConstraint, Dp, Modifier, Px, modifier::ModifierCapabilityExt as _};
+use compost_ui::{AxisConstraint, Dp, Modifier, Px, State, modifier::ModifierCapabilityExt as _};
 
 use crate::{alignment::Alignment, shape_def::Shape};
 
 use layout::{
-    AlignmentParentDataModifierNode, ConstraintModifierNode, DefaultMinSizeModifierNode,
-    MinimumInteractiveModifierNode, OffsetModifierNode, PaddingModifierNode,
-    RequiredSizeModifierNode, WeightParentDataModifierNode,
+    AspectRatioModifierNode, ConstraintModifierNode,
+    DefaultMinSizeModifierNode, MinIntrinsicHeightModifierNode, MinimumInteractiveModifierNode, OffsetModifierNode,
+    PaddingModifierNode, RequiredSizeModifierNode,
+    WrapContentHeightModifierNode,
 };
-use visual::{AlphaModifierNode, ClipModifierNode, ShapeClipModifierNode};
+use visual::{AlphaModifierNode, BlurModifierNode, ClipModifierNode, ShapeClipModifierNode};
 
 pub use interaction::{
     ClickableArgs, CombinedClickableArgs, DragDelta, DraggableArgs, InteractionState,
     InteractionVisualState, PointerEventContext, SelectableArgs, ToggleableArgs,
 };
 pub use layout::{
-    AlignmentParentData, MinimumInteractiveComponentEnforcement, Padding, WeightParentData,
+    AlignmentParentData, MatchParentSize, MinimumInteractiveComponentEnforcement, Padding, WeightParentData,
 };
 pub use semantics::SemanticsArgs;
 
@@ -66,6 +67,15 @@ pub trait ModifierExt {
     /// Multiplies the opacity of the subtree by `alpha`.
     fn alpha(self, alpha: f32) -> Modifier;
 
+    /// Masks the enclosed drawing with a vertical fade, opaque between the two fractional stops.
+    fn vertical_alpha_mask(self, fade_in_end: f32, fade_out_start: f32) -> Modifier;
+
+    /// Gaussian-blurs an isolated layer without clipping the effect to its bounds.
+    ///
+    /// The radius has no effect on layout or pointer geometry. Very large
+    /// radii are capped at 64 window pixels of standard deviation.
+    fn blur_unbounded(self, radius: Dp) -> Modifier;
+
     /// Clips descendants to this modifier's bounds.
     fn clip_to_bounds(self) -> Modifier;
 
@@ -75,7 +85,7 @@ pub trait ModifierExt {
     /// Constrains the content to an exact size when possible.
     fn size(self, width: Dp, height: Dp) -> Modifier;
 
-    /// Pins the content to an exact size regardless of incoming constraints.
+    /// Pins the content to an exact size and centers it within the size the parent can allocate.
     fn required_size(self, width: Dp, height: Dp) -> Modifier;
 
     /// Pins the content width regardless of incoming constraints.
@@ -91,8 +101,18 @@ pub trait ModifierExt {
     /// Constrains the content to an exact width when possible.
     fn width(self, width: Dp) -> Modifier;
 
+    /// Sizes content to a positive width-to-height ratio, trying the width bounds first.
+    fn aspect_ratio(self, ratio: f32) -> Modifier;
+
     /// Constrains the content to an exact height when possible.
     fn height(self, height: Dp) -> Modifier;
+
+    /// Constrains the height to the wrapped content's minimum at the available width.
+    fn min_intrinsic_height(self) -> Modifier;
+
+    /// Measures content without the incoming minimum height and aligns it in the resulting space.
+    /// With `unbounded` set, the content can exceed the available height.
+    fn wrap_content_height(self, alignment: Alignment, unbounded: bool) -> Modifier;
 
     /// Constrains the content size within optional min/max bounds.
     fn size_in(
@@ -109,11 +129,18 @@ pub trait ModifierExt {
     /// Fills the available width within parent bounds.
     fn fill_max_width(self) -> Modifier;
 
+    /// Fills a fraction of the finite maximum width, rounded to the nearest pixel
+    /// and constrained to the incoming width interval. Unbounded widths are left unchanged.
+    fn fill_max_width_fraction(self, fraction: f32) -> Modifier;
+
     /// Fills the available height within parent bounds.
     fn fill_max_height(self) -> Modifier;
 
     /// Fills the available size within parent bounds.
     fn fill_max_size(self) -> Modifier;
+
+    /// Fills a fraction of each bounded axis and preserves unbounded axes.
+    fn fill_max_size_fraction(self, fraction: f32) -> Modifier;
 
     /// Enforces a minimum interactive size by expanding and centering content.
     fn minimum_interactive_component_size(self) -> Modifier;
@@ -121,11 +148,20 @@ pub trait ModifierExt {
     /// Provides weighted parent data for row and column layouts.
     fn weight(self, weight: f32) -> Modifier;
 
-    /// Provides alignment parent data for layered boxed layouts.
+    /// Shares the remaining main-axis space and optionally allows a smaller child.
+    fn weight_with_fill(self, weight: f32, fill: bool) -> Modifier;
+
+    /// Aligns the child within a box, or across the cross axis of a row or column.
     fn align(self, alignment: Alignment) -> Modifier;
+
+    /// Sizes this child to the final size of its enclosing box without contributing to that size.
+    fn match_parent_size(self) -> Modifier;
 
     /// Emits drag deltas for free-form dragging.
     fn draggable(self, args: DraggableArgs) -> Modifier;
+
+    /// Publishes pointer hover to an interaction state without adding an activation action.
+    fn hoverable(self, interaction: State<InteractionState>, enabled: bool) -> Modifier;
 
     /// Handles pointer clicks, keyboard activation, focus, and accessibility actions.
     fn clickable(self, args: ClickableArgs) -> Modifier;
@@ -199,11 +235,24 @@ impl ModifierExt for Modifier {
 
     fn alpha(self, alpha: f32) -> Modifier {
         let alpha = alpha.clamp(0.0, 1.0);
-        if (alpha - 1.0).abs() <= f32::EPSILON {
+        if alpha == 1.0 {
             return self;
         }
 
-        self.push_draw(AlphaModifierNode { alpha })
+        self.push_draw(AlphaModifierNode(compost_ui::render::AlphaMask::Uniform(alpha)))
+    }
+
+    fn vertical_alpha_mask(self, fade_in_end: f32, fade_out_start: f32) -> Modifier {
+        assert!(0.0 <= fade_in_end && fade_in_end <= fade_out_start && fade_out_start <= 1.0);
+        self.push_draw(AlphaModifierNode(compost_ui::render::AlphaMask::Vertical([fade_in_end, fade_out_start])))
+    }
+
+    fn blur_unbounded(self, radius: Dp) -> Modifier {
+        if radius.0.is_finite() && radius.0 > 0.0 {
+            self.push_draw(BlurModifierNode(radius))
+        } else {
+            self
+        }
     }
 
     fn clip_to_bounds(self) -> Modifier {
@@ -227,8 +276,8 @@ impl ModifierExt for Modifier {
         self.push_layout(ConstraintModifierNode {
             width_override: Some(AxisConstraint::exact(width_px)),
             height_override: Some(AxisConstraint::exact(height_px)),
-            fill_width: false,
-            fill_height: false,
+            fill_width: None,
+            fill_height: None,
             enforce_incoming: true,
         })
     }
@@ -262,10 +311,18 @@ impl ModifierExt for Modifier {
         self.push_layout(ConstraintModifierNode {
             width_override: Some(AxisConstraint::exact(width_px)),
             height_override: None,
-            fill_width: false,
-            fill_height: false,
+            fill_width: None,
+            fill_height: None,
             enforce_incoming: true,
         })
+    }
+
+    fn aspect_ratio(self, ratio: f32) -> Modifier {
+        assert!(
+            ratio.is_finite() && ratio > 0.0,
+            "aspect ratio must be positive and finite"
+        );
+        self.push_layout(AspectRatioModifierNode { ratio })
     }
 
     fn height(self, height: Dp) -> Modifier {
@@ -273,9 +330,16 @@ impl ModifierExt for Modifier {
         self.push_layout(ConstraintModifierNode {
             width_override: None,
             height_override: Some(AxisConstraint::exact(height_px)),
-            fill_width: false,
-            fill_height: false,
+            fill_width: None,
+            fill_height: None,
             enforce_incoming: true,
+        })
+    }
+
+    fn wrap_content_height(self, alignment: Alignment, unbounded: bool) -> Modifier {
+        self.push_layout(WrapContentHeightModifierNode {
+            alignment,
+            unbounded,
         })
     }
 
@@ -297,8 +361,8 @@ impl ModifierExt for Modifier {
         self.push_layout(ConstraintModifierNode {
             width_override: Some(width),
             height_override: Some(height),
-            fill_width: false,
-            fill_height: false,
+            fill_width: None,
+            fill_height: None,
             enforce_incoming: true,
         })
     }
@@ -307,18 +371,26 @@ impl ModifierExt for Modifier {
         self.push_layout(ConstraintModifierNode {
             width_override: width,
             height_override: height,
-            fill_width: false,
-            fill_height: false,
+            fill_width: None,
+            fill_height: None,
             enforce_incoming: false,
         })
     }
 
+    fn min_intrinsic_height(self) -> Modifier {
+        self.push_layout(MinIntrinsicHeightModifierNode)
+    }
+
     fn fill_max_width(self) -> Modifier {
+        self.fill_max_width_fraction(1.0)
+    }
+
+    fn fill_max_width_fraction(self, fraction: f32) -> Modifier {
         self.push_layout(ConstraintModifierNode {
             width_override: None,
             height_override: None,
-            fill_width: true,
-            fill_height: false,
+            fill_width: Some(fraction.clamp(0.0, 1.0)),
+            fill_height: None,
             enforce_incoming: false,
         })
     }
@@ -327,18 +399,23 @@ impl ModifierExt for Modifier {
         self.push_layout(ConstraintModifierNode {
             width_override: None,
             height_override: None,
-            fill_width: false,
-            fill_height: true,
+            fill_width: None,
+            fill_height: Some(1.0),
             enforce_incoming: false,
         })
     }
 
     fn fill_max_size(self) -> Modifier {
+        self.fill_max_size_fraction(1.0)
+    }
+
+    fn fill_max_size_fraction(self, fraction: f32) -> Modifier {
+        let fraction = fraction.clamp(0.0, 1.0);
         self.push_layout(ConstraintModifierNode {
             width_override: None,
             height_override: None,
-            fill_width: true,
-            fill_height: true,
+            fill_width: Some(fraction),
+            fill_height: Some(fraction),
             enforce_incoming: false,
         })
     }
@@ -348,15 +425,27 @@ impl ModifierExt for Modifier {
     }
 
     fn weight(self, weight: f32) -> Modifier {
-        self.push_parent_data(WeightParentDataModifierNode { weight })
+        self.weight_with_fill(weight, true)
+    }
+
+    fn weight_with_fill(self, weight: f32, fill: bool) -> Modifier {
+        self.push_parent_value(WeightParentData { weight, fill })
     }
 
     fn align(self, alignment: Alignment) -> Modifier {
-        self.push_parent_data(AlignmentParentDataModifierNode { alignment })
+        self.push_parent_value(AlignmentParentData { alignment })
+    }
+
+    fn match_parent_size(self) -> Modifier {
+        self.push_parent_value(MatchParentSize)
     }
 
     fn draggable(self, args: DraggableArgs) -> Modifier {
         interaction::apply_draggable_modifier(self, args)
+    }
+
+    fn hoverable(self, interaction: State<InteractionState>, enabled: bool) -> Modifier {
+        activation::with_hover_state(self, Some(interaction), enabled)
     }
 
     fn clickable(self, args: ClickableArgs) -> Modifier {

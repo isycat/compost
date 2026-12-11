@@ -3,17 +3,21 @@
 //! ## Usage
 //!
 //! Use to allow users to select a value from a continuous range.
+use std::{cell::Cell, ops::RangeInclusive};
+
 use compost_foundation::{
-    modifier::{InteractionState, InteractionVisualState},
+    modifier::{InteractionState, InteractionVisualState, ModifierExt as _},
     pointer_gestures::{DragGestureConfig, detect_drag_gestures},
 };
 use compost_ui::{
-    AccessibilityActionHandler, AccessibilityNode, AxisConstraint, CallbackWith, Color,
-    ComputedData, Constraint, Dp, FocusProperties, FocusRequester, LayoutResult, MeasurementError,
-    Modifier, PointerInput, PointerInputModifierNode, Px, PxPosition, SemanticsModifierNode, State,
+    AccessibilityActionHandler, AccessibilityNode, AxisConstraint, Callback, CallbackWith, Color,
+    ComputedData, Constraint, CursorEventContent, DownRequirement, Dp, FocusProperties, FocusRequester,
+    LayoutResult, MOUSE_POINTER_ID, MeasurementError, Modifier, PointerEventPass, PointerInput,
+    PointerInputModifierNode, PressKeyEventType, Px, PxPosition, PxSize, SemanticsModifierNode, State,
+    accessibility::AccessibilityPadding,
     accesskit::{Action, Role},
     compost,
-    layout::{MeasureScope, Stack, layout},
+    layout::{LayoutPlacementTarget, MeasureScope, PlacementResult, PlacementScope, Stack, layout},
     modifier::{CursorModifierExt as _, FocusModifierExt as _, ModifierCapabilityExt as _},
     remember, use_context,
 };
@@ -33,14 +37,14 @@ use indicator::ValueIndicator;
 use interaction::{
     RangeSliderHandleWidths, RangeSliderInteraction, SliderKeyboardModel,
     SliderKeyboardModifierNode, apply_range_slider_semantics, apply_slider_semantics,
-    handle_range_slider_state, handle_slider_state, snap_fraction,
+    cursor_within_bounds, handle_range_slider_state, snap_fraction,
 };
 use layout::{
     CenteredSliderLayout, RangeSliderLayout, SliderLayout, fallback_component_width,
-    range_slider_layout, resolve_component_width, slider_layout_with_handle_width,
+    range_slider_layout, resolve_component_width, slider_content_height, slider_layout_with_handle_width,
 };
 use render::{
-    active_segment, inactive_segment, slider_handle, slider_tick, split_tracks, stop_indicator,
+    slider_handle, slider_tick, split_tracks, stop_indicator,
 };
 
 pub use indicator::SliderValueIndicatorVisibility;
@@ -58,6 +62,10 @@ const MIN_TOUCH_TARGET: Dp = Dp(40.0);
 const HANDLE_GAP: Dp = Dp(6.0);
 const STOP_INDICATOR_DIAMETER: Dp = Dp(4.0);
 
+fn pressed_thumb_width(diameter: Dp) -> Px {
+    (diameter / 2.0_f64).to_px().max(Px(1))
+}
+
 /// The physical axis used by a slider.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SliderOrientation {
@@ -68,8 +76,101 @@ pub enum SliderOrientation {
     Vertical,
 }
 
+/// A slider value in the configured range, supplied directly or observed from state.
+#[derive(Clone, Copy, PartialEq)]
+pub enum SliderValue {
+    /// A value supplied when the component is composed.
+    Fixed(f32),
+    /// A value observed from state. Accept change requests by updating this state in `on_change`.
+    Observed(State<f32>),
+}
+
+impl From<f32> for SliderValue {
+    fn from(value: f32) -> Self {
+        Self::Fixed(value)
+    }
+}
+
+impl From<State<f32>> for SliderValue {
+    fn from(value: State<f32>) -> Self {
+        Self::Observed(value)
+    }
+}
+
 fn default_value_label(value: f32) -> String {
     format!("{:.0}", (value * 100.0).round())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct SliderValueRange {
+    start: f32,
+    end: f32,
+    explicit: bool,
+}
+
+impl Default for SliderValueRange {
+    fn default() -> Self {
+        Self {
+            start: 0.0,
+            end: 1.0,
+            explicit: false,
+        }
+    }
+}
+
+impl SliderValueRange {
+    fn new(range: Option<RangeInclusive<f32>>) -> Self {
+        let Some(range) = range else {
+            return Self::default();
+        };
+        let (start, end) = range.into_inner();
+        assert!(
+            start.is_finite() && end.is_finite() && start <= end,
+            "slider value range must have finite, ordered endpoints"
+        );
+        Self {
+            start,
+            end,
+            explicit: true,
+        }
+    }
+
+    fn fraction(self, value: f32, steps: usize) -> f32 {
+        if self.start == self.end {
+            return 0.0;
+        }
+        let start = f64::from(self.start);
+        let span = f64::from(self.end) - start;
+        snap_fraction(((f64::from(value) - start) / span) as f32, steps)
+    }
+
+    fn value(self, fraction: f32) -> f32 {
+        if fraction <= 0.0 {
+            return self.start;
+        }
+        if fraction >= 1.0 {
+            return self.end;
+        }
+        let start = f64::from(self.start);
+        let span = f64::from(self.end) - start;
+        (start + span * f64::from(fraction)) as f32
+    }
+
+    fn label(self, fraction: f32) -> String {
+        if self.explicit {
+            self.value(fraction).to_string()
+        } else {
+            default_value_label(fraction)
+        }
+    }
+
+    fn is_change(self, current: f32, next: f32) -> bool {
+        if self.explicit {
+            self.value(current) != self.value(next)
+        } else {
+            (current - next).abs() > f32::EPSILON
+        }
+    }
 }
 
 fn tick_fractions(steps: usize) -> Vec<f32> {
@@ -260,6 +361,8 @@ fn apply_range_thumb_pointer_modifier(
         disabled: accessibility.disabled,
         space_held: accessibility.space_held,
         on_change: accessibility.on_change,
+        on_change_finished: None,
+        value_range: SliderValueRange::default(),
     })
     .push_semantics(RangeSliderThumbSemanticsModifierNode { accessibility })
 }
@@ -272,103 +375,144 @@ struct SliderPointerModifierNode {
 
 impl PointerInputModifierNode for SliderPointerModifierNode {
     fn on_pointer_input(&self, input: PointerInput<'_>) {
-        self.apply(
-            input.cursor_position_rel,
-            input.computed_data,
-            false,
-            false,
-            false,
-        );
+        let hovered = !self.args.with(|args| args.disabled)
+            && cursor_within_bounds(input.cursor_position_rel, &input.computed_data);
+        self.controller.with(|state| state.set_hovered(hovered));
     }
 }
 
 impl SliderPointerModifierNode {
-    fn apply(
-        &self,
-        cursor: Option<PxPosition>,
-        size: ComputedData,
-        pressed: bool,
-        dragged: bool,
-        released: bool,
-    ) {
+    fn change_at(&self, position: f32, length: Px, dragging: bool) {
         let args = self.args.get();
-        let visual = self
-            .controller
-            .with(|controller| controller.visual_state(&args));
-        let base_handle_width = args.thumb_diameter.to_px();
-        let pressed_handle_width = Px((base_handle_width.0 / 2).max(1));
-        let handle_width = if visual.is_dragged() || visual.is_pressed() || visual.is_focused() {
-            pressed_handle_width
+        let thumb = if dragging || self.controller.with(|state| state.visual_state(&args).is_pressed()) {
+            pressed_thumb_width(args.thumb_diameter)
         } else {
-            base_handle_width
+            args.thumb_diameter.to_px()
         };
-        let resolved_layout =
-            slider_layout_with_handle_width(&args, args.axis.main_length(size), handle_width);
-        handle_slider_state(
-            cursor,
-            size,
-            self.controller,
-            &args,
-            &resolved_layout,
-            pressed,
-            dragged,
-            released,
+        let maximum = (length.to_f32() - thumb.to_f32() / 2.0).max(0.0);
+        let minimum = (thumb.to_f32() / 2.0).min(maximum);
+        let fraction = if maximum > minimum {
+            snap_fraction((position - minimum) / (maximum - minimum), args.steps)
+        } else {
+            0.0
+        };
+        let value = args.value_range.value(fraction);
+        let current = args.value_state.map_or_else(
+            || args.value_range.value(args.current_value()),
+            |value| value.get(),
         );
+        if current != value {
+            args.on_change.call(value);
+        }
     }
 
     async fn detect(self, mut scope: compost_ui::PointerInputScope) {
         if self.args.with(|args| args.disabled) {
             return;
         }
-        detect_drag_gestures(
-            &mut scope,
-            DragGestureConfig {
-                slop_px: 0.0,
-                ..Default::default()
-            },
-            |down| {
-                self.apply(
-                    down.local_position,
-                    ComputedData {
-                        width: down.size.width,
-                        height: down.size.height,
-                    },
-                    true,
-                    false,
-                    false,
-                )
-            },
-            |event, _, _| {
-                self.apply(
-                    event.cursor_position,
-                    ComputedData {
-                        width: event.size.width,
-                        height: event.size.height,
-                    },
-                    false,
-                    true,
-                    false,
-                )
-            },
-            |event, _| {
-                self.apply(
-                    event.cursor_position,
-                    ComputedData {
-                        width: event.size.width,
-                        height: event.size.height,
-                    },
-                    false,
-                    false,
-                    true,
-                )
-            },
-            || {
-                if self.controller.is_alive() {
-                    self.controller.with_mut(|state| state.is_dragging = false);
+        let axis = self.args.with(|args| args.axis);
+        while let Some(mut down) = scope
+            .await_first_down(
+                PointerEventPass::Main,
+                Some(PressKeyEventType::Left),
+                DownRequirement::Unconsumed,
+            )
+            .await
+        {
+            let Some(position) = down.local_position else {
+                continue;
+            };
+            let length = axis.main_length(ComputedData {
+                width: down.size.width,
+                height: down.size.height,
+            });
+            let press = axis.input_main(position, length);
+            let slop = if down.change.pointer_id == MOUSE_POINTER_ID {
+                Dp(0.125)
+            } else {
+                Dp(18.0)
+            }.to_pixels_f32();
+            self.controller.with(|state| state.focus.request_focus());
+            down.change.consume();
+            let mut gesture = SliderPointerGesture {
+                slider: &self,
+                drag_slop: None,
+            };
+            'gesture: loop {
+                let event = scope.await_pointer_event(PointerEventPass::Main).await;
+                if event.is_cancelled() {
+                    return;
                 }
-            },
-        )
-        .await;
+                let length = axis.main_length(ComputedData {
+                    width: event.size.width,
+                    height: event.size.height,
+                });
+                for mut change in event.changes.iter().cloned() {
+                    if change.pointer_id != down.change.pointer_id {
+                        continue;
+                    }
+                    if change.is_consumed() {
+                        break 'gesture;
+                    }
+                    match change.content {
+                        CursorEventContent::Moved(position) => {
+                            let local = event.local_to_window.inverse_point(position);
+                            let main = axis.input_main(local, length);
+                            let travel = main - press;
+                            if let Some(slop) = gesture.drag_slop {
+                                self.change_at(main - slop, length, true);
+                            } else if travel.abs() >= slop {
+                                let slop = slop.copysign(travel);
+                                self.change_at(main - slop, length, false);
+                                gesture.drag_slop = Some(slop);
+                                self.controller.with(|state| state.set_pointer_dragging(true));
+                            } else if !event.is_pointer_inside() {
+                                break 'gesture;
+                            } else {
+                                continue;
+                            }
+                            change.consume();
+                        }
+                        CursorEventContent::Released(PressKeyEventType::Left) => {
+                            if gesture.drag_slop.is_none() && event.is_pointer_inside() {
+                                self.change_at(press, length, false);
+                                gesture.finish();
+                            }
+                            change.consume();
+                            break 'gesture;
+                        }
+                        CursorEventContent::Cancelled(PressKeyEventType::Left) => break 'gesture,
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct SliderPointerGesture<'a> {
+    slider: &'a SliderPointerModifierNode,
+    drag_slop: Option<f32>,
+}
+
+impl SliderPointerGesture<'_> {
+    fn finish(&self) {
+        if self.slider.args.is_alive()
+            && let Some(finish) = self.slider.args.with(|args| args.on_change_finished)
+        {
+            finish.call();
+        }
+    }
+}
+
+impl Drop for SliderPointerGesture<'_> {
+    fn drop(&mut self) {
+        if self.drag_slop.is_some() {
+            if self.slider.controller.is_alive() {
+                self.slider.controller.with(|state| state.set_pointer_dragging(false));
+            }
+            self.finish();
+        }
     }
 }
 
@@ -400,10 +544,14 @@ impl compost_ui::BuildModifierNode for SliderPointerBuild {
 
 struct SliderSemanticsModifierNode {
     args: SliderConfig,
-    clamped_value: f32,
+    size: State<PxSize>,
 }
 
 impl SemanticsModifierNode for SliderSemanticsModifierNode {
+    fn observes_state(&self) -> bool {
+        true
+    }
+
     fn apply(
         &self,
         accessibility: &mut AccessibilityNode,
@@ -413,9 +561,32 @@ impl SemanticsModifierNode for SliderSemanticsModifierNode {
             accessibility,
             action_handler,
             &self.args,
-            self.clamped_value,
+            self.args.current_value(),
             &self.args.on_change,
         );
+        let size = self.size.get();
+        let cross = match self.args.axis.orientation {
+            SliderOrientation::Horizontal => size.height,
+            SliderOrientation::Vertical => size.width,
+        };
+        let excess = (cross - slider_content_height(self.args.size)).max(Px::ZERO);
+        let start = excess / 2;
+        let end = excess - start;
+        let leading_and_trailing = Dp(10.0).to_px();
+        accessibility.bounds_padding = Some(match self.args.axis.orientation {
+            SliderOrientation::Horizontal => AccessibilityPadding {
+                left: leading_and_trailing,
+                top: -start,
+                right: leading_and_trailing,
+                bottom: -end,
+            },
+            SliderOrientation::Vertical => AccessibilityPadding {
+                left: -start,
+                top: leading_and_trailing,
+                right: -end,
+                bottom: leading_and_trailing,
+            },
+        });
     }
 }
 
@@ -423,9 +594,9 @@ fn apply_slider_pointer_modifier(
     base: Modifier,
     controller: State<SliderController>,
     args: SliderConfig,
-    clamped_value: f32,
-    keyboard_value: State<f32>,
+    keyboard_model: SliderKeyboardModel,
     space_held: State<bool>,
+    size: State<PxSize>,
 ) -> Modifier {
     let modifier = if !args.disabled {
         base.hover_cursor_icon(compost_ui::winit::window::CursorIcon::Pointer)
@@ -433,18 +604,21 @@ fn apply_slider_pointer_modifier(
         base
     };
     modifier
+        .minimum_interactive_component_size()
+        .on_layout_coordinates(move |coordinates: compost_ui::LayoutCoordinates| {
+            size.set_if_changed(coordinates.local_size);
+        })
         .push_keyboard_input(SliderKeyboardModifierNode {
             axis: args.axis,
-            model: SliderKeyboardModel::Single(keyboard_value),
+            model: keyboard_model,
             steps: args.steps,
             disabled: args.disabled,
             space_held,
             on_change: args.on_change,
+            on_change_finished: args.on_change_finished,
+            value_range: args.value_range,
         })
-        .push_semantics(SliderSemanticsModifierNode {
-            args: args.clone(),
-            clamped_value,
-        })
+        .push_semantics(SliderSemanticsModifierNode { args: args.clone(), size })
         .push_build(SliderPointerBuild { controller, args })
 }
 
@@ -478,7 +652,7 @@ impl RangeSliderPointerModifierNode {
         let args = self.args.get();
         let resolved_layout = range_slider_layout(&args, args.axis.main_length(size));
         let base_handle_width = args.thumb_diameter.to_px();
-        let pressed_handle_width = Px((base_handle_width.0 / 2).max(1));
+        let pressed_handle_width = pressed_thumb_width(args.thumb_diameter);
         let (start_interacting, end_interacting) = self.state.with(|state| {
             (
                 state.is_dragging_start || state.focus_start.is_focused(),
@@ -648,9 +822,8 @@ struct RangeSliderMeasureArgs {
 #[derive(Clone)]
 struct Slider {
     args: SliderConfig,
-    clamped_value: f32,
-    handle_width: Px,
     has_inset_icon: bool,
+    preview_handle_width: Option<Px>,
 }
 
 impl PartialEq for Slider {
@@ -659,27 +832,114 @@ impl PartialEq for Slider {
             && self.args.axis == other.args.axis
             && self.args.show_stop_indicator == other.args.show_stop_indicator
             && self.args.steps == other.args.steps
-            && self.clamped_value == other.clamped_value
-            && self.handle_width == other.handle_width
+            && self.args.value == other.args.value
+            && self.args.value_state == other.args.value_state
+            && self.args.measures_handle_like(&other.args)
             && self.has_inset_icon == other.has_inset_icon
+            && self.preview_handle_width == other.preview_handle_width
+    }
+}
+
+impl Slider {
+    fn layout(&self, width: Px) -> SliderLayout {
+        let handle = self
+            .preview_handle_width
+            .unwrap_or_else(|| self.args.handle_width());
+        slider_layout_with_handle_width(&self.args, width, handle)
+    }
+
+    fn placements(
+        &self,
+        layout: SliderLayout,
+        children: &[(u64, ComputedData)],
+    ) -> PlacementResult {
+        let current = self.args.current_value();
+        let mut result = PlacementResult::new();
+        let mut place = |(key, physical): (u64, ComputedData), x: Px, y: Px| {
+            let logical = layout.axis.size(physical);
+            result.place(
+                key,
+                layout
+                    .axis
+                    .position(PxPosition::new(x, y), logical, layout.component_width),
+            );
+        };
+        let start = Px(SliderLayout::single_thumb_slot_width(layout.handle_width).0 / 2);
+        place(children[0], start, layout.track_y);
+        place(
+            *children.last().expect("slider handle"),
+            layout.single_thumb_offset(current),
+            layout.handle_y,
+        );
+        if let [_, active, inactive, _] = children {
+            let padding = layout.icon_padding.to_px();
+            let size = layout.axis.size(active.1);
+            let y = layout.track_y + Px((layout.track_height.0 - size.height.0) / 2);
+            let minimum = (size.width + padding * 2).to_f32();
+            let (active_end, inactive_start) = layout.single_track_edges(current);
+            if active_end >= minimum {
+                place(*active, start + padding, y);
+            } else if layout.single_track_width().to_f32() - inactive_start >= minimum {
+                place(
+                    *inactive,
+                    start + Px::saturating_from_f32(inactive_start) + padding,
+                    y,
+                );
+            }
+        }
+        result
     }
 }
 
 impl compost_ui::LayoutPolicy for Slider {
     fn measure(&self, input: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
-        let component_width = resolve_component_width(&self.args, input.parent_constraint());
-        let resolved_layout =
-            slider_layout_with_handle_width(&self.args, component_width, self.handle_width);
-        let mut scope = SliderMeasureScope::new(input, self.args.axis);
-        let result = measure_slider(
-            &mut scope,
-            resolved_layout,
-            self.clamped_value,
-            self.has_inset_icon && resolved_layout.icon_size.is_some(),
-            self.handle_width,
-            self.args.steps,
-        )?;
-        Ok(scope.finish(result))
+        let width = resolve_component_width(&self.args, input.parent_constraint());
+        let layout = self.layout(width);
+        let children = input.children();
+        let mut sizes = Vec::with_capacity(children.len());
+        for (index, child) in children.iter().copied().enumerate() {
+            let bounds = if index == 0 {
+                Constraint::new(
+                    AxisConstraint::exact(layout.single_track_width()),
+                    AxisConstraint::exact(layout.track_height),
+                )
+            } else if index == children.len() - 1 {
+                Constraint::new(
+                    AxisConstraint::exact(layout.handle_width),
+                    AxisConstraint::exact(layout.handle_height),
+                )
+            } else {
+                let icon = layout
+                    .icon_size
+                    .expect("configured slider inset icon")
+                    .to_px();
+                Constraint::new(AxisConstraint::at_most(icon), AxisConstraint::at_most(icon))
+            };
+            let measured = child.measure(input, &layout.axis.constraint(bounds))?;
+            sizes.push((LayoutPlacementTarget::instance_key(&child), measured.size()));
+        }
+        let mut result = LayoutResult::new(layout.axis.size(ComputedData {
+            width,
+            height: layout.component_height,
+        }));
+        result.placements = input
+            .placement(|| self.placements(layout, &sizes))
+            .into_placements();
+        Ok(result)
+    }
+
+    fn place(
+        &self,
+        scope: &PlacementScope<'_>,
+        _inner: &PlacementResult,
+    ) -> Option<PlacementResult> {
+        let layout = self.layout(self.args.axis.main_length(scope.size()));
+        let children: Vec<_> = scope
+            .children()
+            .into_iter()
+            .map(|child| (LayoutPlacementTarget::instance_key(&child), child.size()))
+            .collect();
+        Some(self.placements(layout, &children))
     }
 }
 
@@ -687,7 +947,7 @@ impl compost_ui::LayoutPolicy for Slider {
 struct CenteredSlider {
     args: SliderConfig,
     clamped_value: f32,
-    handle_width: Px,
+    preview_handle_width: Option<Px>,
 }
 
 impl PartialEq for CenteredSlider {
@@ -697,22 +957,24 @@ impl PartialEq for CenteredSlider {
             && self.args.show_stop_indicator == other.args.show_stop_indicator
             && self.args.steps == other.args.steps
             && self.clamped_value == other.clamped_value
-            && self.handle_width == other.handle_width
+            && self.args.measures_handle_like(&other.args)
+            && self.preview_handle_width == other.preview_handle_width
     }
 }
 
 impl compost_ui::LayoutPolicy for CenteredSlider {
     fn measure(&self, input: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
         let component_width = resolve_component_width(&self.args, input.parent_constraint());
+        let handle_width = self.preview_handle_width.unwrap_or_else(|| self.args.handle_width());
         let resolved_layout = CenteredSliderLayout {
-            base: slider_layout_with_handle_width(&self.args, component_width, self.handle_width),
+            base: slider_layout_with_handle_width(&self.args, component_width, handle_width),
         };
         let mut scope = SliderMeasureScope::new(input, self.args.axis);
         let result = measure_centered_slider(
             &mut scope,
             resolved_layout,
             self.clamped_value,
-            self.handle_width,
+            handle_width,
             self.args.steps,
         )?;
         Ok(scope.finish(result))
@@ -764,12 +1026,49 @@ impl compost_ui::LayoutPolicy for RangeSlider {
 
 /// Controller for the `slider` component.
 pub struct SliderController {
-    is_dragging: bool,
     focus: FocusRequester,
-    is_hovered: bool,
+    feedback: Cell<SliderFeedback>,
+    attached_feedback: Option<State<SliderFeedback>>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct SliderFeedback {
+    dragging: bool,
+    hovered: bool,
 }
 
 impl SliderController {
+    fn bind_feedback(&mut self, feedback: State<SliderFeedback>) {
+        feedback.set_if_changed(self.feedback.get());
+        self.attached_feedback = Some(feedback);
+    }
+
+    fn feedback(&self) -> SliderFeedback {
+        self.attached_feedback
+            .filter(State::is_alive)
+            .map_or_else(|| self.feedback.get(), |feedback| feedback.get())
+    }
+
+    fn update_feedback(&self, update: impl FnOnce(&mut SliderFeedback)) {
+        let previous = self.feedback.get();
+        let mut next = previous;
+        update(&mut next);
+        if next != previous {
+            self.feedback.set(next);
+            if let Some(feedback) = self.attached_feedback.filter(State::is_alive) {
+                feedback.set(next);
+            }
+        }
+    }
+
+    fn set_hovered(&self, hovered: bool) {
+        self.update_feedback(|feedback| feedback.hovered = hovered);
+    }
+
+    fn set_pointer_dragging(&self, dragging: bool) {
+        self.update_feedback(|feedback| feedback.dragging = dragging);
+    }
+
     fn visual_state(&self, args: &SliderConfig) -> InteractionState {
         let mut live = InteractionState::new();
         live.set_dragged(self.is_dragging());
@@ -781,20 +1080,20 @@ impl SliderController {
     /// Creates a new slider controller.
     pub fn new() -> Self {
         Self {
-            is_dragging: false,
             focus: FocusRequester::new(),
-            is_hovered: false,
+            feedback: Cell::new(SliderFeedback::default()),
+            attached_feedback: None,
         }
     }
 
     /// Returns whether the slider handle is currently being dragged.
     pub fn is_dragging(&self) -> bool {
-        self.is_dragging
+        self.feedback().dragging
     }
 
     /// Manually sets the dragging flag. Useful for custom gesture integrations.
     pub fn set_dragging(&mut self, dragging: bool) {
-        self.is_dragging = dragging;
+        self.set_pointer_dragging(dragging);
     }
 
     /// Requests focus for the slider.
@@ -814,7 +1113,7 @@ impl SliderController {
 
     /// Returns `true` if the cursor is hovering over this slider.
     pub fn is_hovered(&self) -> bool {
-        self.is_hovered
+        self.feedback().hovered
     }
 }
 
@@ -840,6 +1139,17 @@ pub enum SliderSize {
     ExtraLarge,
 }
 
+impl SliderSize {
+    /// The five Material 3 Expressive sizes, ordered from XS to XL.
+    pub const ALL: [Self; 5] = [
+        Self::ExtraSmall,
+        Self::Small,
+        Self::Medium,
+        Self::Large,
+        Self::ExtraLarge,
+    ];
+}
+
 /// Arguments for the `slider` component.
 #[derive(Clone, PartialEq)]
 struct SliderConfig {
@@ -851,8 +1161,11 @@ struct SliderConfig {
     pub modifier: Modifier,
     /// The current value of the slider, ranging from 0.0 to 1.0.
     pub value: f32,
+    value_state: Option<State<f32>>,
+    value_range: SliderValueRange,
     /// Callback function triggered when the slider's value changes.
     pub on_change: CallbackWith<f32>,
+    on_change_finished: Option<Callback>,
     /// Size variant of the slider.
     pub size: SliderSize,
     /// The color of the active part of the track (progress fill).
@@ -890,6 +1203,42 @@ struct SliderConfig {
     pub controller: Option<State<SliderController>>,
 }
 
+impl SliderConfig {
+    fn measures_handle_like(&self, other: &Self) -> bool {
+        self.controller == other.controller
+            && self.thumb_diameter == other.thumb_diameter
+            && self.presentation_state == other.presentation_state
+            && self.disabled == other.disabled
+    }
+
+    fn handle_width(&self) -> Px {
+        let dragging = !self.disabled
+            && self.controller.is_some_and(|controller| controller.with(SliderController::is_dragging));
+        if dragging {
+            pressed_thumb_width(self.thumb_diameter)
+        } else {
+            self.thumb_diameter.to_px()
+        }
+    }
+
+    fn preview_handle_width(&self, controller: State<SliderController>) -> Option<Px> {
+        self.presentation_state.map(|_| {
+            let visual = controller.with(|controller| controller.visual_state(self));
+            if visual.is_dragged() || visual.is_pressed() {
+                pressed_thumb_width(self.thumb_diameter)
+            } else {
+                self.thumb_diameter.to_px()
+            }
+        })
+    }
+
+    fn current_value(&self) -> f32 {
+        self.value_state.map_or(self.value, |state| {
+            self.value_range.fraction(state.get(), self.steps)
+        })
+    }
+}
+
 impl Default for SliderConfig {
     fn default() -> Self {
         Self {
@@ -899,7 +1248,10 @@ impl Default for SliderConfig {
             axis: SliderAxis::default(),
             modifier: Modifier::new(),
             value: 0.0,
+            value_state: None,
+            value_range: SliderValueRange::default(),
             on_change: CallbackWith::default_value(),
+            on_change_finished: None,
             size: SliderSize::default(),
             active_track_color: Color::new(0.0, 0.5, 1.0, 1.0),
             inactive_track_color: Color::new(0.85, 0.9, 0.95, 1.0),
@@ -1009,7 +1361,9 @@ struct SliderParams {
     axis: SliderAxis,
     modifier: Option<Modifier>,
     value: f32,
+    value_range: Option<RangeInclusive<f32>>,
     on_change: Option<CallbackWith<f32>>,
+    on_change_finished: Option<Callback>,
     size: SliderSize,
     active_track_color: Option<Color>,
     inactive_track_color: Option<Color>,
@@ -1049,14 +1403,18 @@ fn slider_theme_colors(scheme: &MaterialColorScheme) -> SliderThemeColors {
 
 fn slider_config_from_params(params: SliderParams, theme: SliderThemeColors) -> SliderConfig {
     let defaults = SliderConfig::default();
+    let value_range = SliderValueRange::new(params.value_range);
     SliderConfig {
         presentation_state: params.presentation_state,
         value_indicator: params.value_indicator.unwrap_or_default(),
         value_label: params.value_label,
         axis: params.axis,
         modifier: params.modifier.unwrap_or(defaults.modifier),
-        value: snap_fraction(params.value, params.steps),
+        value: value_range.fraction(params.value, params.steps),
+        value_state: None,
+        value_range,
         on_change: params.on_change.unwrap_or_else(CallbackWith::default_value),
+        on_change_finished: params.on_change_finished,
         size: params.size,
         active_track_color: params.active_track_color.unwrap_or(theme.active_track),
         inactive_track_color: params.inactive_track_color.unwrap_or(theme.inactive_track),
@@ -1134,165 +1492,6 @@ fn range_slider_config_from_params(
     }
 }
 
-fn measure_slider(
-    input: &mut SliderMeasureScope<'_, '_>,
-    layout: SliderLayout,
-    clamped_value: f32,
-    has_inset_icon: bool,
-    handle_width: Px,
-    steps: usize,
-) -> Result<LayoutResult, MeasurementError> {
-    let mut result = LayoutResult::default();
-    let children = input.children();
-    let self_width = layout.component_width;
-    let self_height = layout.component_height;
-
-    let active = children[0];
-    let inactive = children[1];
-
-    let mut current_index = 2;
-
-    let icon_id = if has_inset_icon {
-        let active = children[current_index];
-        let inactive = children[current_index + 1];
-        current_index += 2;
-        Some((active, inactive))
-    } else {
-        None
-    };
-
-    let tick_count = if steps == 0 { 0 } else { steps + 2 };
-    let tick_ids = &children[current_index..current_index + tick_count];
-    current_index += tick_count;
-
-    let stop_id = if layout.show_stop_indicator {
-        let id = children.get(current_index).copied();
-        current_index += 1;
-        id
-    } else {
-        None
-    };
-
-    let handle = children[current_index];
-
-    let active_width = layout.active_width(clamped_value);
-    let inactive_width = layout.inactive_width(clamped_value);
-
-    let active_constraint = Constraint::new(
-        AxisConstraint::exact(active_width),
-        AxisConstraint::exact(layout.track_height),
-    );
-    active.measure(input, &active_constraint)?;
-    result.place_child(active, PxPosition::new(Px(0), layout.track_y));
-
-    let inactive_constraint = Constraint::new(
-        AxisConstraint::exact(inactive_width),
-        AxisConstraint::exact(layout.track_height),
-    );
-    inactive.measure(input, &inactive_constraint)?;
-    result.place_child(
-        inactive,
-        PxPosition::new(
-            Px(active_width.0 + layout.handle_gap.0 * 2 + handle_width.0),
-            layout.track_y,
-        ),
-    );
-
-    let handle_constraint = Constraint::new(
-        AxisConstraint::exact(handle_width),
-        AxisConstraint::exact(layout.handle_height),
-    );
-    handle.measure(input, &handle_constraint)?;
-
-    let handle_center = layout.handle_center(clamped_value);
-    result.place_child(
-        handle,
-        PxPosition::from_f32_xy(
-            handle_center.x - handle_width.to_f32() / 2.0,
-            layout.handle_y.0 as f32,
-        ),
-    );
-
-    if let Some(stop) = stop_id {
-        let stop_size = layout.stop_indicator_diameter;
-        let stop_constraint = Constraint::new(
-            AxisConstraint::exact(stop_size),
-            AxisConstraint::exact(stop_size),
-        );
-        stop.measure(input, &stop_constraint)?;
-        let stop_offset = layout.center_child_offset(layout.stop_indicator_diameter);
-        let inactive_start = active_width.0 + layout.handle_gap.0 * 2 + handle_width.0;
-        let corner = layout.track_corner_radius.to_px();
-        let stop_center_x = Px(inactive_start + inactive_width.0 - corner.0);
-        if layout.contains_marker((Px(inactive_start), inactive_width), stop_center_x.to_f32()) {
-            result.place_child(
-                stop,
-                PxPosition::new(Px(stop_center_x.0 - stop_offset.0), layout.stop_indicator_y),
-            );
-        }
-    }
-
-    if let Some((active_icon, inactive_icon)) = icon_id
-        && let Some(icon_size) = layout.icon_size
-    {
-        let icon_constraint = Constraint::new(
-            AxisConstraint::at_most(icon_size.into()),
-            AxisConstraint::at_most(icon_size.into()),
-        );
-        let icon_measured = active_icon.measure(input, &icon_constraint)?;
-        let icon_padding = layout.icon_padding.to_px();
-        let icon_y = layout.track_y + Px((layout.track_height.0 - icon_measured.height.0) / 2);
-        let required_width = icon_measured.width + icon_padding * 2;
-        if active_width >= required_width {
-            result.place_child(active_icon, PxPosition::new(icon_padding, icon_y));
-        } else if inactive_width >= required_width {
-            inactive_icon.measure(input, &icon_constraint)?;
-            result.place_child(
-                inactive_icon,
-                PxPosition::new(
-                    active_width + layout.handle_gap * 2 + handle_width + icon_padding,
-                    icon_y,
-                ),
-            );
-        }
-    }
-
-    if steps > 0 {
-        let tick_size = layout.stop_indicator_diameter;
-        let tick_constraint = Constraint::new(
-            AxisConstraint::exact(tick_size),
-            AxisConstraint::exact(tick_size),
-        );
-        let tick_offset = layout.center_child_offset(tick_size);
-        let start_x = layout.handle_gap.to_f32() + handle_width.to_f32() / 2.0;
-        for (i, tick_id) in tick_ids.iter().copied().enumerate() {
-            tick_id.measure(input, &tick_constraint)?;
-            let fraction = i as f32 / (steps as f32 + 1.0);
-            let tick_center_x = start_x + fraction * layout.track_total_width.to_f32();
-            let inactive_start = active_width + layout.handle_gap * 2 + handle_width;
-            if (layout.show_stop_indicator && i + 1 == tick_count)
-                || ![(Px::ZERO, active_width), (inactive_start, inactive_width)]
-                    .into_iter()
-                    .any(|segment| layout.contains_marker(segment, tick_center_x.round()))
-            {
-                continue;
-            }
-            result.place_child(
-                tick_id,
-                PxPosition::new(
-                    Px(tick_center_x.round() as i32 - tick_offset.0),
-                    layout.stop_indicator_y,
-                ),
-            );
-        }
-    }
-
-    Ok(result.with_size(ComputedData {
-        width: self_width,
-        height: self_height,
-    }))
-}
-
 #[derive(Clone, PartialEq, Copy)]
 struct SliderColors {
     active_track: Color,
@@ -1304,9 +1503,8 @@ struct SliderColors {
 
 fn slider_colors(args: &SliderConfig, scheme: &MaterialColorScheme) -> SliderColors {
     if args.disabled {
-        let disabled_thumb = scheme
-            .surface
-            .blend_over(scheme.on_surface, MaterialAlpha::DISABLED_CONTENT);
+        let disabled_thumb = scheme.on_surface.with_alpha(MaterialAlpha::DISABLED_CONTENT)
+            .composite_over_srgb(scheme.surface);
         return SliderColors {
             active_track: scheme
                 .on_surface
@@ -1333,9 +1531,8 @@ fn slider_colors(args: &SliderConfig, scheme: &MaterialColorScheme) -> SliderCol
 
 fn range_slider_colors(args: &RangeSliderConfig, scheme: &MaterialColorScheme) -> SliderColors {
     if args.disabled {
-        let disabled_thumb = scheme
-            .surface
-            .blend_over(scheme.on_surface, MaterialAlpha::DISABLED_CONTENT);
+        let disabled_thumb = scheme.on_surface.with_alpha(MaterialAlpha::DISABLED_CONTENT)
+            .composite_over_srgb(scheme.surface);
         return SliderColors {
             active_track: scheme
                 .on_surface
@@ -1380,14 +1577,18 @@ fn range_slider_colors(args: &RangeSliderConfig, scheme: &MaterialColorScheme) -
 /// ## Parameters
 ///
 /// - `modifier` — slider placement and size constraints.
-/// - `value`, `on_change` — controlled fraction and change callback.
+/// - `value`, `on_change` — controlled value or observed state and change callback,
+///   in the units of `value_range`.
+/// - `value_range` — finite, ordered endpoints, defaulting to `0.0..=1.0`.
+/// - `on_change_finished` — runs after a pointer selection ends, an adjustment
+///   key is released, or an accessibility action changes the value.
 /// - `orientation`, `reverse_direction` — physical axis and increasing-value
 ///   direction.
 /// - `size`, `thumb_diameter` — track size and handle width.
 /// - `active_track_color`, `inactive_track_color`, `thumb_color` — optional
 ///   colors.
 /// - `active_tick_color`, `inactive_tick_color` — optional tick foregrounds;
-///   inactive tick color also applies to end stops.
+///   the end stop uses the active track color.
 /// - `disabled` — whether pointer, keyboard, and accessibility input are
 ///   disabled.
 /// - `accessibility_label`, `accessibility_description` — accessible control
@@ -1428,10 +1629,12 @@ fn range_slider_colors(args: &RangeSliderConfig, scheme: &MaterialColorScheme) -
 /// ```
 #[compost]
 pub fn slider(
-    value: f32,
+    #[prop(into)] value: SliderValue,
     presentation_state: Option<InteractionVisualState>,
     modifier: Option<Modifier>,
     on_change: Option<CallbackWith<f32>>,
+    on_change_finished: Option<Callback>,
+    value_range: Option<RangeInclusive<f32>>,
     size: Option<SliderSize>,
     orientation: Option<SliderOrientation>,
     reverse_direction: Option<bool>,
@@ -1451,6 +1654,10 @@ pub fn slider(
     #[prop(into)] inset_icon: Option<Painter>,
     controller: Option<State<SliderController>>,
 ) {
+    let (value, value_state) = match value {
+        SliderValue::Fixed(value) => (value, None),
+        SliderValue::Observed(state) => (0.0, Some(state)),
+    };
     let scheme = use_context::<MaterialTheme>()
         .map(|theme| theme.get().color_scheme)
         .unwrap_or_else(|| MaterialTheme::default().color_scheme);
@@ -1467,7 +1674,9 @@ pub fn slider(
             },
             modifier,
             value,
+            value_range,
             on_change,
+            on_change_finished,
             size,
             active_track_color,
             inactive_track_color,
@@ -1494,6 +1703,7 @@ pub fn slider(
     };
     let mut resolved_args = args;
     resolved_args.controller = Some(controller);
+    resolved_args.value_state = value_state;
     slider_content().args(resolved_args);
 }
 
@@ -1504,56 +1714,67 @@ fn slider_content(args: Option<SliderConfig>) {
         .controller
         .expect("slider_content requires controller to be set");
     let initial_width = fallback_component_width(&args);
-    let clamped_value = args.value.clamp(0.0, 1.0);
-    let keyboard_value = remember(|| clamped_value);
-    if keyboard_value.get() != clamped_value {
-        keyboard_value.set(clamped_value);
+    let keyboard_model = if let Some(state) = args.value_state {
+        SliderKeyboardModel::Observed(state)
+    } else {
+        let value = remember(|| args.value);
+        value.set_if_changed(args.value);
+        SliderKeyboardModel::Single(value)
+    };
+    let feedback = remember(SliderFeedback::default);
+    if controller.with(|controller| controller.attached_feedback != Some(feedback)) {
+        controller.with_mut(|controller| controller.bind_feedback(feedback));
     }
+    let focus = controller.with(|controller| controller.focus);
     let space_held = remember(|| false);
-    if space_held.get() && !controller.with(|c| c.is_focused()) {
+    if space_held.get() && !focus.is_focused() {
         space_held.set(false);
     }
-    let visual = controller.with(|c| c.visual_state(&args));
-    let base_handle_width = args.thumb_diameter.to_px();
-    let pressed_handle_width = Px((base_handle_width.0 / 2).max(1));
-    let handle_width = if visual.is_dragged() || visual.is_pressed() || visual.is_focused() {
-        pressed_handle_width
-    } else {
-        base_handle_width
-    };
+    let nominal_handle_width = args.thumb_diameter.to_px();
     let modifier = apply_slider_pointer_modifier(
         args.modifier.clone().then(
             FocusTargetModifier {
-                requester: controller.with(|c| c.focus),
+                requester: focus,
                 disabled: args.disabled,
             }
             .build(),
         ),
         controller,
         args.clone(),
-        clamped_value,
-        keyboard_value,
+        keyboard_model,
         space_held,
+        remember(|| PxSize::ZERO),
     );
 
-    let indicator = args.value_indicator.indicator(
-        visual.is_dragged() || visual.is_pressed() || visual.is_focused(),
-        args.disabled,
-        || {
-            args.value_label
-                .clone()
-                .unwrap_or_else(|| default_value_label(clamped_value))
-        },
-    );
+    let interacting = args.value_indicator == SliderValueIndicatorVisibility::OnInteraction
+        && controller.with(|controller| {
+            let visual = controller.visual_state(&args);
+            visual.is_dragged() || visual.is_pressed() || visual.is_focused()
+        });
+    let indicator = args
+        .value_indicator
+        .indicator(
+            interacting,
+            args.disabled,
+            || {
+                args.value_label
+                    .clone()
+                    .unwrap_or_else(|| args.value_range.label(args.value))
+            },
+        )
+        .map(|indicator| {
+            indicator.observe_label(
+                args.value_state.filter(|_| args.value_label.is_none()),
+                args.steps,
+                args.value_range,
+            )
+        });
     let next = (
         args.clone(),
         initial_width,
-        clamped_value,
-        handle_width,
+        nominal_handle_width,
         indicator,
-        visual.is_focused()
-            && controller
-                .with(|controller| !controller.is_focused() || controller.focus.is_focus_visible()),
+        !args.disabled && args.presentation_state == Some(InteractionVisualState::Focus),
     );
     let render_data = remember(|| next.clone());
     if render_data.with(|current| current != &next) {
@@ -1561,22 +1782,23 @@ fn slider_content(args: Option<SliderConfig>) {
     }
     compost_ui::layout::layout(Slider {
         args: args.clone(),
-        clamped_value,
-        handle_width,
         has_inset_icon: args.inset_icon.is_some(),
+        preview_handle_width: args.preview_handle_width(controller),
     })
     .modifier(modifier)
     .child(move || {
-        let (args, initial_width, clamped_value, handle_width, indicator, focused) =
-            render_data.get();
-        let slider_layout = slider_layout_with_handle_width(&args, initial_width, handle_width);
+        let (args, initial_width, nominal_handle_width, indicator, preview_focus) = render_data.get();
+        let slider_layout = slider_layout_with_handle_width(&args, initial_width, nominal_handle_width);
         let scheme = use_context::<MaterialTheme>()
             .map(|theme| theme.get().color_scheme)
             .unwrap_or_else(|| MaterialTheme::default().color_scheme);
         let colors = slider_colors(&args, &scheme);
 
-        active_segment().layout(slider_layout).colors(colors);
-        inactive_segment().layout(slider_layout).colors(colors);
+        crate::spacer::spacer().modifier(Modifier::new().push_draw(render::SingleSliderTrack {
+            args: args.clone(),
+            colors,
+            preview_handle_width: args.preview_handle_width(controller),
+        }));
 
         if let Some(icon_size) = slider_layout.icon_size
             && let Some(inset_icon) = args.inset_icon.as_ref()
@@ -1611,27 +1833,11 @@ fn slider_content(args: Option<SliderConfig>) {
                 .size(icon_size);
         }
 
-        if args.steps > 0 {
-            for fraction in tick_fractions(args.steps) {
-                let is_active = fraction <= clamped_value;
-                let color = if is_active {
-                    colors.active_tick
-                } else {
-                    colors.inactive_tick
-                };
-                slider_tick()
-                    .diameter(slider_layout.stop_indicator_diameter)
-                    .color(color);
-            }
-        }
-        if slider_layout.show_stop_indicator {
-            stop_indicator().layout(slider_layout).colors(colors);
-        }
         slider_handle()
             .layout(slider_layout)
-            .width(handle_width)
             .colors(colors)
-            .focused(focused)
+            .focused(preview_focus)
+            .focus_requester(focus)
             .indicator_optional(indicator);
     });
 }
@@ -1830,7 +2036,11 @@ fn measure_centered_slider(
 /// ## Parameters
 ///
 /// - `modifier` — slider placement and size constraints.
-/// - `value`, `on_change` — controlled fraction and change callback.
+/// - `value`, `on_change` — controlled value and change callback in the units of
+///   `value_range`.
+/// - `value_range` — finite, ordered endpoints, defaulting to `0.0..=1.0`.
+/// - `on_change_finished` — runs after a pointer selection ends, an adjustment
+///   key is released, or an accessibility action changes the value.
 /// - `orientation`, `reverse_direction` — physical axis and increasing-value
 ///   direction.
 /// - `size`, `thumb_diameter` — track size and handle width.
@@ -1886,6 +2096,8 @@ pub fn centered_slider(
     presentation_state: Option<InteractionVisualState>,
     modifier: Option<Modifier>,
     on_change: Option<CallbackWith<f32>>,
+    on_change_finished: Option<Callback>,
+    value_range: Option<RangeInclusive<f32>>,
     size: Option<SliderSize>,
     orientation: Option<SliderOrientation>,
     reverse_direction: Option<bool>,
@@ -1921,7 +2133,9 @@ pub fn centered_slider(
             },
             modifier,
             value,
+            value_range,
             on_change,
+            on_change_finished,
             size,
             active_track_color,
             inactive_track_color,
@@ -1963,51 +2177,52 @@ fn centered_slider_content(args: Option<SliderConfig>) {
     if keyboard_value.get() != clamped_value {
         keyboard_value.set(clamped_value);
     }
+    let feedback = remember(SliderFeedback::default);
+    if controller.with(|controller| controller.attached_feedback != Some(feedback)) {
+        controller.with_mut(|controller| controller.bind_feedback(feedback));
+    }
+    let focus = controller.with(|controller| controller.focus);
     let space_held = remember(|| false);
-    if space_held.get() && !controller.with(|c| c.is_focused()) {
+    if space_held.get() && !focus.is_focused() {
         space_held.set(false);
     }
-    let visual = controller.with(|c| c.visual_state(&args));
-    let base_handle_width = args.thumb_diameter.to_px();
-    let pressed_handle_width = Px((base_handle_width.0 / 2).max(1));
-    let handle_width = if visual.is_dragged() || visual.is_pressed() || visual.is_focused() {
-        pressed_handle_width
-    } else {
-        base_handle_width
-    };
+    let nominal_handle_width = args.thumb_diameter.to_px();
     let modifier = apply_slider_pointer_modifier(
         args.modifier.clone().then(
             FocusTargetModifier {
-                requester: controller.with(|c| c.focus),
+                requester: focus,
                 disabled: args.disabled,
             }
             .build(),
         ),
         controller,
         args.clone(),
-        clamped_value,
-        keyboard_value,
+        SliderKeyboardModel::Single(keyboard_value),
         space_held,
+        remember(|| PxSize::ZERO),
     );
 
+    let interacting = args.value_indicator == SliderValueIndicatorVisibility::OnInteraction
+        && controller.with(|controller| {
+            let visual = controller.visual_state(&args);
+            visual.is_dragged() || visual.is_pressed() || visual.is_focused()
+        });
     let indicator = args.value_indicator.indicator(
-        visual.is_dragged() || visual.is_pressed() || visual.is_focused(),
+        interacting,
         args.disabled,
         || {
             args.value_label
                 .clone()
-                .unwrap_or_else(|| default_value_label(clamped_value))
+                .unwrap_or_else(|| args.value_range.label(clamped_value))
         },
     );
     let next = (
         args.clone(),
         initial_width,
         clamped_value,
-        handle_width,
+        nominal_handle_width,
         indicator,
-        visual.is_focused()
-            && controller
-                .with(|controller| !controller.is_focused() || controller.focus.is_focus_visible()),
+        !args.disabled && args.presentation_state == Some(InteractionVisualState::Focus),
     );
     let render_data = remember(|| next.clone());
     if render_data.with(|current| current != &next) {
@@ -2016,14 +2231,14 @@ fn centered_slider_content(args: Option<SliderConfig>) {
     compost_ui::layout::layout(CenteredSlider {
         args: args.clone(),
         clamped_value,
-        handle_width,
+        preview_handle_width: args.preview_handle_width(controller),
     })
     .modifier(modifier)
     .child(move || {
-        let (args, initial_width, clamped_value, handle_width, indicator, focused) =
+        let (args, initial_width, clamped_value, nominal_handle_width, indicator, preview_focus) =
             render_data.get();
         let centered_layout = CenteredSliderLayout {
-            base: slider_layout_with_handle_width(&args, initial_width, handle_width),
+            base: slider_layout_with_handle_width(&args, initial_width, nominal_handle_width),
         };
         let scheme = use_context::<MaterialTheme>()
             .map(|theme| theme.get().color_scheme)
@@ -2041,9 +2256,7 @@ fn centered_slider_content(args: Option<SliderConfig>) {
                 } else {
                     colors.inactive_tick
                 };
-                slider_tick()
-                    .diameter(centered_layout.base.stop_indicator_diameter)
-                    .color(color);
+                slider_tick(centered_layout.base.stop_indicator_diameter, color);
             }
         }
         if centered_layout.base.show_stop_indicator {
@@ -2054,9 +2267,9 @@ fn centered_slider_content(args: Option<SliderConfig>) {
         }
         slider_handle()
             .layout(centered_layout.base)
-            .width(handle_width)
             .colors(colors)
-            .focused(focused)
+            .focused(preview_focus)
+            .focus_requester(focus)
             .indicator_optional(indicator);
     });
 }
@@ -2419,7 +2632,7 @@ fn range_slider_content(state: State<RangeSliderInteraction>, args: Option<Range
     }
 
     let base_handle_width = args.thumb_diameter.to_px();
-    let pressed_handle_width = Px((base_handle_width.0 / 2).max(1));
+    let pressed_handle_width = pressed_thumb_width(args.thumb_diameter);
     let (start_interacting, end_interacting) = state.with(|s| {
         (
             s.is_dragging_start || s.focus_start.is_focused(),
@@ -2488,9 +2701,7 @@ fn range_slider_content(state: State<RangeSliderInteraction>, args: Option<Range
                 } else {
                     colors.inactive_tick
                 };
-                slider_tick()
-                    .diameter(range_layout.base.stop_indicator_diameter)
-                    .color(color);
+                slider_tick(range_layout.base.stop_indicator_diameter, color);
             }
         }
         if range_layout.base.show_stop_indicator {
@@ -2598,12 +2809,46 @@ fn range_slider_content(state: State<RangeSliderInteraction>, args: Option<Range
 
 #[cfg(test)]
 mod tests {
-    use compost_foundation::modifier::ModifierExt as _;
     use compost_ui::testing::UiTest;
 
     use crate::{column::column, md3::theme::material_theme};
 
     use super::*;
+
+    #[test]
+    fn minimum_touch_target_centers_content_on_rounded_device_pixels() {
+        use compost_ui::{PxRect, testing::TestProbe};
+
+        use crate::boxed::boxed;
+
+        let target = TestProbe::<PxRect>::default();
+        let content = TestProbe::<PxRect>::default();
+        let mut view = UiTest::new().viewport(240, 140).scale_factor(1.25).content(|| {
+            let target = target.clone();
+            let content = content.clone();
+            boxed().children(move || {
+                let target = target.clone();
+                let content = content.clone();
+                boxed()
+                    .modifier(
+                        Modifier::new()
+                            .on_globally_positioned(move |bounds| target.set(bounds))
+                            .minimum_interactive_component_size(),
+                    )
+                    .children(move || {
+                        let content = content.clone();
+                        boxed().modifier(
+                            Modifier::new()
+                                .size(Dp(44.0), Dp(42.4))
+                                .on_globally_positioned(move |bounds| content.set(bounds)),
+                        );
+                    });
+            });
+        });
+        view.frame();
+        assert_eq!(target.get(), PxRect::new(Px(0), Px(0), Px(60), Px(60)));
+        assert_eq!(content.get(), PxRect::new(Px(3), Px(4), Px(55), Px(53)));
+    }
 
     #[derive(Clone, Default)]
     struct Settings {

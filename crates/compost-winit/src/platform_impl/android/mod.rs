@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use std::hash::Hash;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "android-game-activity")]
@@ -13,6 +13,15 @@ use android_activity::{
     AndroidApp, AndroidAppWaker, ConfigurationRef, InputStatus, MainEvent, Rect,
 };
 use tracing::{debug, trace, warn};
+
+fn android_theme(app: &AndroidApp) -> Option<Theme> {
+    use android_activity::ndk::configuration::UiModeNight;
+    match app.config().ui_mode_night() {
+        UiModeNight::Yes => Some(Theme::Dark),
+        UiModeNight::No => Some(Theme::Light),
+        _ => None,
+    }
+}
 
 use crate::cursor::Cursor;
 use crate::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
@@ -247,6 +256,15 @@ impl<T: 'static> EventLoop<T> {
                     );
                 },
                 MainEvent::ConfigChanged { .. } => {
+                    if let Some(theme) = android_theme(&self.android_app) {
+                        callback(
+                            event::Event::WindowEvent {
+                                window_id: window::WindowId(WindowId),
+                                event: event::WindowEvent::ThemeChanged(theme),
+                            },
+                            self.window_target(),
+                        );
+                    }
                     let monitor = MonitorHandle::new(self.android_app.clone());
                     let scale_factor = monitor.scale_factor();
                     if scale_factor != self.scale_factor {
@@ -1174,7 +1192,7 @@ impl Window {
     pub fn set_theme(&self, _theme: Option<Theme>) {}
 
     pub fn theme(&self) -> Option<Theme> {
-        None
+        android_theme(&self.app)
     }
 
     pub fn set_content_protected(&self, _protected: bool) {}
@@ -1286,15 +1304,17 @@ impl VideoModeHandle {
 
 #[cfg(feature = "android-game-activity")]
 fn ime_editor_info(options: window::ImeOptions) -> (InputType, TextInputAction, ImeOptions) {
-    let mut input_type = InputType::TYPE_CLASS_TEXT;
-    match options.purpose {
-        ImePurpose::Password => input_type |= InputType::TYPE_TEXT_VARIATION_PASSWORD,
-        ImePurpose::Terminal => input_type |= InputType::TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-        ImePurpose::Normal => {},
-    }
+    let mut input_type = match options.purpose {
+        ImePurpose::Password => InputType::TYPE_CLASS_TEXT | InputType::TYPE_TEXT_VARIATION_PASSWORD,
+        ImePurpose::Terminal => InputType::TYPE_CLASS_TEXT | InputType::TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+        ImePurpose::Normal => InputType::TYPE_CLASS_TEXT,
+        ImePurpose::Number => InputType::TYPE_CLASS_NUMBER,
+    };
     let action = match options.action {
         event::ImeAction::Newline => {
-            input_type |= InputType::TYPE_TEXT_FLAG_MULTI_LINE;
+            if options.purpose != ImePurpose::Number {
+                input_type |= InputType::TYPE_TEXT_FLAG_MULTI_LINE;
+            }
             TextInputAction::None
         },
         event::ImeAction::Submit => TextInputAction::Done,

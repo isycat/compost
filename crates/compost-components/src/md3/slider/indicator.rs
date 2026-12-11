@@ -1,6 +1,6 @@
 use compost_foundation::modifier::{ModifierExt as _, Padding, SemanticsArgs};
 use compost_ui::{
-    AxisConstraint, Dp, Modifier, PxPosition, compost, launch,
+    AxisConstraint, Dp, Modifier, PxPosition, State, compost, launch,
     popup::{PopupPositionInput, PopupPositionPolicy, popup},
     remember,
     time::Instant,
@@ -38,6 +38,7 @@ impl SliderValueIndicatorVisibility {
     ) -> Option<ValueIndicator> {
         (self != Self::Hidden).then(|| ValueIndicator {
             label: label(),
+            observed_label: None,
             visible: !disabled && (self == Self::Always || interacting),
         })
     }
@@ -46,7 +47,20 @@ impl SliderValueIndicatorVisibility {
 #[derive(Clone, PartialEq)]
 pub(super) struct ValueIndicator {
     label: String,
+    observed_label: Option<(State<f32>, usize, super::SliderValueRange)>,
     visible: bool,
+}
+
+impl ValueIndicator {
+    pub(super) fn observe_label(
+        mut self,
+        state: Option<State<f32>>,
+        steps: usize,
+        range: super::SliderValueRange,
+    ) -> Self {
+        self.observed_label = state.map(|state| (state, steps, range));
+        self
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -194,7 +208,11 @@ pub(super) fn value_indicator(
     let theme = use_context::<MaterialTheme>()
         .map(|theme| theme.get())
         .unwrap_or_default();
-    let label = indicator.label;
+    let label = indicator
+        .observed_label
+        .map_or(indicator.label, |(value, steps, range)| {
+            range.label(range.fraction(value.get(), steps))
+        });
     let dp = move |value| Dp(value * f64::from(scale));
     let mut style = theme.typography.label_large;
     style.font_size = dp(style.font_size.0);

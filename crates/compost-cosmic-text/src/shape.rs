@@ -152,6 +152,7 @@ fn shape_fallback(
     scratch: &mut ShapeBuffer,
     glyphs: &mut Vec<ShapeGlyph>,
     font: &Font,
+    unicode_ranges: Option<&[(u32, u32)]>,
     line: &str,
     attrs_list: &AttrsList,
     start_run: usize,
@@ -300,10 +301,28 @@ fn shape_fallback(
         }
     }
 
+    if let Some(ranges) = unicode_ranges {
+        for glyph in &mut glyphs[glyph_start..] {
+            if line[glyph.start..glyph.end]
+                .chars()
+                .any(|character| !in_unicode_ranges(character, ranges))
+            {
+                missing.insert(glyph.start);
+                glyph.glyph_id = 0;
+            }
+        }
+    }
+
     // Restore the buffer to save an allocation.
     scratch.harfrust_buffer = Some(glyph_buffer.clear());
 
     missing
+}
+
+fn in_unicode_ranges(character: char, ranges: &[(u32, u32)]) -> bool {
+    let codepoint = u32::from(character);
+    matches!(codepoint, 0x09 | 0x200C..=0x200D | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+        || ranges.iter().any(|&(first, last)| (first..=last).contains(&codepoint))
 }
 
 fn shape_run(
@@ -352,9 +371,18 @@ fn shape_run(
 
     let glyph_start = glyphs.len();
     let mut missing = {
+        let unicode_ranges = font_iter.unicode_ranges(font.id());
         let scratch = font_iter.shape_caches();
         shape_fallback(
-            scratch, glyphs, &font, line, attrs_list, start_run, end_run, span_rtl,
+            scratch,
+            glyphs,
+            &font,
+            unicode_ranges.as_deref(),
+            line,
+            attrs_list,
+            start_run,
+            end_run,
+            span_rtl,
         )
     };
 
@@ -369,11 +397,13 @@ fn shape_run(
             font_iter.face_name(font.id())
         );
         let mut fb_glyphs = Vec::new();
+        let unicode_ranges = font_iter.unicode_ranges(font.id());
         let scratch = font_iter.shape_caches();
         let fb_missing = shape_fallback(
             scratch,
             &mut fb_glyphs,
             &font,
+            unicode_ranges.as_deref(),
             line,
             attrs_list,
             start_run,
@@ -511,7 +541,8 @@ fn shape_skip(
     let font = font_iter.next().expect("no default font found");
     let glyph_start = glyphs.len();
 
-    shape_skip_glyphs(glyphs, &font, line, attrs_list, start_run, end_run);
+    let ranges = font_iter.unicode_ranges(font.id());
+    shape_skip_glyphs(glyphs, &font, ranges.as_deref(), line, attrs_list, start_run, end_run);
 
     // If any glyphs are missing and the user has specified a font,
     // fall back to a default font (SansSerif or Monospace)
@@ -538,6 +569,7 @@ fn shape_skip(
             FontFallbackIter::new(font_system, &fb_fonts, &fb_families, &[], "", attrs.weight);
 
         if let Some(fb_font) = fb_iter.next() {
+            let ranges = fb_iter.unicode_ranges(fb_font.id());
             let fb_swash = fb_font.as_swash();
             let fb_charmap = fb_swash.charmap();
             let fb_metrics = fb_swash.metrics(&[]);
@@ -549,7 +581,11 @@ fn shape_skip(
                     continue;
                 }
                 let codepoint = line[glyph.start..glyph.end].chars().next().unwrap_or('\0');
-                let glyph_id = fb_charmap.map(codepoint);
+                let glyph_id = if ranges.as_deref().is_none_or(|ranges| in_unicode_ranges(codepoint, ranges)) {
+                    fb_charmap.map(codepoint)
+                } else {
+                    0
+                };
                 if glyph_id != 0 {
                     let span_attrs = attrs_list.get_span(glyph.start);
                     glyph.glyph_id = glyph_id;
@@ -576,6 +612,7 @@ fn shape_skip(
 fn shape_skip_glyphs(
     glyphs: &mut Vec<ShapeGlyph>,
     font: &Font,
+    unicode_ranges: Option<&[(u32, u32)]>,
     line: &str,
     attrs_list: &AttrsList,
     start_run: usize,
@@ -596,7 +633,11 @@ fn shape_skip_glyphs(
         line[start_run..end_run]
             .char_indices()
             .map(|(chr_idx, codepoint)| {
-                let glyph_id = charmap.map(codepoint);
+                let glyph_id = if unicode_ranges.is_none_or(|ranges| in_unicode_ranges(codepoint, ranges)) {
+                    charmap.map(codepoint)
+                } else {
+                    0
+                };
                 let x_advance = glyph_metrics.advance_width(glyph_id)
                     + attrs_list
                         .get_span(start_run + chr_idx)
@@ -1010,11 +1051,13 @@ impl ShapeSpan {
 
                         if let Some(font) = font_iter.next() {
                             let mut glyphs = Vec::new();
+                            let unicode_ranges = font_iter.unicode_ranges(font.id());
                             let scratch = font_iter.shape_caches();
-                            shape_fallback(
+                            let missing = shape_fallback(
                                 scratch,
                                 &mut glyphs,
                                 &font,
+                                unicode_ranges.as_deref(),
                                 &probe_text,
                                 attrs_list,
                                 0,
@@ -1023,7 +1066,7 @@ impl ShapeSpan {
                             );
 
                             // 1. If we have fewer glyphs than chars, it's definitely a ligature (e.g. -> becoming 1 arrow).
-                            if glyphs.len() < probe_text.chars().count() {
+                            if missing.is_empty() && glyphs.len() < probe_text.chars().count() {
                                 continue;
                             }
 
@@ -1031,7 +1074,7 @@ impl ShapeSpan {
                             // Check if the glyphs match the standard "cmap" (character to glyph) mapping.
                             // If they differ, the shaper substituted them, so we should keep them together.
                             #[cfg(feature = "swash")]
-                            if glyphs.len() == probe_text.chars().count() {
+                            if missing.is_empty() && glyphs.len() == probe_text.chars().count() {
                                 let charmap = font.as_swash().charmap();
                                 let mut is_modified = false;
                                 for (i, c) in probe_text.chars().enumerate() {

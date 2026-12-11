@@ -244,6 +244,55 @@ fn table_rejects_overlapping_merged_cells_before_layout() {
     );
 }
 
+#[compost]
+fn placeable_table(placed: State<bool>) {
+    #[derive(Clone, PartialEq)]
+    struct PlaceTable(State<bool>);
+
+    impl LayoutPolicy for PlaceTable {
+        fn measure(&self, scope: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
+            let child = scope.children()[0];
+            let constraint = *scope.parent_constraint().as_ref();
+            let size = child.measure(scope, &constraint)?.size();
+            let mut result = LayoutResult::new(size);
+            if self.0.get() {
+                result.place_child(child, PxPosition::ZERO);
+            }
+            Ok(result)
+        }
+    }
+
+    compost_ui::layout::layout(PlaceTable(placed)).child(|| {
+        text_table(data()).columns(3);
+    });
+}
+
+#[test]
+fn placed_table_restores_each_semantic_row_and_its_cells() {
+    let ui = UiTest::new().viewport(800, 600);
+    let placed = ui.state(true);
+    let mut ui = ui.content(move || {
+        placeable_table(placed);
+    });
+    for visible in [true, false, true] {
+        ui.run(|| placed.set(visible));
+        ui.frame();
+        let nodes: BTreeMap<_, _> = ui.accessibility_snapshot().unwrap().nodes.into_iter().collect();
+        if visible {
+            let table = nodes.values().find(|node| node.role() == Role::Table).unwrap();
+            assert_eq!(table.children().len(), 4);
+            for (&row, cells) in table.children().iter().zip([3, 3, 2, 1]) {
+                assert_eq!(nodes[&row].role(), Role::Row);
+                assert_eq!(nodes[&row].children().len(), cells);
+            }
+        } else {
+            assert!(nodes.values().all(|node| !matches!(
+                node.role(), Role::Table | Role::Row | Role::ColumnHeader | Role::RowHeader | Role::Cell
+            )));
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires a native GPU adapter for published table semantics"]
 fn table_publishes_merged_cell_semantics_and_independent_heading_ink() {

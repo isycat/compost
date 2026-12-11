@@ -1,10 +1,36 @@
 use std::{env, process::Command};
 
-use compost_ui::State;
+use compost_ui::{
+    PlacementModifierNode, PxPosition, State,
+    render::{PipelineContext, RenderModule},
+};
 
 use crate::md3::{
     bottom_sheet::BottomSheetController, dialog::DialogController, side_sheet::SideSheetController,
 };
+
+pub(crate) struct TestComponents {
+    pub(crate) srgb: bool,
+}
+
+impl RenderModule for TestComponents {
+    fn supports_srgb_scene(&self) -> bool {
+        self.srgb
+    }
+
+    fn register_pipelines(&self, context: &mut PipelineContext<'_>) {
+        crate::CompostComponents.register_pipelines(context);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct PixelOffset(pub f32, pub f32);
+
+impl PlacementModifierNode for PixelOffset {
+    fn transform_position(&self, position: PxPosition) -> PxPosition {
+        position + PxPosition::from_f32_xy(self.0, self.1)
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum OverlayController {

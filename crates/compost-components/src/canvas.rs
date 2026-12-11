@@ -1,0 +1,746 @@
+//! Custom two-dimensional drawing in the local pixel coordinates of a layout node.
+
+use std::{cell::RefCell, rc::Rc};
+
+use compost_ui::{
+    CallbackWith, Color, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
+    compost, modifier::ModifierCapabilityExt as _,
+};
+use tiny_skia::{FilterQuality, Path, PathBuilder, Pixmap, PixmapPaint, Transform};
+
+pub(crate) mod distance_field;
+mod raster;
+mod shapes;
+mod text;
+
+pub use text::{MeasuredText, TextMeasurer};
+
+use crate::{
+    pipelines::{image::command::ImageCommand, text::pipeline::color_to_glyphon},
+    spacer::spacer,
+};
+
+use self::raster::{Gradient, Surface};
+
+/// A decoded bitmap that can be shared across draw calls.
+#[derive(Clone)]
+pub struct CanvasBitmap(Rc<Pixmap>);
+
+/// Color, stroke width and compositing mode for a canvas shape.
+#[derive(Clone, Copy, PartialEq)]
+pub struct CanvasPaint {
+    color: Color,
+    stroke: Option<f32>,
+    clear: bool,
+}
+
+impl CanvasPaint {
+    /// Draws an outline centered on the path, with width in local pixels.
+    pub fn stroke(color: Color, width: f32) -> Self {
+        Self {
+            color,
+            stroke: Some(width),
+            clear: false,
+        }
+    }
+
+    /// Removes covered pixels from the current canvas.
+    pub fn clear() -> Self {
+        Self {
+            color: Color::TRANSPARENT,
+            stroke: None,
+            clear: true,
+        }
+    }
+}
+
+impl From<Color> for CanvasPaint {
+    fn from(color: Color) -> Self {
+        Self {
+            color,
+            stroke: None,
+            clear: false,
+        }
+    }
+}
+
+impl CanvasBitmap {
+    /// Decodes a PNG from memory into premultiplied sRGB pixels.
+    pub fn from_png(bytes: &[u8]) -> Result<Self, std::io::Error> {
+        Pixmap::decode_png(bytes)
+            .map(|p| Self(Rc::new(p)))
+            .map_err(std::io::Error::other)
+    }
+}
+
+/// The measured drawing surface and its current transform.
+pub struct DrawScope {
+    surface: Rc<RefCell<Surface>>,
+    transform: Transform,
+    /// Width in physical pixels.
+    pub width: f32,
+    /// Height in physical pixels.
+    pub height: f32,
+}
+
+impl DrawScope {
+    fn transformed(&self, local: Transform) -> Self {
+        Self {
+            surface: Rc::clone(&self.surface),
+            transform: self.transform.pre_concat(local),
+            width: self.width,
+            height: self.height,
+        }
+    }
+
+    /// Rotates subsequent drawing clockwise around a local pixel position.
+    pub fn rotated(&self, degrees: f32, pivot: [f32; 2]) -> Self {
+        self.transformed(Transform::from_rotate_at(degrees, pivot[0], pivot[1]))
+    }
+
+    /// Scales subsequent drawing around a local pixel position.
+    pub fn scaled(&self, x: f32, y: f32, pivot: [f32; 2]) -> Self {
+        self.transformed(Transform::from_row(
+            x,
+            0.,
+            0.,
+            y,
+            pivot[0] * (1. - x),
+            pivot[1] * (1. - y),
+        ))
+    }
+
+    fn paint(&self, bitmap: &Pixmap, local: Transform) {
+        if let Some(surface) = self.surface.borrow_mut().raster() {
+            surface.draw_pixmap(
+                0,
+                0,
+                bitmap.as_ref(),
+                &PixmapPaint {
+                    quality: FilterQuality::Bilinear,
+                    ..Default::default()
+                },
+                self.transform.pre_concat(local),
+                None,
+            );
+        }
+    }
+
+    /// Fills a rectangle in local pixel coordinates.
+    pub fn draw_rect(&self, origin: [f32; 2], size: [f32; 2], color: Color) {
+        if let Some(rect) = tiny_skia::Rect::from_xywh(origin[0], origin[1], size[0], size[1])
+            && let Some(surface) = self.surface.borrow_mut().raster()
+        {
+            let ink = color_to_glyphon(color);
+            let mut paint = tiny_skia::Paint::default();
+            paint.set_color_rgba8(ink.r(), ink.g(), ink.b(), ink.a());
+            surface.fill_rect(rect, &paint, self.transform, None);
+        }
+    }
+
+    /// Fills a rectangle with uniformly rounded corners in local pixel coordinates.
+    pub fn draw_round_rect(&self, origin: [f32; 2], size: [f32; 2], radius: f32, color: Color) {
+        let Some(rect) = tiny_skia::Rect::from_xywh(origin[0], origin[1], size[0], size[1]) else {
+            return;
+        };
+        let radius = radius.clamp(0.0, rect.width().min(rect.height()) * 0.5);
+        if radius == 0.0 {
+            self.draw_rect(origin, size, color);
+            return;
+        }
+        let [left, top, right, bottom] = [rect.left(), rect.top(), rect.right(), rect.bottom()];
+        let control = radius * 0.552_284_8;
+        let mut path = PathBuilder::new();
+        path.move_to(left + radius, top);
+        path.line_to(right - radius, top);
+        path.cubic_to(
+            right - radius + control,
+            top,
+            right,
+            top + radius - control,
+            right,
+            top + radius,
+        );
+        path.line_to(right, bottom - radius);
+        path.cubic_to(
+            right,
+            bottom - radius + control,
+            right - radius + control,
+            bottom,
+            right - radius,
+            bottom,
+        );
+        path.line_to(left + radius, bottom);
+        path.cubic_to(
+            left + radius - control,
+            bottom,
+            left,
+            bottom - radius + control,
+            left,
+            bottom - radius,
+        );
+        path.line_to(left, top + radius);
+        path.cubic_to(
+            left,
+            top + radius - control,
+            left + radius - control,
+            top,
+            left + radius,
+            top,
+        );
+        path.close();
+        if let Some(path) = path.finish() {
+            self.paint_path(path, color.into());
+        }
+    }
+
+    /// Draws a circle at the given center and radius in local pixel coordinates.
+    pub fn draw_circle(&self, center: [f32; 2], radius: f32, paint: impl Into<CanvasPaint>) {
+        let mut paint = paint.into();
+        let transform = self.transform;
+        if (transform.sx == transform.sy && transform.kx == -transform.ky)
+            || (transform.sx == -transform.sy && transform.kx == transform.ky)
+        {
+            let scale = transform.sx.hypot(transform.ky);
+            let mut center = tiny_skia::Point::from_xy(center[0], center[1]);
+            transform.map_point(&mut center);
+            if let Some(stroke) = &mut paint.stroke {
+                *stroke = if *stroke == 0.0 { 1.0 } else { *stroke * scale };
+            }
+            self.surface.borrow_mut().draw_shape(shapes::Shape::Circle {
+                center: [center.x, center.y],
+                radius: radius * scale,
+                paint,
+                clip_normal: None,
+            });
+            return;
+        }
+        if let Some(path) = PathBuilder::from_circle(center[0], center[1], radius) {
+            self.paint_path(path, paint);
+        }
+    }
+
+    /// Draws a closed polygon whose vertices are in local pixel coordinates.
+    pub fn draw_polygon(&self, points: &[[f32; 2]], paint: impl Into<CanvasPaint>) {
+        let Some((first, rest)) = points.split_first() else {
+            return;
+        };
+        let mut path = PathBuilder::new();
+        path.move_to(first[0], first[1]);
+        for point in rest {
+            path.line_to(point[0], point[1]);
+        }
+        path.close();
+        if let Some(path) = path.finish() {
+            self.paint_path(path, paint.into());
+        }
+    }
+
+    /// Draws an elliptical arc clockwise from the positive horizontal axis in degrees.
+    pub fn draw_arc(
+        &self,
+        origin: [f32; 2],
+        size: [f32; 2],
+        start: f32,
+        sweep: f32,
+        use_center: bool,
+        paint: impl Into<CanvasPaint>,
+    ) {
+        if !start.is_finite()
+            || !sweep.is_finite()
+            || sweep == 0.0
+            || size.iter().any(|&v| !v.is_finite() || v <= 0.0)
+        {
+            return;
+        }
+        let radii = [size[0] * 0.5, size[1] * 0.5];
+        let center = [origin[0] + radii[0], origin[1] + radii[1]];
+        let sweep = sweep.clamp(-360.0, 360.0);
+        let paint = paint.into();
+        if radii[0] == radii[1] && paint.stroke.is_none() {
+            if sweep.abs() == 360.0 {
+                self.draw_circle(center, radii[0], paint);
+                return;
+            }
+            if sweep.abs() == 180.0 && self.transform.is_identity() {
+                let (ny, nx) = (start + sweep * 0.5).to_radians().sin_cos();
+                self.surface.borrow_mut().draw_shape(shapes::Shape::Circle {
+                    center,
+                    radius: radii[0],
+                    paint,
+                    clip_normal: Some([nx, ny]),
+                });
+                return;
+            }
+        }
+        let segments = (sweep.abs() / 90.0).ceil() as usize;
+        let step = sweep.to_radians() / segments as f32;
+        let tangent = (4.0 / 3.0) * (step * 0.25).tan();
+        let position = |angle: f32| {
+            [
+                center[0] + radii[0] * angle.cos(),
+                center[1] + radii[1] * angle.sin(),
+            ]
+        };
+        let mut angle = start.to_radians();
+        let mut point = position(angle);
+        let mut path = PathBuilder::new();
+        if use_center {
+            path.move_to(center[0], center[1]);
+            path.line_to(point[0], point[1]);
+        } else {
+            path.move_to(point[0], point[1]);
+        }
+        for _ in 0..segments {
+            let first = [
+                point[0] - tangent * radii[0] * angle.sin(),
+                point[1] + tangent * radii[1] * angle.cos(),
+            ];
+            angle += step;
+            point = position(angle);
+            path.cubic_to(
+                first[0],
+                first[1],
+                point[0] + tangent * radii[0] * angle.sin(),
+                point[1] - tangent * radii[1] * angle.cos(),
+                point[0],
+                point[1],
+            );
+        }
+        if use_center || sweep.abs() == 360.0 {
+            path.close();
+        }
+        if let Some(path) = path.finish() {
+            self.paint_path(path, paint);
+        }
+    }
+
+    fn paint_path(&self, path: Path, style: CanvasPaint) {
+        self.surface.borrow_mut().draw_shape(shapes::Shape::Path {
+            path,
+            transform: self.transform,
+            style,
+        });
+    }
+
+    /// Fills the drawing bounds with a clamped linear gradient in local pixel coordinates.
+    pub fn draw_linear_gradient(&self, start: [f32; 2], end: [f32; 2], stops: &[(f32, Color)]) {
+        let Some(rect) = tiny_skia::Rect::from_xywh(0., 0., self.width, self.height) else {
+            return;
+        };
+        let stops = stops
+            .iter()
+            .map(|(at, color)| {
+                let ink = color_to_glyphon(*color);
+                tiny_skia::GradientStop::new(
+                    *at,
+                    tiny_skia::Color::from_rgba8(ink.r(), ink.g(), ink.b(), ink.a()),
+                )
+            })
+            .collect();
+        self.surface.borrow_mut().draw_gradient(Gradient {
+            start,
+            end,
+            stops,
+            rect,
+            transform: self.transform,
+        });
+    }
+
+    /// Draws a bitmap into a destination rectangle.
+    pub fn draw_image(&self, bitmap: &CanvasBitmap, origin: [f32; 2], size: [f32; 2]) {
+        self.paint(
+            &bitmap.0,
+            Transform::from_row(
+                size[0] / bitmap.0.width() as f32,
+                0.,
+                0.,
+                size[1] / bitmap.0.height() as f32,
+                origin[0],
+                origin[1],
+            ),
+        );
+    }
+
+    /// Draws a measured paragraph at its top-left layout origin.
+    pub fn draw_text(&self, text: &MeasuredText, origin: [f32; 2], ink: Color) {
+        self.surface.borrow_mut().draw_text(
+            text,
+            self.transform.pre_translate(origin[0], origin[1]),
+            ink,
+        );
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct CanvasDraw(CallbackWith<DrawScope>);
+
+impl DrawModifierNode for CanvasDraw {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        let input = &mut *ctx.render_input;
+        if let Some(size) = input.metadata_mut().computed_data() {
+            let w = size.width.positive();
+            let h = size.height.positive();
+            if let Some(surface) = Surface::new(w, h) {
+                let surface = Rc::new(RefCell::new(surface));
+                self.0.call(DrawScope {
+                    surface: Rc::clone(&surface),
+                    transform: Transform::identity(),
+                    width: w as f32,
+                    height: h as f32,
+                });
+                let glyphs = surface.borrow().distance_glyphs();
+                if let Some(glyphs) = glyphs {
+                    for command in glyphs {
+                        input
+                            .metadata_mut()
+                            .fragment_mut()
+                            .push_draw_command(command);
+                    }
+                } else if let Some(data) = surface.borrow_mut().finish() {
+                    input
+                        .metadata_mut()
+                        .fragment_mut()
+                        .push_draw_command(ImageCommand {
+                            data,
+                            opacity: 1.,
+                            filter_quality: crate::image::FilterQuality::Low,
+                            tint: None,
+                        });
+                }
+            }
+        }
+        content.draw(input);
+    }
+}
+
+/// Draws behind the wrapped content in local pixel coordinates.
+/// State read by the callback invalidates paint.
+pub fn draw_behind(modifier: Modifier, on_draw: impl Into<CallbackWith<DrawScope>>) -> Modifier {
+    modifier.push_draw(CanvasDraw(on_draw.into()))
+}
+
+/// Draws into the space assigned by the modifier. State read by the callback invalidates paint.
+#[compost]
+pub fn canvas(on_draw: CallbackWith<DrawScope>, modifier: Option<Modifier>) {
+    spacer().modifier(draw_behind(modifier.unwrap_or_default(), on_draw));
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod tests {
+    use std::sync::Arc;
+
+    use compost_foundation::modifier::ModifierExt as _;
+    use compost_ui::{Dp, RuntimeSession, testing::UiTest};
+
+    use super::*;
+
+    fn test_gradient(scope: &DrawScope) {
+        scope.draw_linear_gradient(
+            [0.0, 0.0],
+            [28.0, 11.0],
+            &[
+                (0.0, Color::RED.with_alpha(0.35)),
+                (0.25, Color::BLUE),
+                (1.0, Color::TRANSPARENT),
+            ],
+        );
+    }
+
+    #[test]
+    fn repeated_canvas_text_reuses_pixels_and_respects_paint_and_position() {
+        RuntimeSession::new().run(|| {
+            let paint = |label: &str, x: f32, ink: Color, eager: bool| {
+                let text = MeasuredText::new(label, Dp(11.0), 400);
+                rasterize(48, |scope| {
+                    if eager {
+                        scope.surface.borrow_mut().raster();
+                    }
+                    scope.draw_text(&text, [x, 0.0], ink);
+                })
+            };
+            let first = paint("Text", 2.0, Color::WHITE, false);
+            assert!(first.data.chunks_exact(4).any(|pixel| pixel[3] != 0));
+            let repeated = paint("Text", 2.0, Color::WHITE, false);
+            assert!(Arc::ptr_eq(&first.data, &repeated.data));
+            assert_eq!(first.data, paint("Text", 2.0, Color::WHITE, true).data);
+            for (label, x, ink) in [
+                ("Text", 5.0, Color::WHITE),
+                ("Text", 2.0, Color::BLUE),
+                ("Next", 2.0, Color::WHITE),
+            ] {
+                let changed = paint(label, x, ink, false);
+                assert_ne!(first.data, changed.data);
+                assert_eq!(changed.data, paint(label, x, ink, true).data);
+            }
+        });
+    }
+
+    fn rasterize(width: u32, paint: impl FnOnce(&DrawScope)) -> crate::image::ImageData {
+        let surface = Rc::new(RefCell::new(Surface::new(width, 16).unwrap()));
+        paint(&DrawScope {
+            surface: Rc::clone(&surface),
+            transform: Transform::identity(),
+            width: width as f32,
+            height: 16.0,
+        });
+        surface.borrow_mut().finish().unwrap()
+    }
+
+    #[test]
+    fn repeated_canvas_shapes_share_pixels_and_repaint_after_geometry_or_paint_changes() {
+        RuntimeSession::new().run(|| {
+            let draw = |radius, ink, eager| {
+                rasterize(20, |scope| {
+                    if eager {
+                        scope.surface.borrow_mut().raster();
+                    }
+                    scope.draw_circle([8.5, 6.25], radius, ink);
+                    scope.draw_polygon(&[[2.0, 3.0], [8.0, 1.0], [9.0, 5.0]], CanvasPaint::clear());
+                })
+            };
+            let first = draw(5.5, Color::RED, false);
+            assert!(Arc::ptr_eq(&first.data, &draw(5.5, Color::RED, false).data));
+            assert_eq!(first, draw(5.5, Color::RED, true));
+            assert_ne!(first, draw(5.0, Color::RED, false));
+            assert_ne!(first, draw(5.5, Color::BLUE, false));
+        });
+    }
+
+    #[test]
+    fn a_clear_sector_removes_only_covered_pixels_and_accepts_a_later_outline() {
+        let image = rasterize(16, |scope| {
+            scope.draw_polygon(
+                &[[1.0, 1.0], [15.0, 1.0], [15.0, 15.0], [1.0, 15.0]],
+                Color::RED,
+            );
+            scope.draw_arc(
+                [2.0, 2.0],
+                [12.0, 12.0],
+                -90.0,
+                180.0,
+                true,
+                CanvasPaint::clear(),
+            );
+            scope.draw_circle([8.0, 8.0], 5.5, CanvasPaint::stroke(Color::BLUE, 2.0));
+        });
+        let pixel = |x, y| &image.data[(y * 16 + x) * 4..][..4];
+        assert_eq!(pixel(0usize, 0usize), [0, 0, 0, 0]);
+        assert_eq!(pixel(6, 8), [255, 0, 0, 255]);
+        assert_eq!(pixel(10, 8), [0, 0, 0, 0]);
+        assert_eq!(pixel(13, 8), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn canvas_reuses_exact_gradient_pixels_across_independent_paints_in_one_session() {
+        let session = RuntimeSession::new();
+        let (first, again, eager, resized) = session.run(|| {
+            let first = rasterize(32, test_gradient);
+            let again = rasterize(32, test_gradient);
+            let eager = rasterize(32, |scope| {
+                scope.surface.borrow_mut().raster();
+                test_gradient(scope);
+            });
+            let resized = rasterize(33, test_gradient);
+            (first, again, eager, resized)
+        });
+        assert_eq!(first, eager);
+        assert!(Arc::ptr_eq(&first.data, &again.data));
+        assert_eq!(resized.width, 33);
+        assert!(!Arc::ptr_eq(&first.data, &resized.data));
+    }
+
+    #[test]
+    fn canvas_composites_deferred_gradients_in_the_original_order() {
+        RuntimeSession::new().run(|| {
+            let paint = |scope: &DrawScope| {
+                test_gradient(scope);
+                scope.draw_rect([2.0, 1.0], [15.0, 10.0], Color::WHITE.with_alpha(0.4));
+                test_gradient(&scope.rotated(17.0, [11.0, 3.0]));
+            };
+            let deferred = rasterize(32, paint);
+            let eager = rasterize(32, |scope| {
+                scope.surface.borrow_mut().raster();
+                paint(scope);
+            });
+            assert_eq!(deferred, eager);
+            assert_ne!(deferred, rasterize(32, test_gradient));
+        });
+    }
+    use crate::{boxed::boxed, modifier::ModifierExt as _};
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn canvas_text_preserves_natural_baselines_and_trailing_empty_lines() {
+        for (density, line_height, first, empty_first) in [
+            (1.0, 32, 26.039307, 25.628662),
+            (1.5, 47, 38.05896, 38.442993),
+        ] {
+            let mut view = UiTest::new().scale_factor(density).content(|| {
+                boxed();
+            });
+            view.frame();
+            view.run(|| {
+                for weight in [400, 600, 900] {
+                    for label in ["M-A", "M-A\n", "M-A\n漢😀", "\n", ""] {
+                        let metrics = MeasuredText::new(label, Dp(23.75), weight).metrics();
+                        let lines = if label.contains('\n') { 2 } else { 1 };
+                        assert_eq!(metrics.line_count, lines, "{label:?} at {density}");
+                        assert_eq!(metrics.size[1], lines * line_height);
+                        let baseline = if label.is_empty() { empty_first } else { first };
+                        assert!((metrics.first_baseline - baseline).abs() < 0.001);
+                        assert!(
+                            (metrics.last_baseline
+                                - baseline
+                                - (lines - 1) as f32 * line_height as f32)
+                                .abs()
+                                < 0.001
+                        );
+                    }
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn canvas_text_measurer_reuses_current_layouts_and_updates_after_density_and_font_changes() {
+        let session = compost_ui::RuntimeSession::new();
+        session.run(|| {
+            let measurer = TextMeasurer::default();
+            let measure = || measurer.measure("Measured canvas text", Dp(20.0), 400);
+            let original = measure();
+            assert!(Rc::ptr_eq(&original, &measure()));
+            compost_ui::dp::set_scale_factor(1.5);
+            let scaled = measure();
+            assert!(scaled.metrics().size[0] > original.metrics().size[0]);
+            assert!(Rc::ptr_eq(&scaled, &measure()));
+            let mut fonts = crate::pipelines::text::pipeline::write_font_system();
+            fonts.db_mut().load_font_data(
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/assets/Roboto-Regular.ttf"
+                ))
+                .to_vec(),
+            );
+            fonts.db_mut().set_sans_serif_family("Roboto");
+            drop(fonts);
+            let updated = measure();
+            assert!(!Rc::ptr_eq(&scaled, &updated));
+            assert_eq!(
+                updated.metrics(),
+                MeasuredText::new("Measured canvas text", Dp(20.0), 400).metrics()
+            );
+        });
+    }
+
+    #[test]
+    fn canvas_round_rect_and_circle_fill_only_their_local_paths() {
+        let scope = DrawScope {
+            surface: Rc::new(RefCell::new(Surface::new(20, 12).unwrap())),
+            transform: Transform::identity(),
+            width: 20.0,
+            height: 12.0,
+        };
+        scope.draw_round_rect([2.0, 0.0], [16.0, 10.0], 5.0, Color::RED);
+        scope.draw_circle([10.0, 5.0], 3.0, Color::BLUE);
+        let mut surface = scope.surface.borrow_mut();
+        let pixels = surface.raster().unwrap();
+        assert_eq!(pixels.pixel(2, 0).unwrap().alpha(), 0);
+        assert_eq!(pixels.pixel(5, 5).unwrap().red(), 255);
+        assert_eq!(pixels.pixel(10, 5).unwrap().blue(), 255);
+        assert_eq!(pixels.pixel(10, 10).unwrap().alpha(), 0);
+    }
+
+    #[test]
+    #[ignore = "Requires a native GPU adapter for canvas compositing"]
+    fn a_rotated_shape_clip_moves_with_its_content_beyond_the_original_bounds() {
+        let mut view = UiTest::new()
+            .viewport(16, 16)
+            .rendered(crate::CompostComponents)
+            .content(|| {
+                boxed()
+                    .modifier(Modifier::new().fill_max_size().background(Color::BLACK))
+                    .alignment(crate::alignment::Alignment::Center)
+                    .children(|| {
+                        compost_ui::geometry::rotated_box(90.0)
+                            .modifier(Modifier::new().size(Dp(12.0), Dp(4.0)))
+                            .child(|| {
+                                canvas(|scope: DrawScope| {
+                                    scope.draw_rect(
+                                        [0.0, 0.0],
+                                        [scope.width, scope.height],
+                                        Color::RED,
+                                    );
+                                })
+                                .modifier(
+                                    Modifier::new()
+                                        .fill_max_size()
+                                        .clip_shape(crate::shape_def::Shape::Ellipse),
+                                );
+                            });
+                    });
+            });
+        view.frames(4);
+        let pixels = view.read_pixels();
+        let pixel = |x: usize, y: usize| &pixels[(y * 16 + x) * 4..(y * 16 + x) * 4 + 4];
+        assert_eq!(pixel(8, 3), [255, 0, 0, 255]);
+        assert_eq!(pixel(6, 2), [0, 0, 0, 255]);
+        assert_eq!(pixel(3, 8), [0, 0, 0, 255]);
+    }
+
+    #[test]
+    #[ignore = "Requires a native GPU adapter for canvas compositing"]
+    fn transformed_canvas_group_pixels_match_compose_at_both_densities() {
+        for extent in [16_u32, 24] {
+            let view = UiTest::new()
+                .viewport(extent, extent)
+                .scale_factor(f64::from(extent) / 16.)
+                .rendered(crate::CompostComponents);
+            let degrees = view.state(0.0);
+            let mut view = view.content(|| {
+                boxed()
+                    .modifier(Modifier::new().fill_max_size().background(Color::BLACK))
+                    .children(move || {
+                        canvas(|scope: DrawScope| {
+                            scope.draw_rect(
+                                [scope.width / 2., 0.],
+                                [scope.width / 2., scope.height],
+                                Color::BLUE,
+                            );
+                        })
+                        .modifier(Modifier::new().fill_max_size());
+                        compost_ui::geometry::rotated_box(degrees.get())
+                            .modifier(Modifier::new().fill_max_size().alpha(0.5))
+                            .child(|| {
+                                canvas(|scope: DrawScope| {
+                                    let unit = scope.width / 8.0;
+                                    scope.draw_rect([unit, unit], [4.0 * unit; 2], Color::WHITE);
+                                })
+                                .modifier(Modifier::new().fill_max_size());
+                                canvas(|scope: DrawScope| {
+                                    let unit = scope.width / 8.0;
+                                    scope.draw_rect([3.0 * unit; 2], [4.0 * unit; 2], Color::RED);
+                                })
+                                .modifier(Modifier::new().fill_max_size());
+                            });
+                    });
+            });
+            view.frames(2);
+            let unrotated = view.read_pixels();
+            view.run(|| degrees.set(90.0));
+            view.frames(4);
+            let expected = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                "tests/fixtures/compose-canvas/kotlin-canvas-{extent}.png"
+            ));
+            let expected = image::open(expected)
+                .expect("Kotlin canvas fixture")
+                .to_rgba8();
+            let rotated = view.read_pixels();
+            assert_ne!(
+                unrotated, rotated,
+                "turning the retained subtree must repaint it"
+            );
+            assert_eq!(rotated, *expected.as_raw(), "{extent} px");
+        }
+    }
+}

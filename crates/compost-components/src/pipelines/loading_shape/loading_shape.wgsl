@@ -71,8 +71,7 @@ fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u
     return out;
 }
 
-@fragment
-fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+fn fragment_color(input: VertexOutput) -> vec4f {
     let instance = instances[input.instance];
     var color = instance.color;
     if (instance.geometry.w != 0u) {
@@ -80,4 +79,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         color.a *= clamp(distance + 0.5, 0.0, 1.0);
     }
     return color;
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4f {
+    return compost_scene_output(fragment_color(input));
 }

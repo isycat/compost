@@ -5,9 +5,11 @@ use compost_components::{
     md3::{
         app_bar::top_app_bar,
         button::button,
+        dialog::{DialogController, basic_dialog, dialog},
         icon::icon,
         icon_button::icon_button,
         material_icons::{filled, outlined},
+        menus::{MenuController, MenuItemSelectionMode, menu_anchor, menu_item},
         navigation_drawer::navigation_drawer_item,
         scaffold::scaffold,
         side_sheet::{SideSheetController, modal_side_sheet},
@@ -22,8 +24,8 @@ use compost_foundation::modifier::ModifierExt as _;
 use compost_i18n::{I18n, langid};
 use compost_shard::{RouterController, RouterDestination, shard_home};
 use compost_ui::{
-    Asset, Color, Dp, Modifier, RenderSlotWith, State, WindowInsets, compost, launch, remember,
-    use_context, with_frame_time,
+    Asset, Color, Dp, Modifier, RenderSlotWith, State, WindowInsets, compost, launch,
+    modifier::FocusModifierExt as _, provide_context, remember, use_context, with_frame_time,
 };
 
 use crate::{
@@ -50,17 +52,21 @@ pub(crate) struct AppNavigationHandles {
     pub sessions: Option<AppLiveSessions>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct GalleryAppearance(pub(crate) State<usize>);
+
 #[compost]
 pub(crate) fn app(
     navigation: Option<AppNavigationHandles>,
     on_navigation_ready: Option<compost_ui::CallbackWith<AppNavigationHandles>>,
 ) {
-    material_theme().child(move || {
+    let appearance = remember(|| 0);
+    let content = compost_ui::RenderSlot::new(move || {
         let handles = if let Some(navigation) = navigation {
             navigation
         } else {
             AppNavigationHandles {
-                directory: remember(|| SideSheetController::new(true)),
+                directory: remember(|| SideSheetController::new(false)),
                 router: remember(|| RouterController::with_root(HomePageDestination {})),
                 sessions: None,
             }
@@ -74,11 +80,14 @@ pub(crate) fn app(
                     ..handles
                 });
             }
-            scaffold()
-                .window_insets(WindowInsets::SafeDrawing)
-                .top_bar(move || {
+            let wide = remember(|| false);
+            let article_navigation = cfg!(target_family = "wasm")
+                && wide.get()
+                && nav_controller.with(|router| current_article(router).is_some());
+            let layout = scaffold().window_insets(WindowInsets::SafeDrawing);
+            if !article_navigation {
+                layout.top_bar(move || {
                     let app_bar = top_app_bar()
-                        .window_chrome(true)
                         .title(I18N.text(
                             if nav_controller.with(|router| {
                                 router.current_is::<MaterialComponentsPageDestination>()
@@ -92,90 +101,94 @@ pub(crate) fn app(
                         .navigation_icon(move || {
                             navigation_button(nav_controller, side_sheet_controller);
                         });
-                    if let Some(locale) = I18n::try_current() {
-                        app_bar.action(move || {
-                            button()
-                                .text()
-                                .accessibility_label(
-                                    I18N.format(
-                                        "ui-switch-language",
-                                        [(
-                                            "language",
-                                            I18N.text(if locale.locale() == langid!("zh-CN") {
-                                                "ui-english"
-                                            } else {
-                                                "ui-language-chinese"
-                                            })
-                                            .into(),
-                                        )],
-                                    ),
-                                )
-                                .on_click(move || {
-                                    let chinese = locale.locale() == langid!("zh-CN");
-                                    locale.set_locale(if chinese {
-                                        langid!("en")
-                                    } else {
-                                        langid!("zh-CN")
-                                    });
-                                })
-                                .child(move || {
-                                    text(if locale.locale() == langid!("zh-CN") {
-                                        "English"
-                                    } else {
-                                        "简体中文"
-                                    });
-                                });
-                        });
-                    }
-                })
-                .content(move || {
-                    surface()
-                        .modifier(Modifier::new().fill_max_size())
-                        .child(move || {
-                            shard_home().controller(nav_controller);
-                            modal_side_sheet(side_sheet_controller).side_sheet_content(move || {
-                                column()
-                                    .modifier(Modifier::new().fill_max_width())
+                    app_bar.action(move || gallery_settings(appearance));
+                    app_bar.action(|| {
+                        gallery_language_button();
+                    });
+                });
+            }
+            layout.content(move || {
+                surface()
+                    .modifier(Modifier::new().fill_max_size().on_layout_coordinates(
+                        move |coordinates: compost_ui::LayoutCoordinates| {
+                            let next = Dp::from(coordinates.local_size.width).0 >= 840.0;
+                            if cfg!(target_family = "wasm") && wide.get() != next {
+                                wide.set(next);
+                            }
+                        },
+                    ))
+                    .child(move || {
+                        row()
+                            .modifier(Modifier::new().fill_max_size())
+                            .children(move || {
+                                if article_navigation {
+                                    column()
+                                        .modifier(
+                                            Modifier::new()
+                                                .width(Dp(88.0))
+                                                .padding_symmetric(Dp::ZERO, Dp(8.0)),
+                                        )
+                                        .cross_axis_alignment(CrossAxisAlignment::Center)
+                                        .children(move || {
+                                            navigation_button(
+                                                nav_controller,
+                                                side_sheet_controller,
+                                            );
+                                            gallery_settings(appearance);
+                                            gallery_language_button();
+                                        });
+                                }
+                                boxed()
+                                    .modifier(Modifier::new().weight(1.0).fill_max_height())
                                     .children(move || {
-                                        drawer_header();
-                                        nav_item(
-                                            "ui-home",
-                                            HomePageDestination {},
-                                            nav_controller,
-                                            side_sheet_controller,
-                                        )
-                                        .icon_asset(outlined::HOME_SVG)
-                                        .selected_icon_asset(filled::HOME_SVG);
-                                        nav_item(
-                                            "ui-material-components",
-                                            MaterialComponentsPageDestination {
-                                                sessions: Some(sessions),
-                                            },
-                                            nav_controller,
-                                            side_sheet_controller,
-                                        )
-                                        .icon_asset(outlined::WIDGETS_SVG)
-                                        .selected_icon_asset(filled::WIDGETS_SVG);
-                                        nav_item(
-                                            "ui-glass-components",
-                                            GlassComponentsPageDestination {},
-                                            nav_controller,
-                                            side_sheet_controller,
-                                        )
-                                        .icon_asset(outlined::WATER_DROP_SVG)
-                                        .selected_icon_asset(filled::WATER_DROP_SVG);
-                                        nav_item(
-                                            "ui-custom-shader",
-                                            CustomShaderPageDestination {},
-                                            nav_controller,
-                                            side_sheet_controller,
-                                        )
-                                        .icon_asset(outlined::PALETTE_SVG)
-                                        .selected_icon_asset(filled::PALETTE_SVG);
+                                        provide_context(sessions, move || {
+                                            shard_home().controller(nav_controller)
+                                        });
                                     });
                             });
+                        modal_side_sheet(side_sheet_controller).side_sheet_content(move || {
+                            column()
+                                .modifier(Modifier::new().fill_max_width())
+                                .children(move || {
+                                    drawer_header();
+                                    nav_item(
+                                        "ui-home",
+                                        HomePageDestination {},
+                                        nav_controller,
+                                        side_sheet_controller,
+                                    )
+                                    .icon_asset(outlined::HOME_SVG)
+                                    .selected_icon_asset(filled::HOME_SVG);
+                                    nav_item(
+                                        "ui-material-components",
+                                        MaterialComponentsPageDestination {
+                                            sessions: Some(sessions),
+                                        },
+                                        nav_controller,
+                                        side_sheet_controller,
+                                    )
+                                    .icon_asset(outlined::WIDGETS_SVG)
+                                    .selected_icon_asset(filled::WIDGETS_SVG);
+                                    nav_item(
+                                        "ui-glass-components",
+                                        GlassComponentsPageDestination {},
+                                        nav_controller,
+                                        side_sheet_controller,
+                                    )
+                                    .icon_asset(outlined::WATER_DROP_SVG)
+                                    .selected_icon_asset(filled::WATER_DROP_SVG);
+                                    nav_item(
+                                        "ui-custom-shader",
+                                        CustomShaderPageDestination {},
+                                        nav_controller,
+                                        side_sheet_controller,
+                                    )
+                                    .icon_asset(outlined::PALETTE_SVG)
+                                    .selected_icon_asset(filled::PALETTE_SVG);
+                                });
                         });
-                });
+                    });
+            });
         });
         crate::pages::live_drawer_host(
             side_sheet_controller,
@@ -201,16 +214,126 @@ pub(crate) fn app(
             }),
         );
     });
+    material_theme()
+        .theme(move || match appearance.get() {
+            1 => MaterialTheme::for_appearance(false),
+            2 => MaterialTheme::for_appearance(true),
+            _ => MaterialTheme::following_system(),
+        })
+        .child(move || {
+            let content = content.clone();
+            provide_context(GalleryAppearance(appearance), move || content.render());
+        });
+}
+
+#[compost]
+fn gallery_language_button() {
+    if let Some(locale) = I18n::try_current() {
+        button()
+            .text()
+            .accessibility_label(
+                I18N.format(
+                    "ui-switch-language",
+                    [(
+                        "language",
+                        I18N.text(if locale.locale() == langid!("zh-CN") {
+                            "ui-english"
+                        } else {
+                            "ui-language-chinese"
+                        })
+                        .into(),
+                    )],
+                ),
+            )
+            .on_click(move || {
+                let chinese = locale.locale() == langid!("zh-CN");
+                locale.set_locale(if chinese {
+                    langid!("en")
+                } else {
+                    langid!("zh-CN")
+                });
+            })
+            .child(move || {
+                text(if locale.locale() == langid!("zh-CN") {
+                    "English"
+                } else {
+                    "简体中文"
+                });
+            });
+    }
+}
+
+#[compost]
+fn gallery_settings(appearance: State<usize>) {
+    const MODES: [&str; 3] = ["ui-gallery-system-theme", "ui-glass-light", "ui-glass-dark"];
+    let menu = remember(MenuController::default);
+    let about = remember(|| DialogController::new(false));
+    menu_anchor()
+        .controller(menu)
+        .anchor_content(move || {
+            button()
+                .text()
+                .accessibility_label(I18N.text("ui-gallery-appearance"))
+                .on_click(move || menu.with_mut(MenuController::toggle))
+                .child(move || text(I18N.text(MODES[appearance.get()])));
+        })
+        .menu_content(move |scope| {
+            for (index, label) in MODES.into_iter().enumerate() {
+                menu_item()
+                    .menu(scope)
+                    .label(I18N.text(label))
+                    .selection_mode(MenuItemSelectionMode::Radio)
+                    .selected(appearance.get() == index)
+                    .on_click(move || appearance.set(index));
+            }
+            menu_item()
+                .menu(scope)
+                .label(I18N.text("ui-gallery-about"))
+                .on_click(move || about.with_mut(DialogController::open));
+        });
+    dialog(move || about.with_mut(DialogController::close))
+        .controller(about)
+        .accessibility_label(I18N.text("ui-gallery-about"))
+        .content(move || {
+            basic_dialog()
+                .headline(I18N.text("ui-gallery-about"))
+                .supporting_text(I18N.text("ui-gallery-about-goal"))
+                .content(|| {
+                    let theme = use_context::<MaterialTheme>().unwrap().get();
+                    column().children(move || {
+                        text(I18N.text("ui-gallery-about-references"))
+                            .style(theme.typography.title_medium);
+                        use crate::pages::external_link;
+                        external_link("Compost on GitHub", "https://github.com/isycat/compost");
+                        external_link("Tessera", "https://github.com/tessera-ui/tessera");
+                        external_link(
+                            "Compose Multiplatform",
+                            "https://github.com/JetBrains/compose-multiplatform",
+                        );
+                        external_link("Material Design 3", "https://m3.material.io/");
+                        external_link("Cranpose", "https://github.com/samoylenkodmitry/Cranpose");
+                        external_link("FerroUI", "https://github.com/wieslawsoltes/FerroUI");
+                        spacer().modifier(Modifier::new().height(Dp(12.0)));
+                        text(I18N.text("ui-gallery-about-credit"))
+                            .style(theme.typography.body_small);
+                        external_link(
+                            "Noun Project / CC BY 3.0",
+                            "https://thenounproject.com/icon/compostable-107010/",
+                        );
+                    });
+                })
+                .confirm_button(move || {
+                    button()
+                        .text()
+                        .on_click(move || about.with_mut(DialogController::close))
+                        .child(|| text(I18N.text("ui-gallery-close")));
+                });
+        });
 }
 
 #[compost]
 fn drawer_header() {
     let theme = use_context::<MaterialTheme>().unwrap().get();
-    let logo = if theme.color_scheme.is_dark {
-        crate::res::LOGO_DARK_PNG
-    } else {
-        crate::res::LOGO_PNG
-    };
     row()
         .modifier(
             Modifier::new()
@@ -220,7 +343,7 @@ fn drawer_header() {
         )
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
-            icon().painter(logo).size(Dp(28.0));
+            icon().painter(crate::COMPOST_ICON).size(Dp(28.0));
             spacer().modifier(Modifier::new().width(Dp(12.0)));
             text("Compost")
                 .style(theme.typography.title_large)

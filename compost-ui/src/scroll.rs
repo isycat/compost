@@ -6,6 +6,8 @@
 
 use crate::{Dp, ScrollDeltaUnit, ScrollEventContent, ScrollEventSource};
 
+pub(crate) const WHEEL_LINES_PER_VIEWPORT: f32 = 20.0;
+
 /// Platform-specific wheel scroll normalization parameters.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlatformScrollConfig {
@@ -78,14 +80,7 @@ pub(crate) fn is_discrete_wheel(event: &ScrollEventContent) -> bool {
 
 pub(crate) fn is_discrete_platform_wheel(event: &ScrollEventContent) -> bool {
     match event.unit {
-        // Browser line units and AppKit non-precise wheel ticks are discrete.
-        ScrollDeltaUnit::Line if cfg!(any(target_family = "wasm", target_os = "macos")) => true,
-        // Windows legacy messages and X11 may report fractional ticks for
-        // high-resolution devices. Match the browser's pixel classification.
-        ScrollDeltaUnit::Line => {
-            let (x, y) = event.pixel_delta();
-            is_wheel_step(x, y)
-        }
+        ScrollDeltaUnit::Line => event.source == ScrollEventSource::Wheel,
         // Native pixel deltas already identify continuous input and may carry
         // OS-generated momentum. The Web does not expose the wheel device kind.
         ScrollDeltaUnit::Pixel => cfg!(target_family = "wasm") && is_discrete_wheel(event),
@@ -136,6 +131,9 @@ mod tests {
                 is_discrete_platform_wheel(&event),
                 cfg!(target_family = "wasm")
             );
+            event.unit = ScrollDeltaUnit::Line;
+            event.delta_y = -0.1;
+            assert!(is_discrete_platform_wheel(&event));
         });
     }
 

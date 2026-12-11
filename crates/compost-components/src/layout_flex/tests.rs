@@ -5,12 +5,60 @@ use compost_ui::{
 };
 
 use crate::{
-    alignment::{CrossAxisAlignment, MainAxisAlignment},
+    alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
     boxed::boxed,
     column::column,
     modifier::ModifierExt as _,
     row::row,
 };
+
+#[compost]
+fn aligned_children_fixture(
+    vertical: bool,
+    parent: compost_ui::testing::TestProbe<Option<State<CrossAxisAlignment>>>,
+) {
+    let alignment = remember(|| CrossAxisAlignment::Start);
+    parent.with_mut(|saved| *saved = Some(alignment));
+    let children = RenderSlot::new(|| {
+        for (tag, aligned) in [("explicit", true), ("inherited", false)] {
+            let mut frame = Modifier::new().size(Dp(12.0), Dp(10.0));
+            if aligned {
+                frame = frame.align(Alignment::BottomEnd).align(Alignment::TopStart);
+            }
+            boxed().modifier(frame.semantics(SemanticsArgs {
+                test_tag: Some(tag.into()),
+                ..Default::default()
+            }));
+        }
+    });
+    let frame = Modifier::new().size(Dp(100.0), Dp(50.0));
+    if vertical {
+        column().modifier(frame).cross_axis_alignment(alignment.get()).children_shared(children);
+    } else {
+        row().modifier(frame).cross_axis_alignment(alignment.get()).children_shared(children);
+    }
+}
+
+#[test]
+fn child_alignment_overrides_the_parent_on_the_cross_axis() {
+    for vertical in [false, true] {
+        let parent = compost_ui::testing::TestProbe::default();
+        let mut session = UiTest::new().viewport(120, 80).content(|| {
+            aligned_children_fixture(vertical, parent.clone());
+        });
+        for centered in [false, true] {
+            let frame = session.frame();
+            if vertical {
+                frame.node("explicit").position(88, 0);
+                frame.node("inherited").position(if centered { 44 } else { 0 }, 10);
+            } else {
+                frame.node("explicit").position(0, 40);
+                frame.node("inherited").position(12, if centered { 20 } else { 0 });
+            }
+            parent.get().unwrap().set(CrossAxisAlignment::Center);
+        }
+    }
+}
 
 #[derive(Clone)]
 struct Inputs {

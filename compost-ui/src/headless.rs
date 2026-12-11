@@ -186,13 +186,18 @@ impl HeadlessRenderer {
         &self.core.instance
     }
 
+    /// Waits until submitted GPU work completes without copying the rendered pixels to the CPU.
+    pub fn wait_for_gpu(&self) -> Result<(), wgpu::PollError> {
+        self.core.device().poll(wgpu::PollType::wait_indefinitely()).map(|_| ())
+    }
+
     /// Waits for GPU completion and reports held resource handles and allocator usage.
     ///
     /// Allocator reservations include unused capacity and are not resident VRAM.
     /// Unsupported byte counters and allocator reports are null.
     pub fn resource_snapshot(&self) -> Result<Value, wgpu::PollError> {
         let device = self.core.device();
-        device.poll(wgpu::PollType::wait_indefinitely())?;
+        self.wait_for_gpu()?;
         let adapter = device.adapter_info();
         let byte_counters = matches!(adapter.backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12);
         let counters = device.get_internal_counters().hal;
@@ -265,11 +270,12 @@ impl HeadlessRenderer {
         let height = config.height.max(1);
         let physical_size = winit::dpi::PhysicalSize::new(width, height);
 
-        let mut core = pollster::block_on(RenderCore::new_offscreen(
+        let mut core = pollster::block_on(RenderCore::new_offscreen_with_blend_space(
             physical_size,
             config.format,
             config.sample_count,
             config.max_non_sampler_bindings,
+            crate::render_module::scene_blend_space(&modules),
         ));
 
         let scale_factor = normalize_scale_factor(config.scale_factor);
@@ -409,18 +415,25 @@ impl HeadlessRenderer {
         delta_x: f32,
         delta_y: f32,
     ) {
+        self.pointer_scroll_event(pointer_id, position, ScrollEventContent {
+            delta_x, delta_y, unit: ScrollDeltaUnit::Pixel, source: ScrollEventSource::Wheel,
+        });
+    }
+
+    /// Queues a scroll sample with its original wheel units and input source.
+    pub fn pointer_scroll_event(
+        &mut self,
+        pointer_id: PointerId,
+        position: PxPosition,
+        scroll: ScrollEventContent,
+    ) {
         let _session = self.session.enter();
         let timestamp = self.input_instant();
         self.cursor.update_pointer_position(pointer_id, position);
         self.cursor.push_event(PointerChange::new(
             timestamp,
             pointer_id,
-            CursorEventContent::Scroll(ScrollEventContent {
-                delta_x,
-                delta_y,
-                unit: ScrollDeltaUnit::Pixel,
-                source: ScrollEventSource::Wheel,
-            }),
+            CursorEventContent::Scroll(scroll),
             GestureState::TapCandidate,
         ));
     }
@@ -537,7 +550,7 @@ impl HeadlessRenderer {
         let wait_duration = wait_timer.elapsed();
         CompostRuntime::with_mut(|runtime| runtime.component_tree.begin_frame_diagnostics());
         let graphics_before = self.graphics_work();
-        crate::work::begin();
+        crate::work::begin(std::mem::take(&mut self.work));
         self.current_frame_nanos = time.as_nanos().min(u64::MAX as u128) as u64;
         let frame_time = self.frame_origin + time;
         #[cfg(feature = "profiling")]
@@ -553,7 +566,7 @@ impl HeadlessRenderer {
         crate::asset::settle();
         // Tick frame-nanos receivers before the build so their state writes are
         // consumed by the current recomposition pass.
-        tick_frame_clock();
+        tick_frame_clock(self.cursor.has_pending_events());
 
         let entry = content;
         let mut _build_tree_result = build_component_tree(&entry);
@@ -596,6 +609,7 @@ impl HeadlessRenderer {
             _diagnostics.accumulate_pass(diagnostics);
             flush_pending_focus_callbacks();
             crate::component_tree::flush_pending_globally_positioned_callbacks();
+            crate::runtime::tick_frame_clock_after_input();
             let next_keyboard = next_keyboard
                 || CompostRuntime::with(|runtime| {
                     runtime.component_tree.has_pending_focus_reveal()
@@ -879,6 +893,10 @@ fn snapshot_node(
                 "role": accessibility.role.map(|role| format!("{role:?}")),
                 "label": accessibility.label,
                 "value": accessibility.value,
+                "numeric_value": accessibility.numeric_value,
+                "min_numeric_value": accessibility.min_numeric_value,
+                "max_numeric_value": accessibility.max_numeric_value,
+                "numeric_value_step": accessibility.numeric_value_step,
                 "key": accessibility.key,
                 "focusable": accessibility.focusable,
                 "focused": accessibility.focused,
@@ -1165,6 +1183,8 @@ enum ButtonKind {
     Left,
     Right,
     Middle,
+    Back,
+    Forward,
 }
 
 impl ButtonKind {
@@ -1173,6 +1193,8 @@ impl ButtonKind {
             Self::Left => PressKeyEventType::Left,
             Self::Right => PressKeyEventType::Right,
             Self::Middle => PressKeyEventType::Middle,
+            Self::Back => PressKeyEventType::Back,
+            Self::Forward => PressKeyEventType::Forward,
         }
     }
 }

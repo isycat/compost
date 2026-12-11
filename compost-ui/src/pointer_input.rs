@@ -4,7 +4,7 @@ use std::{
     cell::{Cell, RefCell},
     future::Future,
     pin::Pin,
-    rc::Rc,
+    rc::{Rc, Weak},
     task::{Context, Poll, Waker},
 };
 
@@ -236,6 +236,51 @@ impl PointerEventQueue {
     }
 }
 
+type CursorIcon = winit::window::CursorIcon;
+
+#[derive(Default)]
+struct MouseCaptureSlot(RefCell<Weak<MouseCaptureInner>>);
+
+pub(crate) struct MouseCaptureInner {
+    pub(crate) node: crate::NodeId,
+    cursor: Cell<CursorIcon>,
+    cancelled: Cell<bool>,
+}
+
+/// Keeps routing mouse samples to a gesture after its initiating button is released.
+pub struct MouseCapture(Rc<MouseCaptureInner>);
+
+impl MouseCapture {
+    /// Sets the cursor for the lifetime of the capture.
+    pub fn set_cursor(&self, cursor: CursorIcon) {
+        self.0.cursor.set(cursor);
+    }
+
+    /// Returns whether the window has lost focus since the capture began.
+    pub fn is_cancelled(&self) -> bool {
+        self.0.cancelled.get()
+    }
+}
+
+pub(crate) fn mouse_capture() -> Option<Rc<MouseCaptureInner>> {
+    crate::local_runtime_resource::<MouseCaptureSlot>()
+        .0
+        .borrow()
+        .upgrade()
+}
+
+pub(crate) fn captured_mouse_cursor() -> Option<CursorIcon> {
+    mouse_capture()
+        .filter(|capture| !capture.cancelled.get())
+        .map(|capture| capture.cursor.get())
+}
+
+pub(crate) fn cancel_mouse_capture() {
+    if let Some(capture) = mouse_capture() {
+        capture.cancelled.set(true);
+    }
+}
+
 /// A node-local asynchronous pointer event scope.
 ///
 /// The scope is created by [`Modifier::pointer_input`] or
@@ -243,11 +288,44 @@ impl PointerEventQueue {
 /// cancelled automatically when its modifier is detached or restarted.
 pub struct PointerInputScope {
     queue: Rc<PointerEventQueue>,
+    navigation_down: Option<(PointerId, PressKeyEventType)>,
 }
 
 impl PointerInputScope {
     pub(crate) fn new(queue: Rc<PointerEventQueue>) -> Self {
-        Self { queue }
+        Self {
+            queue,
+            navigation_down: None,
+        }
+    }
+
+    fn matches_gesture_button(&self, change: &PointerChange) -> bool {
+        match self.navigation_down {
+            Some((pointer, button)) if pointer == change.pointer_id => match change.content {
+                CursorEventContent::Pressed(value)
+                | CursorEventContent::Released(value)
+                | CursorEventContent::Cancelled(value) => value == button,
+                _ => true,
+            },
+            _ => !change.content.is_navigation_button(),
+        }
+    }
+
+    /// Routes subsequent mouse samples to this gesture and overrides the viewport
+    /// cursor until the returned capture is dropped. Call from a pointer sample.
+    pub fn capture_mouse(&self, cursor: CursorIcon) -> Option<MouseCapture> {
+        let slot = crate::local_runtime_resource::<MouseCaptureSlot>();
+        let mut slot = slot.0.borrow_mut();
+        if slot.upgrade().is_some() {
+            return None;
+        }
+        let inner = Rc::new(MouseCaptureInner {
+            node: crate::runtime::current_node_id()?,
+            cursor: Cell::new(cursor),
+            cancelled: Cell::new(false),
+        });
+        *slot = Rc::downgrade(&inner);
+        Some(MouseCapture(inner))
     }
 
     /// Waits for the next event delivered in `pass`.
@@ -257,6 +335,21 @@ impl PointerInputScope {
             pass,
         }
         .await
+    }
+
+    /// Waits for an event in `pass` until the session clock reaches `deadline`.
+    /// Returns an available event first when both are ready.
+    pub async fn await_pointer_event_until(
+        &mut self,
+        pass: PointerEventPass,
+        deadline: crate::time::Instant,
+    ) -> Option<PointerEvent> {
+        let event = std::pin::pin!(self.await_pointer_event(pass));
+        let timeout = std::pin::pin!(crate::time::sleep_until(deadline));
+        match select(event, timeout).await {
+            Either::Left((event, _)) => Some(event),
+            Either::Right(_) => None,
+        }
     }
 
     /// Waits for the next event in `pass`, or for the next frame if none
@@ -274,6 +367,7 @@ impl PointerInputScope {
     }
 
     /// Waits for a press matching `button` and `requirement`.
+    /// Navigation buttons must be requested explicitly.
     pub async fn await_first_down(
         &mut self,
         pass: PointerEventPass,
@@ -290,9 +384,15 @@ impl PointerInputScope {
             }
             if let Some(change) = event.changes.into_iter().find(|change| {
                 matches!(change.content, CursorEventContent::Pressed(value)
-                    if button.is_none_or(|button| button == value))
+                    if button.map_or(!change.content.is_navigation_button(), |button| button == value))
                     && (requirement == DownRequirement::Any || !change.is_consumed())
             }) {
+                self.navigation_down = match change.content {
+                    CursorEventContent::Pressed(value) if change.content.is_navigation_button() => {
+                        Some((change.pointer_id, value))
+                    }
+                    _ => None,
+                };
                 return Some(PointerDown {
                     position: change.position().or(event.window_cursor_position),
                     change,
@@ -318,7 +418,7 @@ impl PointerInputScope {
                 return GestureEnd::Cancelled;
             }
             for change in event.changes {
-                if change.pointer_id != pointer_id {
+                if change.pointer_id != pointer_id || !self.matches_gesture_button(&change) {
                     continue;
                 }
                 match change.content {
@@ -343,7 +443,7 @@ impl PointerInputScope {
                 return GestureEnd::Cancelled;
             }
             for mut change in event.changes {
-                if change.pointer_id != pointer_id {
+                if change.pointer_id != pointer_id || !self.matches_gesture_button(&change) {
                     continue;
                 }
                 match change.content {
@@ -373,7 +473,7 @@ impl PointerInputScope {
                 return None;
             }
             for change in event.changes {
-                if change.pointer_id != down.change.pointer_id {
+                if change.pointer_id != down.change.pointer_id || !self.matches_gesture_button(&change) {
                     continue;
                 }
                 if change.is_consumed() {
@@ -406,66 +506,41 @@ impl PointerInputScope {
         timeout: std::time::Duration,
         slop: f32,
     ) -> LongPressResult {
-        let queue = self.queue.clone();
+        let deadline = down.change.timestamp + timeout;
         let mut position = down.position;
-        let mut event: Pin<Box<dyn Future<Output = PointerEvent>>> = Box::pin(AwaitPointerEvent {
-            queue: queue.clone(),
-            pass,
-        });
-        let mut frame = next_frame();
+        let mut next_pass = pass;
         loop {
-            match select(event, frame).await {
-                Either::Left((next_event, next_frame)) => {
-                    frame = next_frame;
-                    if next_event.is_cancelled() {
+            let Some(event) = self.await_pointer_event_until(next_pass, deadline).await else {
+                return LongPressResult::Triggered { position };
+            };
+            if event.is_cancelled() {
+                return LongPressResult::Cancelled;
+            }
+            let within = event.is_pointer_inside();
+            next_pass = if event.pass == PointerEventPass::Final {
+                pass
+            } else {
+                PointerEventPass::Final
+            };
+            for change in event.changes {
+                if change.pointer_id != down.change.pointer_id || !self.matches_gesture_button(&change) {
+                    continue;
+                }
+                if change.is_consumed() || !within {
+                    return LongPressResult::Cancelled;
+                }
+                if let Some(point) = change.position() {
+                    position = Some(point);
+                    if down.position.is_some_and(|start| start.distance_to(point) > slop) {
                         return LongPressResult::Cancelled;
                     }
-                    let within = next_event.is_pointer_inside();
-                    let next_pass = if next_event.pass == PointerEventPass::Final {
-                        pass
-                    } else {
-                        PointerEventPass::Final
-                    };
-                    for change in next_event.changes {
-                        if change.pointer_id != down.change.pointer_id {
-                            continue;
-                        }
-                        if change.is_consumed() || !within {
-                            return LongPressResult::Cancelled;
-                        }
-                        if let Some(point) = change.position() {
-                            position = Some(point);
-                            if down
-                                .position
-                                .is_some_and(|start| start.distance_to(point) > slop)
-                            {
-                                return LongPressResult::Cancelled;
-                            }
-                        }
-                        match change.content {
-                            CursorEventContent::Released(_) => {
-                                return LongPressResult::Released(change);
-                            }
-                            CursorEventContent::Cancelled(_) => {
-                                return LongPressResult::Cancelled;
-                            }
-                            CursorEventContent::Scroll(_) => {
-                                return LongPressResult::Cancelled;
-                            }
-                            _ => {}
-                        }
-                    }
-                    event = Box::pin(AwaitPointerEvent {
-                        queue: queue.clone(),
-                        pass: next_pass,
-                    });
                 }
-                Either::Right((now, next_event)) => {
-                    if now.saturating_duration_since(down.change.timestamp) >= timeout {
-                        return LongPressResult::Triggered { position };
+                match change.content {
+                    CursorEventContent::Released(_) => return LongPressResult::Released(change),
+                    CursorEventContent::Cancelled(_) | CursorEventContent::Scroll(_) => {
+                        return LongPressResult::Cancelled;
                     }
-                    event = next_event;
-                    frame = next_frame();
+                    _ => {}
                 }
             }
         }
@@ -479,9 +554,7 @@ impl PointerInputScope {
         Fut: Future<Output = ()>,
     {
         loop {
-            detector(PointerInputScope {
-                queue: self.queue.clone(),
-            })
+            detector(PointerInputScope::new(self.queue.clone()))
             .await;
             if self.queue.cancelled.get() {
                 return;
@@ -643,6 +716,9 @@ impl PointerInputModifierNode for PointerInputTask {
         if input.pass == PointerEventPass::Initial {
             let mut pressed = self.queue.pressed.borrow_mut();
             for change in input.pointer_changes.iter() {
+                if change.content.is_navigation_button() {
+                    continue;
+                }
                 match change.content {
                     CursorEventContent::Pressed(button) => {
                         let key = (change.pointer_id, button);

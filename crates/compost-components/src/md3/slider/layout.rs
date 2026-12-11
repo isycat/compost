@@ -55,6 +55,15 @@ fn get_slider_specs(size: SliderSize) -> SliderSpecs {
 
 const INNER_CORNER_RADIUS: Dp = Dp(2.0);
 
+pub(super) fn slider_content_height(size: SliderSize) -> Px {
+    let specs = get_slider_specs(size);
+    specs
+        .track_height
+        .to_px()
+        .max(specs.handle_height.to_px())
+        .max(MIN_TOUCH_TARGET.to_px())
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct SliderLayout {
     pub axis: SliderAxis,
@@ -77,6 +86,26 @@ pub(super) struct SliderLayout {
 }
 
 impl SliderLayout {
+    pub fn single_thumb_slot_width(handle: Px) -> Px {
+        handle.max(Dp(4.0).to_px())
+    }
+
+    pub fn single_track_width(self) -> Px {
+        (self.component_width - Self::single_thumb_slot_width(self.handle_width)).max(Px::ZERO)
+    }
+
+    pub fn single_thumb_offset(self, fraction: f32) -> Px {
+        let placed = (self.single_track_width().to_f32() * fraction.clamp(0.0, 1.0)).round();
+        let extra = Self::single_thumb_slot_width(self.handle_width) - self.handle_width;
+        Px(placed as i32) + Px((extra.0 + 1) / 2)
+    }
+
+    pub fn single_track_edges(self, fraction: f32) -> (f32, f32) {
+        let value = self.single_track_width().to_f32() * fraction.clamp(0.0, 1.0);
+        let gap = self.handle_width.to_f32() / 2.0 + HANDLE_GAP.to_pixels_f32();
+        (value - gap, value + gap)
+    }
+
     pub fn contains_marker(&self, segment: (Px, Px), center: f32) -> bool {
         let radius = self.stop_indicator_diameter.to_f32() / 2.0;
         segment.1 > Px::ZERO
@@ -87,11 +116,6 @@ impl SliderLayout {
     pub fn active_width(&self, value: f32) -> Px {
         let clamped = value.clamp(0.0, 1.0);
         Px::saturating_from_f32(self.track_total_width.to_f32() * clamped)
-    }
-
-    pub fn inactive_width(&self, value: f32) -> Px {
-        let active = self.active_width(value);
-        Px((self.track_total_width.0 - active.0).max(0))
     }
 
     pub fn center_child_offset(&self, width: Px) -> Px {
@@ -188,7 +212,6 @@ fn slider_layout_from_parts(
     let specs = get_slider_specs(size);
 
     let track_height = specs.track_height.to_px();
-    let touch_target_height = MIN_TOUCH_TARGET.to_px();
     let handle_gap = HANDLE_GAP.to_px();
     let handle_height = specs.handle_height.to_px();
     let stop_indicator_diameter = STOP_INDICATOR_DIAMETER.to_px();
@@ -196,10 +219,7 @@ fn slider_layout_from_parts(
 
     let track_total_width = Px((component_width.0 - handle_width.0 - handle_gap.0 * 2).max(0));
 
-    let component_height = Px(track_height
-        .0
-        .max(handle_height.0)
-        .max(touch_target_height.0));
+    let component_height = slider_content_height(size);
     let track_y = Px((component_height.0 - track_height.0) / 2);
 
     SliderLayout {
@@ -387,6 +407,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn single_thumb_traverses_the_track_between_its_edge_positions() {
+        let layout = slider_layout_from_parts(SliderSize::ExtraSmall, true, Px(103), Px(4));
+        assert_eq!(layout.single_track_width(), Px(99));
+        assert_eq!(layout.single_thumb_offset(0.0), Px(0));
+        assert_eq!(layout.single_thumb_offset(0.25), Px(25));
+        assert_eq!(layout.single_thumb_offset(0.5), Px(50));
+        assert_eq!(layout.single_thumb_offset(1.0), Px(99));
+        let gap = layout.handle_gap.to_f32();
+        assert_eq!(layout.single_track_edges(0.25), (22.75 - gap, 26.75 + gap));
     }
 
     #[test]

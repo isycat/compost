@@ -362,6 +362,7 @@ struct MenuData {
     open_label: String,
     close_label: String,
     scrim_color: Color,
+    popup_top_inset: Dp,
 }
 
 fn dismiss(state: State<FloatingActionButtonMenuController>) {
@@ -421,6 +422,7 @@ fn focus_properties(data: &MenuData, index: usize, trigger: FocusRequester) -> F
 /// - `modal` — block interaction outside the expanded menu, enabled by default.
 /// - `color` — primary, secondary, or tertiary theme colors.
 /// - `scrim_color` — optional overlay color; transparent by default.
+/// - `popup_top_inset` — space to keep clear above the menu in window coordinates.
 /// - `enabled` — whether the toggle and actions accept input.
 /// - `open_label`, `close_label` — localized accessible names for the toggle.
 ///
@@ -454,6 +456,7 @@ pub fn floating_action_button_menu(
     modal: Option<bool>,
     color: Option<FloatingActionButtonMenuColor>,
     scrim_color: Option<Color>,
+    popup_top_inset: Option<Dp>,
     enabled: Option<bool>,
     #[prop(into)] open_label: Option<String>,
     #[prop(into)] close_label: Option<String>,
@@ -510,6 +513,7 @@ pub fn floating_action_button_menu(
         open_label: open_label.unwrap_or_else(|| I18N.text("md3-open-actions").into()),
         close_label: close_label.unwrap_or_else(|| I18N.text("md3-close-actions").into()),
         scrim_color: scrim_color.unwrap_or(Color::TRANSPARENT),
+        popup_top_inset: Dp(popup_top_inset.unwrap_or(Dp::ZERO).0.max(0.0)),
     };
     let data = remember(|| current.clone());
     if data.with(|data| data != &current) {
@@ -539,10 +543,12 @@ fn fab_menu_anchor(
             Modifier::new()
                 .size(Dp(56.0), Dp(56.0))
                 .on_globally_positioned_precise(move |bounds: compost_ui::FloatRect| {
-                    max_height
-                        .set_if_changed(Px((bounds.y + bounds.height - Dp(16.0).to_pixels_f32())
-                            .floor()
-                            .max(0.0) as i32));
+                    let inset = data.with(|data| data.popup_top_inset).to_pixels_f32();
+                    max_height.set_if_changed(Px((bounds.y + bounds.height
+                        - inset
+                        - Dp(16.0).to_pixels_f32())
+                    .floor()
+                    .max(0.0) as i32));
                 })
                 .on_visible_window_bounds(move |bounds: Option<compost_ui::FloatRect>| {
                     visible.set_if_changed(bounds.is_some());
@@ -550,6 +556,7 @@ fn fab_menu_anchor(
         )
         .child(move || {
             let popup_visible = visible.get()
+                && max_height.get() >= Dp(56.0).to_px()
                 && (data.with(|data| data.expanded)
                     || motion.with(|motion| motion.is_visible() || motion.toggle.value() > 0.001));
             fab_menu_toggle(data, state, trigger, 0.0, false, popup_visible);

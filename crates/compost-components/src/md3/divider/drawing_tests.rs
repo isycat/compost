@@ -13,6 +13,14 @@ use crate::{
 
 use super::{DividerDefaults, horizontal_divider, vertical_divider};
 
+struct LinearScene;
+
+impl compost_ui::render::RenderModule for LinearScene {
+    fn register_pipelines(&self, context: &mut compost_ui::render::PipelineContext<'_>) {
+        crate::pipelines::register_pipelines(context);
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct HalfPosition;
 
@@ -148,7 +156,7 @@ fn check() {
         let mut renderer = UiTest::new()
             .viewport(200, 200)
             .scale_factor(scale)
-            .rendered(crate::CompostComponents)
+            .rendered(LinearScene)
             .render_every_frame()
             .content(|| fixture(observed.clone()));
         renderer.frames(3);
@@ -271,6 +279,41 @@ fn check() {
     }
     check_fractional_placement();
     check_constrained_strokes();
+    check_srgb_divider_edges();
+}
+
+#[compost]
+fn translucent_dividers() {
+    column()
+        .modifier(Modifier::new().background(Color::from_srgba8(12, 15, 29, 255)))
+        .children(|| {
+            for alpha in [102, 51] {
+                horizontal_divider()
+                    .modifier(Modifier::new().width(Dp(8.0)))
+                    .color(Color::from_srgba8(38, 42, 65, alpha));
+            }
+        });
+}
+
+fn check_srgb_divider_edges() {
+    let mut renderer = UiTest::new()
+        .viewport(12, 4)
+        .scale_factor(1.5)
+        .rendered(crate::CompostComponents)
+        .content(translucent_dividers);
+    renderer.frames(2);
+    let pixels = renderer.read_pixels();
+    for (y, expected) in [
+        [22, 26, 43, 255],
+        [17, 20, 36, 255],
+        [18, 20, 36, 255],
+        [15, 18, 32, 255],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(pixel(&renderer, &pixels, 3, y as i64), expected);
+    }
 }
 
 fn interior_pixel(renderer: &UiTest, pixels: &[u8], x: i64, y: i64) -> [u8; 4] {
@@ -285,7 +328,7 @@ fn check_fractional_placement() {
         .content(|| fractional_fixture(observed.clone()));
     renderer.frames(3);
     let baseline = renderer.read_pixels();
-    for (faint, edge, corner) in [(false, 188, 225), (true, 225, 240)] {
+    for (faint, edge, corner) in [(false, 127, 191), (true, 191, 223)] {
         observed.get().faint.unwrap().set(faint);
         renderer.frames(3);
         let pixels = renderer.read_pixels();
@@ -311,7 +354,7 @@ fn check_fractional_placement() {
     let clipped = renderer.read_pixels();
     assert_pixel_near(
         interior_pixel(&renderer, &clipped, 1, 0),
-        [225, 225, 225, 255],
+        [191, 191, 191, 255],
     );
     assert_eq!(interior_pixel(&renderer, &clipped, 1, 1), [255; 4]);
     assert_eq!(interior_pixel(&renderer, &clipped, 8, 0), [255; 4]);

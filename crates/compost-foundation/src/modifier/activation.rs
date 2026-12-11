@@ -47,7 +47,7 @@ fn with_focus_state(
     })
 }
 
-fn with_hover_state(
+pub(super) fn with_hover_state(
     base: Modifier,
     state: Option<State<InteractionState>>,
     enabled: bool,

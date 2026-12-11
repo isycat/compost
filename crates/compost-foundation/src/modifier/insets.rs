@@ -53,8 +53,8 @@ impl LayoutModifier for InsetSize {
         ConstraintModifierNode {
             width_override: axis.filter(|_| horizontal),
             height_override: axis.filter(|_| !horizontal),
-            fill_width: false,
-            fill_height: false,
+            fill_width: None,
+            fill_height: None,
             enforce_incoming: true,
         }
         .measure(input, child)
