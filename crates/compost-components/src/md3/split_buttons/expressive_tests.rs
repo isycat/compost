@@ -207,11 +207,17 @@ fn check_sizes_and_shrink(scale: f64) {
         settings.with_mut(|settings| settings.width = Dp(width));
         renderer.frames(4);
         let tree = renderer.accessibility_snapshot().unwrap();
-        for (index, expected_width) in [48.0, 48.0, 56.0, 96.0, 136.0].into_iter().enumerate() {
+        // Each side's content inset is measured as a whole pixel before the icon is added.
+        let trailing_widths = if scale == 1.5 {
+            [73.0_f64, 73.0, 85.0, 145.0, 205.0]
+        } else {
+            [48.0, 48.0, 56.0, 96.0, 136.0]
+        };
+        for (index, expected_width) in trailing_widths.into_iter().enumerate() {
             let leading = bounds(&tree, &format!("Send {index}"));
             let trailing = bounds(&tree, &format!("More {index}"));
-            let max_width = (width * scale).trunc();
-            assert_eq!(trailing.width(), (expected_width * scale).min(max_width));
+            let max_width = (width * scale).round();
+            assert_eq!(trailing.width(), expected_width.min(max_width));
             assert!(leading.x1 <= trailing.x0 && trailing.x1 <= max_width);
             assert_eq!(leading.height(), trailing.height());
             assert_eq!(leading.y0, trailing.y0);

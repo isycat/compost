@@ -3,7 +3,10 @@ use std::{
     sync::Arc,
 };
 
-use compost_ui::{Color, render::DrawCommand};
+use compost_ui::{
+    Color, Px,
+    render::{DrawCommand, DrawRegion, PaddingRect},
+};
 
 /// Vertex attributes for tessellated vector geometry.
 #[repr(C)]
@@ -88,11 +91,19 @@ pub struct ImageVectorCommand {
     pub tint_mode: VectorTintMode,
     /// Rotation in degrees.
     pub rotation: f32,
+    /// Standard deviation in physical pixels for an unbounded Gaussian blur.
+    pub blur_sigma: f32,
 }
 
 impl DrawCommand for ImageVectorCommand {
     fn supports_partial_redraw(&self) -> bool {
         true
+    }
+
+    fn draw_region(&self) -> DrawRegion {
+        DrawRegion::PaddedLocal(PaddingRect::uniform(Px(
+            (self.blur_sigma * 3.0).ceil() as i32
+        )))
     }
 
     fn apply_opacity(&mut self, opacity: f32) {

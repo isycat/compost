@@ -52,7 +52,10 @@ use crate::{
         LayoutInput, LayoutResult, MeasureScope, PlacementResult, PlacementScope, RenderInput,
     },
     prop::CallbackWith,
-    runtime::{CompostRuntime, ensure_build_phase},
+    runtime::{
+        CompostRuntime, ReadPhase, clear_phase_state_reads, ensure_build_phase,
+        with_semantics_state_reader,
+    },
     winit::window::CursorIcon,
 };
 
@@ -63,6 +66,12 @@ pub type ParentDataMap = HashMap<TypeId, Box<dyn Any>>;
 pub trait LayoutModifierChild {
     /// Measures the wrapped content under the given constraint.
     fn measure(&mut self, constraint: &Constraint) -> Result<ComputedData, MeasurementError>;
+
+    /// Queries the minimum height at this available width without measuring for placement.
+    fn min_intrinsic_height(
+        &mut self,
+        width: Option<crate::Px>,
+    ) -> Result<crate::Px, MeasurementError>;
 
     /// Places the wrapped content at the provided relative position.
     fn place(&mut self, position: PxPosition);
@@ -147,6 +156,11 @@ pub trait LayoutPolicy: Any {
 pub trait LayoutModifier: Any {
     modifier_lifecycle!();
 
+    /// Whether following pointer modifiers use the wrapped content's coordinates.
+    fn pointer_coordinates_in_child(&self) -> bool {
+        false
+    }
+
     /// Measures the wrapped content and returns the wrapped size.
     fn measure(
         &self,
@@ -223,6 +237,14 @@ pub trait PlacementModifierNode: Any {
     }
     /// Returns the transformed node position relative to the parent.
     fn transform_position(&self, position: PxPosition) -> PxPosition;
+
+    /// Transforms the node's entire layer in its own coordinate system after placement.
+    ///
+    /// The origin is the untransformed parent-space position. The result changes
+    /// window geometry, paint, focus, and hit testing without changing measured size.
+    fn transform_layer(&self, _size: crate::PxSize, _origin: PxPosition) -> crate::LocalToWindow {
+        crate::LocalToWindow::IDENTITY
+    }
 }
 
 /// A node-local draw modifier.
@@ -247,12 +269,34 @@ pub trait ParentDataModifierNode: Any {
     /// Applies parent data visible to the parent layout.
     fn apply_parent_data(&self, data: &mut ParentDataMap);
 
+    /// Returns the sole payload when this node unconditionally assigns one
+    /// value and leaves all other parent data untouched.
+    fn single_value(&self) -> Option<&dyn Any> {
+        None
+    }
+
     /// Returns whether this node supplies the same layout inputs as another.
     ///
     /// The default conservatively invalidates the parent layout when the node
     /// is replaced. Override this for value-based parent data such as weights.
     fn equivalent(&self, _other: &dyn ParentDataModifierNode) -> bool {
         false
+    }
+}
+
+struct ParentValue<T>(T);
+
+impl<T: Clone + PartialEq + 'static> ParentDataModifierNode for ParentValue<T> {
+    fn apply_parent_data(&self, data: &mut ParentDataMap) {
+        data.insert(TypeId::of::<T>(), Box::new(self.0.clone()));
+    }
+
+    fn single_value(&self) -> Option<&dyn Any> {
+        Some(&self.0)
+    }
+
+    fn equivalent(&self, other: &dyn ParentDataModifierNode) -> bool {
+        (other as &dyn Any).downcast_ref::<Self>().is_some_and(|other| self.0 == other.0)
     }
 }
 
@@ -304,6 +348,11 @@ fn modifier_type_key(id: TypeId) -> u64 {
 }
 
 impl ModifierBuildContext {
+    /// Reads inherited context from the node to which this modifier is attached.
+    pub fn context<T: 'static>(&self) -> Option<crate::Context<T>> {
+        crate::use_context::<T>()
+    }
+
     /// Gets persistent state by value type and occurrence within this capability.
     ///
     /// Calls of a different value type do not shift existing state. Multiple
@@ -335,6 +384,11 @@ impl ModifierBuildContext {
 /// A node-local semantics modifier.
 pub trait SemanticsModifierNode: Any {
     modifier_lifecycle!();
+    /// Track state reads in `apply` so accessibility can refresh independently.
+    fn observes_state(&self) -> bool {
+        false
+    }
+
     /// Applies accessibility metadata and optional action handling.
     fn apply(
         &self,
@@ -366,6 +420,18 @@ pub trait CursorModifierNode: Any {
 /// A node-local keyboard input modifier.
 pub trait KeyboardInputModifierNode: Any {
     modifier_lifecycle!();
+    /// Runs this preview handler across descendant popup keyboard boundaries.
+    ///
+    /// Enable for window-wide shortcuts that should reach other popup
+    /// surfaces. Ordinary preview handlers are scoped to focused content.
+    fn is_window_shortcut_handler(&self) -> bool {
+        false
+    }
+    /// Offers unhandled Page Up, Page Down, Home and End to this viewport when
+    /// keyboard focus is elsewhere.
+    fn scroll_navigation_fallback(&self) -> bool {
+        false
+    }
     /// Handles keyboard input for the current node.
     fn on_keyboard_input(&self, input: KeyboardInput<'_>);
 }
@@ -404,6 +470,15 @@ pub trait ModifierCapabilityExt {
     fn push_parent_data<N>(self, node: N) -> Self
     where
         N: ParentDataModifierNode;
+
+    /// Supplies a typed value to the parent layout. The outermost assignment
+    /// to a given type takes precedence.
+    fn push_parent_value<T: Clone + PartialEq + 'static>(self, value: T) -> Self
+    where
+        Self: Sized,
+    {
+        self.push_parent_data(ParentValue(value))
+    }
 
     /// Appends a build modifier node to the current modifier chain.
     fn push_build<N>(self, node: N) -> Self
@@ -677,6 +752,7 @@ impl ActionKinds {
 #[derive(Clone, Copy)]
 pub(crate) enum OrderedModifierAction<'a> {
     Layout,
+    PointerCoordinatesLayout,
     Placement(&'a dyn ErasedPlacementModifierNode),
     Draw(&'a dyn DrawModifierNode),
     ParentData,
@@ -705,7 +781,9 @@ pub trait FocusModifierExt {
     /// Binds an explicit focus requester to this subtree.
     fn focus_requester(self, requester: FocusRequester) -> Modifier;
 
-    /// Applies explicit focus properties to this subtree.
+    /// Applies focus properties to the following focus registration in this chain.
+    /// An earlier property modifier takes precedence over later ones.
+    /// A property modifier after a registration still applies when it has no leading properties.
     fn focus_properties(self, properties: FocusProperties) -> Modifier;
 
     /// Prefers this focus target when Tab enters a group with a single Tab
@@ -776,6 +854,12 @@ pub trait FocusModifierExt {
     /// Observes local layout dimensions and their exact transformation to the
     /// window.
     fn on_layout_coordinates<F>(self, handler: F) -> Modifier
+    where
+        F: Into<CallbackWith<crate::LayoutCoordinates>>;
+
+    /// Observes the size and window transform of the layout's content inside
+    /// all its layout modifiers, including padding and scroll offsets.
+    fn on_content_layout_coordinates<F>(self, handler: F) -> Modifier
     where
         F: Into<CallbackWith<crate::LayoutCoordinates>>;
 }
@@ -1135,6 +1219,10 @@ impl Modifier {
         self.element.kinds().intersects(kinds)
     }
 
+    pub(crate) fn has_draw_modifiers(&self) -> bool {
+        self.contains(ActionKinds::DRAW)
+    }
+
     fn materialize(self, instance: u64, path: &[u64]) -> Self {
         if !self.contains(ActionKinds::BUILD) {
             return self;
@@ -1183,7 +1271,7 @@ impl Modifier {
     pub fn attach(self) {
         ensure_build_phase();
 
-        let instance = CompostRuntime::with(|runtime| {
+        let (instance, instance_key) = CompostRuntime::with(|runtime| {
             let tree = &runtime.component_tree;
             let node = tree
                 .executing_call_node()
@@ -1193,7 +1281,7 @@ impl Modifier {
                     "modifiers attach to a node emitted by the current component; \
                      emit one with `layout(Stack)` or `group()`",
                 );
-            node.instance_logic_id
+            (node.instance_logic_id, node.instance_key)
         });
         let materialized = self.materialize(instance, &crate::runtime::modifier_attachment_path());
         let effects = materialized.clone();
@@ -1206,18 +1294,42 @@ impl Modifier {
         let mut accessibility = AccessibilityNode::new();
         let mut action_handler = None;
         let mut has_semantics = false;
+        let mut observes_semantics = false;
+        clear_phase_state_reads(instance_key, ReadPhase::Semantics);
         if effects.contains(ActionKinds::ATTACH_EFFECTS) {
+            let mut leading_focus_properties = None;
             effects.element.fold_actions(&mut |effect| match effect {
                 ModifierAction::Build(node) => {
                     CompostRuntime::with_mut(|runtime| node.apply(runtime));
                 }
                 ModifierAction::Semantics(node) => {
                     has_semantics = true;
-                    node.apply(&mut accessibility, &mut action_handler);
+                    if node.observes_state() {
+                        observes_semantics = true;
+                        with_semantics_state_reader(instance_key, || {
+                            node.apply(&mut accessibility, &mut action_handler);
+                        });
+                    } else {
+                        node.apply(&mut accessibility, &mut action_handler);
+                    }
                 }
                 ModifierAction::Focus(op) => {
-                    CompostRuntime::with_mut(|runtime| {
-                        apply_focus_op(runtime::FocusModifierRuntime::new(runtime), op.clone());
+                    CompostRuntime::with_mut(|runtime| match op {
+                        FocusModifierOp::Properties(properties)
+                            if !runtime.has_current_focus_registration() =>
+                        {
+                            leading_focus_properties.get_or_insert(**properties);
+                        }
+                        FocusModifierOp::Properties(_) if leading_focus_properties.is_some() => {}
+                        FocusModifierOp::Registration(_) => {
+                            apply_focus_op(runtime::FocusModifierRuntime::new(runtime), op.clone());
+                            if let Some(properties) = leading_focus_properties {
+                                runtime.set_current_focus_properties(properties);
+                            }
+                        }
+                        _ => {
+                            apply_focus_op(runtime::FocusModifierRuntime::new(runtime), op.clone())
+                        }
                     });
                 }
                 ModifierAction::GloballyPositioned(handler) => {
@@ -1230,9 +1342,29 @@ impl Modifier {
         }
 
         CompostRuntime::with_mut(|runtime| {
-            runtime
-                .set_current_accessibility(has_semantics.then_some(accessibility), action_handler);
+            runtime.set_current_accessibility(
+                has_semantics.then_some(accessibility),
+                action_handler,
+                observes_semantics.then_some(effects),
+            );
         });
+    }
+
+    pub(crate) fn resolve_observed_semantics(
+        &self,
+        instance: u64,
+    ) -> (AccessibilityNode, Option<AccessibilityActionHandler>) {
+        clear_phase_state_reads(instance, ReadPhase::Semantics);
+        let mut accessibility = AccessibilityNode::new();
+        let mut action_handler = None;
+        with_semantics_state_reader(instance, || {
+            self.element.fold_actions(&mut |action| {
+                if let ModifierAction::Semantics(node) = action {
+                    node.apply(&mut accessibility, &mut action_handler);
+                }
+            });
+        });
+        (accessibility, action_handler)
     }
 
     /// Attaches this modifier chain to the current node and then runs `child`.
@@ -1249,10 +1381,12 @@ impl Modifier {
         self.element.is_empty()
     }
 
-    pub(crate) fn ordered_actions(&self) -> SmallVec<[OrderedModifierAction<'_>; 8]> {
-        let mut actions = SmallVec::new();
-        self.element.fold_actions(&mut |action| {
-            let action = match action {
+    pub(crate) fn ordered_actions(&self) -> impl Iterator<Item = OrderedModifierAction<'_>> {
+        self.element.actions().filter_map(|action| {
+            Some(match action {
+                ModifierAction::Layout(node) if node.node().pointer_coordinates_in_child() => {
+                    OrderedModifierAction::PointerCoordinatesLayout
+                }
                 ModifierAction::Layout(_) => OrderedModifierAction::Layout,
                 ModifierAction::Placement(node) => OrderedModifierAction::Placement(node.as_ref()),
                 ModifierAction::Draw(node) => OrderedModifierAction::Draw(node.as_ref()),
@@ -1285,11 +1419,9 @@ impl Modifier {
                 | ModifierAction::Focus(_)
                 | ModifierAction::GloballyPositioned(_)
                 | ModifierAction::BuildOwner(_)
-                | ModifierAction::TerminalDraw(_) => return,
-            };
-            actions.push(action);
-        });
-        actions
+                | ModifierAction::TerminalDraw(_) => return None,
+            })
+        })
     }
 
     pub(crate) fn input_geometry_eq(&self, other: &Self) -> bool {
@@ -1503,6 +1635,25 @@ impl Modifier {
         (position, positions)
     }
 
+    pub(crate) fn resolve_layer_transform(
+        &self,
+        size: crate::PxSize,
+        position: PxPosition,
+    ) -> crate::LocalToWindow {
+        let mut transform = crate::LocalToWindow::IDENTITY;
+        if self.contains(ActionKinds::PLACEMENT) {
+            self.element.fold_actions(&mut |action| {
+                if let ModifierAction::Placement(node) = action {
+                    let layer = node.node().transform_layer(size, position);
+                    transform = transform
+                        .compose(layer)
+                        .expect("finite composed layer transform");
+                }
+            });
+        }
+        transform
+    }
+
     fn select_actions<'a, T>(
         &'a self,
         mut select: impl FnMut(&'a ModifierAction) -> Option<T>,
@@ -1530,13 +1681,25 @@ impl Modifier {
         if !self.contains(ActionKinds::PARENT_DATA) {
             return None;
         }
-        let mut data = ParentDataMap::default();
-        self.element.fold_actions(&mut |action| {
+        for action in self.element.actions() {
             if let ModifierAction::ParentData(node) = action {
-                node.apply_parent_data(&mut data);
+                if let Some(value) = node.single_value() {
+                    if let Some(value) = value.downcast_ref::<T>() {
+                        return Some(value.clone());
+                    }
+                } else {
+                    let mut data = ParentDataMap::default();
+                    let nodes: SmallVec<[_; 4]> = self.element.actions().filter_map(|action| {
+                        if let ModifierAction::ParentData(node) = action { Some(node) } else { None }
+                    }).collect();
+                    for node in nodes.into_iter().rev() {
+                        node.apply_parent_data(&mut data);
+                    }
+                    return data.get(&TypeId::of::<T>())?.downcast_ref::<T>().cloned();
+                }
             }
-        });
-        data.get(&TypeId::of::<T>())?.downcast_ref::<T>().cloned()
+        }
+        None
     }
 }
 
@@ -1768,6 +1931,15 @@ impl FocusModifierExt for Modifier {
     {
         self.push_action(ModifierAction::GloballyPositioned(
             crate::component_tree::GloballyPositionedHandler::Coordinates(handler.into()),
+        ))
+    }
+
+    fn on_content_layout_coordinates<F>(self, handler: F) -> Modifier
+    where
+        F: Into<CallbackWith<crate::LayoutCoordinates>>,
+    {
+        self.push_action(ModifierAction::GloballyPositioned(
+            crate::component_tree::GloballyPositionedHandler::ContentCoordinates(handler.into()),
         ))
     }
 }
@@ -2098,7 +2270,7 @@ mod tests {
 
     use super::{
         BuildModifierNode, DrawModifierContent, DrawModifierContext, DrawModifierNode,
-        FocusModifierOp, Modifier, ModifierAction, ModifierBuildContext, ParentDataMap,
+        FocusModifierOp, Modifier, ModifierAction, ModifierBuildContext, ModifierCapabilityExt as _, ParentDataMap,
         ParentDataModifierNode,
     };
 
@@ -2122,6 +2294,79 @@ mod tests {
 
         assert_ne!(left, flag(true).then(flag(true)).then(flag(true)));
         assert_ne!(left, right.then(flag(false)));
+    }
+
+    #[test]
+    fn leading_focus_properties_override_inner_properties_and_update_with_state() {
+        use super::FocusModifierExt as _;
+        use crate::focus::{FocusDirection, FocusProperties, FocusRequester, move_focus};
+        use crate::layout::{LayoutResult, MeasureScope, Stack, layout};
+        use crate::testing::{TestProbe, UiTest};
+        use crate::{ComputedData, LayoutPolicy, MeasurementError, Px};
+
+        #[derive(Clone, PartialEq)]
+        struct TargetSize;
+
+        impl LayoutPolicy for TargetSize {
+            fn measure(&self, _: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
+                Ok(LayoutResult::new(ComputedData {
+                    width: Px(30),
+                    height: Px(30),
+                }))
+            }
+        }
+
+        #[crate::compost]
+        fn focus_target(modifier: Modifier) {
+            layout(TargetSize).modifier(modifier);
+        }
+
+        #[crate::compost]
+        fn focus_fixture(
+            configured: FocusRequester,
+            sibling: FocusRequester,
+            permission: TestProbe<Option<crate::State<bool>>>,
+        ) {
+            let enabled = crate::remember(|| true);
+            permission.set(Some(enabled));
+            let can_focus = enabled.get();
+            layout(Stack).child(move || {
+                focus_target(
+                    Modifier::new()
+                        .focus_requester(configured)
+                        .focus_properties(
+                            FocusProperties::new()
+                                .can_focus(can_focus)
+                                .skip_traversal(true),
+                        )
+                        .focus_properties(FocusProperties::new().can_focus(false))
+                        .focusable(),
+                );
+                focus_target(Modifier::new().focus_requester(sibling).focusable());
+            });
+        }
+
+        let configured = FocusRequester::new();
+        let sibling = FocusRequester::new();
+        let permission = TestProbe::default();
+        let mut ui = UiTest::new()
+            .viewport(80, 80)
+            .content(|| focus_fixture(configured, sibling, permission.clone()));
+        ui.frame();
+        ui.run(|| {
+            assert!(move_focus(FocusDirection::Next));
+            assert!(sibling.is_focused());
+            configured.request_focus();
+            assert!(configured.is_focused());
+        });
+        ui.run(|| permission.get().unwrap().set(false));
+        ui.frame();
+        ui.run(|| {
+            configured.request_focus();
+            assert!(!configured.is_focused());
+            sibling.request_focus();
+            assert!(sibling.is_focused());
+        });
     }
 
     #[test]
@@ -2212,6 +2457,25 @@ mod tests {
     }
 
     #[test]
+    fn transforming_parent_data_observes_inner_values_before_outer_overrides() {
+        struct Double;
+        impl ParentDataModifierNode for Double {
+            fn apply_parent_data(&self, data: &mut ParentDataMap) {
+                if let Some(value) = data.get_mut(&TypeId::of::<u32>())
+                    .and_then(|value| value.downcast_mut::<u32>())
+                {
+                    *value *= 2;
+                }
+            }
+        }
+        let inner = Modifier::new().push_parent_value(3_u32).push_parent_value(7_u32);
+        let transformed = Modifier::new().push_parent_data(Double).then(inner);
+        assert_eq!(transformed.parent_data::<u32>(), Some(6));
+        let outer = Modifier::new().push_parent_value(9_u32).then(transformed);
+        assert_eq!(outer.parent_data::<u32>(), Some(9));
+    }
+
+    #[test]
     fn layout_values_are_compared_across_new_chains() {
         let first = Modifier::new().push_layout(Width(24));
         let second = Modifier::new().push_layout(Width(24));
@@ -2242,15 +2506,8 @@ mod tests {
         assert!(!cloned.changes_from(&original).draw);
         assert!(recreated.changes_from(&original).draw);
         assert!(!recreated.changes_from(&original).measure);
-        assert_eq!(original.ordered_actions().len(), 2);
-        assert!(matches!(
-            original.ordered_actions()[0],
-            super::OrderedModifierAction::Layout
-        ));
-        assert!(matches!(
-            original.ordered_actions()[1],
-            super::OrderedModifierAction::Draw(_)
-        ));
+        let actions: Vec<_> = original.ordered_actions().collect();
+        assert!(matches!(actions.as_slice(), [super::OrderedModifierAction::Layout, super::OrderedModifierAction::Draw(_)]));
         assert_ne!(original, recreated);
     }
 
@@ -2269,8 +2526,8 @@ mod tests {
         let after = color.then(Modifier::new().push_build(ExpandWidth));
         let before = before.materialize(1, &[]);
         let after = after.materialize(1, &[]);
-        let before = before.ordered_actions();
-        let after = after.ordered_actions();
+        let before: Vec<_> = before.ordered_actions().collect();
+        let after: Vec<_> = after.ordered_actions().collect();
         assert!(matches!(
             before.as_slice(),
             [

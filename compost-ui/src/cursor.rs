@@ -138,6 +138,10 @@ impl CursorState {
         self.events.drain(..).collect()
     }
 
+    pub(crate) fn has_pending_events(&self) -> bool {
+        !self.events.is_empty()
+    }
+
     /// Clears all cursor state and pending events.
     pub fn clear(&mut self) {
         self.events.clear();
@@ -158,8 +162,16 @@ impl CursorState {
     ///
     /// Registers a touch point and generates a press event.
     pub fn handle_touch_start(&mut self, touch_id: u64, position: PxPosition) {
+        self.handle_touch_start_at(touch_id, position, Instant::now());
+    }
+
+    pub(crate) fn handle_touch_start_at(
+        &mut self,
+        touch_id: u64,
+        position: PxPosition,
+        now: Instant,
+    ) {
         self.clear_position_on_next_frame = false;
-        let now = Instant::now();
         let mut pointer_id = self.next_touch_pointer_id.wrapping_add(1);
         while pointer_id == MOUSE_POINTER_ID
             || self
@@ -199,7 +211,15 @@ impl CursorState {
         touch_id: u64,
         current_position: PxPosition,
     ) -> Option<PointerChange> {
-        let now = Instant::now();
+        self.handle_touch_move_at(touch_id, current_position, Instant::now())
+    }
+
+    pub(crate) fn handle_touch_move_at(
+        &mut self,
+        touch_id: u64,
+        current_position: PxPosition,
+        now: Instant,
+    ) -> Option<PointerChange> {
         let touch_state = self.touch_points.get_mut(&touch_id)?;
         let pointer_id = touch_state.pointer_id;
         let mut delta_x = current_position.x - touch_state.last_position.x;
@@ -249,16 +269,15 @@ impl CursorState {
 
     /// Ends a touch as a completed gesture and emits a release event.
     pub fn handle_touch_end(&mut self, touch_id: u64) {
-        self.finish_touch(touch_id, false);
+        self.finish_touch_at(touch_id, false, Instant::now());
     }
 
     /// Cancels a touch gesture. Cancellation never produces a tap or fling.
     pub fn handle_touch_cancel(&mut self, touch_id: u64) {
-        self.finish_touch(touch_id, true);
+        self.finish_touch_at(touch_id, true, Instant::now());
     }
 
-    fn finish_touch(&mut self, touch_id: u64, cancelled: bool) {
-        let now = Instant::now();
+    pub(crate) fn finish_touch_at(&mut self, touch_id: u64, cancelled: bool, now: Instant) {
         let touch_state = match self.touch_points.remove(&touch_id) {
             Some(state) => state,
             None => return,
@@ -446,9 +465,9 @@ pub(crate) struct PointerConsumption {
 /// Positive values move content right/down.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScrollEventContent {
-    /// Horizontal scroll distance in pixels.
+    /// Horizontal distance in the originating unit.
     pub delta_x: f32,
-    /// Vertical scroll distance in pixels.
+    /// Vertical distance in the originating unit.
     pub delta_y: f32,
     /// Unit used by the originating platform event.
     pub unit: ScrollDeltaUnit,
@@ -457,6 +476,18 @@ pub struct ScrollEventContent {
 }
 
 impl ScrollEventContent {
+    /// Resolves wheel lines against the receiving viewport. Pixel input and nested
+    /// scroll remainders retain their physical distance.
+    pub fn viewport_delta(&self, viewport: crate::PxSize) -> (f32, f32) {
+        if self.source == ScrollEventSource::Wheel && self.unit == ScrollDeltaUnit::Line {
+            return (
+                self.delta_x * (viewport.width.to_f32() / crate::scroll::WHEEL_LINES_PER_VIEWPORT),
+                self.delta_y * (viewport.height.to_f32() / crate::scroll::WHEEL_LINES_PER_VIEWPORT),
+            );
+        }
+        self.pixel_delta()
+    }
+
     /// Returns the horizontal and vertical delta in physical pixels.
     pub fn pixel_delta(&self) -> (f32, f32) {
         crate::scroll::normalize_platform_scroll_delta(
@@ -515,8 +546,7 @@ pub enum GestureState {
 }
 
 impl CursorEventContent {
-    /// Converts left, right, or middle button presses and releases; other
-    /// buttons return `None`.
+    /// Converts standard and navigation mouse button presses and releases.
     pub fn from_press_event(
         state: winit::event::ElementState,
         button: winit::event::MouseButton,
@@ -525,13 +555,25 @@ impl CursorEventContent {
             winit::event::MouseButton::Left => PressKeyEventType::Left,
             winit::event::MouseButton::Right => PressKeyEventType::Right,
             winit::event::MouseButton::Middle => PressKeyEventType::Middle,
-            _ => return None,
+            winit::event::MouseButton::Back => PressKeyEventType::Back,
+            winit::event::MouseButton::Forward => PressKeyEventType::Forward,
+            winit::event::MouseButton::Other(_) => return None,
         };
         let state = match state {
             winit::event::ElementState::Pressed => Self::Pressed(event_type),
             winit::event::ElementState::Released => Self::Released(event_type),
         };
         Some(state)
+    }
+
+    /// Returns whether this sample is from a mouse navigation button.
+    pub fn is_navigation_button(&self) -> bool {
+        matches!(
+            self,
+            Self::Pressed(PressKeyEventType::Back | PressKeyEventType::Forward)
+                | Self::Released(PressKeyEventType::Back | PressKeyEventType::Forward)
+                | Self::Cancelled(PressKeyEventType::Back | PressKeyEventType::Forward)
+        )
     }
 
     /// Creates a scroll event preserving the platform's line or pixel units.
@@ -549,6 +591,10 @@ pub enum PressKeyEventType {
     Right,
     /// The middle mouse button (typically scroll wheel click).
     Middle,
+    /// The Back mouse button.
+    Back,
+    /// The Forward mouse button.
+    Forward,
 }
 
 /// Indicates the input source for a scroll event.

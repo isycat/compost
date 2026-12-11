@@ -7,20 +7,42 @@ use std::sync::Arc;
 
 use compost_ui::{
     AccessibilityActionHandler, AccessibilityNode, Color, ComputedData, Dp, LayoutResult,
-    MeasurementError, Modifier, Px, PxPosition, SemanticsModifierNode, accesskit::Role, compost,
-    layout::MeasureScope, modifier::ModifierCapabilityExt as _, remember, use_context,
+    MeasurementError, Modifier, Px, PxPosition, SemanticsModifierNode,
+    accesskit::Role,
+    compost,
+    layout::MeasureScope,
+    modifier::{CursorModifierExt as _, FocusModifierExt as _, ModifierCapabilityExt as _},
+    remember, use_context,
+    winit::window::CursorIcon,
 };
 use parking_lot::Mutex;
 
 use crate::{
-    md3::theme::{ContentColor, MaterialTheme, TextStyle},
+    md3::{
+        selection_container::{SelectionContext, SelectionSpan, SpanLease},
+        text_edit_core::{buffer_selection_rects, push_highlight_rects},
+        theme::{ContentColor, MaterialTheme, TextSelectionColors, TextStyle},
+    },
     pipelines::text::{
         command::{TextCommand, TextConstraint},
-        pipeline::{TextData, TextFormat, TextMeasureInfo},
+        pipeline::{TextData, TextFormat, TextLineLimit, TextMeasureInfo},
     },
 };
 
-pub use crate::pipelines::text::pipeline::{read_font_system, write_font_system};
+pub use crate::pipelines::text::pipeline::{
+    TextAlign, TextLineHeightTrim, read_font_system, write_font_system,
+};
+
+/// A glyph shadow with an offset and Gaussian standard deviation in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextShadow {
+    /// Shadow ink drawn behind the glyphs.
+    pub color: Color,
+    /// Displacement from the text origin.
+    pub offset: PxPosition,
+    /// Standard deviation of the blur. Zero draws a sharp shadow.
+    pub blur_sigma: f32,
+}
 
 /// Shared string content accepted by [`text`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -30,6 +52,16 @@ impl<T: Into<String>> From<T> for TextContent {
     fn from(value: T) -> Self {
         Self(value.into().into())
     }
+}
+
+/// How text renders when it exceeds its available space.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextOverflow {
+    /// Clip text at the available bounds.
+    #[default]
+    Clip,
+    /// Shape an ellipsis at the end of the last available line.
+    Ellipsis,
 }
 
 /// # text
@@ -51,7 +83,11 @@ impl<T: Into<String>> From<T> for TextContent {
 /// - `style` — optional text style override for typography presets.
 /// - `size` — optional font size override.
 /// - `line_height` — optional line height override.
+/// - `line_height_trim` — optional trimming above the first line and below the last line.
+/// - `text_align` — horizontal alignment of lines within the measured paragraph.
 /// - `single_line` — keep text on one line and ellipsize overflow.
+/// - `max_lines` — optional maximum number of displayed lines, at least one.
+/// - `overflow` — optional rule for text that exceeds the available space.
 /// - `accessibility_label` — optional label override, taking precedence over
 ///   modifier semantics and displayed content.
 /// - `accessibility_description` — optional description override, taking
@@ -83,7 +119,12 @@ pub fn text(
     style: Option<TextStyle>,
     size: Option<Dp>,
     line_height: Option<Dp>,
+    line_height_trim: Option<TextLineHeightTrim>,
+    text_align: Option<TextAlign>,
+    shadow: Option<TextShadow>,
     single_line: Option<bool>,
+    max_lines: Option<usize>,
+    overflow: Option<TextOverflow>,
     #[prop(into)] accessibility_label: Option<String>,
     #[prop(into)] accessibility_description: Option<String>,
 ) {
@@ -112,6 +153,11 @@ pub fn text(
             .unwrap_or_else(|| ContentColor::default().current)
     };
     let size = size.unwrap_or(resolved_style.font_size);
+    let text_align = if text_align.is_some() {
+        text_align
+    } else {
+        use_context::<TextAlign>().map(|align| align.get())
+    };
     let TextContent(content) = content;
     let semantics = TextSemantics {
         content: content.clone(),
@@ -124,17 +170,48 @@ pub fn text(
 
     // A draw-only rebuild can reuse measurement and its glyph buffer.
     let shaped = remember(|| Arc::new(Mutex::new(None))).get();
+    let paint_revision = remember(|| 0u64);
+    let (modifier, selection) = if let Some(context) = use_context::<SelectionContext>() {
+        let context = context.get();
+        let lease = remember(|| SpanLease::new(context));
+        let span = lease.with(SpanLease::span);
+        let text = content.clone();
+        let shaped = shaped.clone();
+        (
+            modifier
+                .hover_cursor_icon(CursorIcon::Text)
+                .on_content_layout_coordinates(move |coordinates| {
+                    span.place(text.clone(), shaped.clone(), coordinates);
+                }),
+            Some((span, context.colors)),
+        )
+    } else {
+        (modifier, None)
+    };
     compost_ui::layout::layout(TextLayout {
         text: content,
         single_line: single_line.unwrap_or(false),
+        line_limit: TextLineLimit {
+            max_lines: max_lines.map(|lines| lines.max(1)),
+            ellipsis: overflow.map(|mode| mode == TextOverflow::Ellipsis),
+        },
         style: TextStyle {
             font_size: size,
             line_height: Some(line_height),
             ..resolved_style
         },
+        line_height_trim: line_height_trim.unwrap_or_default(),
+        text_align,
         shaped: shaped.clone(),
+        paint_revision,
     })
-    .draw(TextDraw { color, shaped })
+    .draw(TextDraw {
+        color,
+        shaped,
+        selection,
+        shadow,
+        paint_revision,
+    })
     .modifier(modifier.push_semantics(semantics));
 }
 
@@ -169,14 +246,20 @@ impl SemanticsModifierNode for TextSemantics {
 struct TextLayout {
     text: Arc<str>,
     single_line: bool,
+    line_limit: TextLineLimit,
     style: TextStyle,
+    line_height_trim: TextLineHeightTrim,
+    text_align: Option<TextAlign>,
     shaped: Arc<Mutex<Option<CachedText>>>,
+    paint_revision: compost_ui::State<u64>,
 }
 
-struct CachedText {
-    fonts: Option<u64>,
+pub(super) struct CachedText {
+    fonts: u64,
+    intrinsic_width: Option<f32>,
     constraint: TextConstraint,
-    data: TextData,
+    line_limit: TextLineLimit,
+    pub(super) data: TextData,
 }
 
 impl PartialEq for TextLayout {
@@ -186,39 +269,85 @@ impl PartialEq for TextLayout {
 }
 
 impl TextLayout {
-    fn measure_text(&self, constraint: TextConstraint) -> TextMeasureInfo {
+    fn measure_text(&self, mut constraint: TextConstraint, min_width: Px) -> TextMeasureInfo {
         let fonts = crate::fonts::prepare(&self.text, self.style.font_family);
-        let format = TextFormat::from(self.style);
+        let format = TextFormat::from(self.style)
+            .with_line_height_trim(self.line_height_trim)
+            .with_alignment(self.text_align);
         let mut cache = self.shaped.lock();
-        match cache.as_mut() {
+        let mut intrinsic_width = cache
+            .as_ref()
+            .filter(|cached| {
+                cached.fonts == fonts
+                    && cached.data.matches_text(&self.text, format)
+                    && cached.constraint.single_line == constraint.single_line
+            })
+            .and_then(|cached| cached.intrinsic_width);
+        if self.text_align.is_some() && constraint.max_width != Some(min_width.to_f32()) {
+            let natural = *intrinsic_width.get_or_insert_with(|| {
+                TextData::shape_prepared(
+                    self.text.clone(),
+                    Color::WHITE,
+                    format,
+                    TextConstraint {
+                        single_line: constraint.single_line,
+                        ..TextConstraint::default()
+                    },
+                    TextLineLimit::default(),
+                )
+                .measure_info()
+                .size[0] as f32
+            });
+            let width = natural.max(min_width.to_f32());
+            constraint.max_width = Some(constraint.max_width.map_or(width, |max| width.min(max)));
+        }
+        let changed = match cache.as_mut() {
             Some(cached)
                 if cached.fonts == fonts
                     && cached.data.matches_text(&self.text, format)
+                    && cached.line_limit == self.line_limit
                     && cached.constraint.single_line == constraint.single_line =>
             {
+                cached.intrinsic_width = intrinsic_width;
                 if cached.constraint != constraint {
-                    cached.data.relayout(&constraint);
+                    cached
+                        .data
+                        .relayout_with_limit(&constraint, self.line_limit);
                     cached.constraint = constraint;
+                    true
+                } else {
+                    false
                 }
             }
             _ => {
                 *cache = Some(CachedText {
                     fonts,
+                    intrinsic_width,
                     constraint: constraint.clone(),
+                    line_limit: self.line_limit,
                     data: TextData::shape_prepared(
                         self.text.clone(),
                         Color::WHITE,
                         format,
                         constraint,
+                        self.line_limit,
                     ),
                 });
+                true
             }
-        }
-        cache
+        };
+        let measure = cache
             .as_ref()
             .expect("text must be shaped")
             .data
-            .measure_info()
+            .measure_info();
+        drop(cache);
+        if changed {
+            // A new face can produce different glyphs at identical node bounds.
+            self.paint_revision
+                .with_mut(|revision| *revision = revision.wrapping_add(1));
+        }
+        measure
     }
 }
 
@@ -227,6 +356,9 @@ impl compost_ui::LayoutPolicy for TextLayout {
         self.text == other.text
             && self.style == other.style
             && self.single_line == other.single_line
+            && self.line_limit == other.line_limit
+            && self.line_height_trim == other.line_height_trim
+            && self.text_align == other.text_align
     }
 
     fn placement_eq(&self, other: &Self) -> bool {
@@ -237,11 +369,14 @@ impl compost_ui::LayoutPolicy for TextLayout {
         let max_width = input.parent_constraint().width().resolve_max();
         let max_height = input.parent_constraint().height().resolve_max();
 
-        let info = self.measure_text(TextConstraint {
-            max_width: max_width.map(|px: Px| px.to_f32()),
-            max_height: max_height.map(|px: Px| px.to_f32()),
-            single_line: self.single_line,
-        });
+        let info = self.measure_text(
+            TextConstraint {
+                max_width: max_width.map(|px: Px| px.to_f32()),
+                max_height: max_height.map(|px: Px| px.to_f32()),
+                single_line: self.single_line,
+            },
+            input.parent_constraint().width().min,
+        );
 
         Ok(LayoutResult::new(ComputedData {
             width: input.parent_constraint().width().clamp(info.size[0].into()),
@@ -249,19 +384,41 @@ impl compost_ui::LayoutPolicy for TextLayout {
                 .parent_constraint()
                 .height()
                 .clamp(info.size[1].into()),
-        }))
+        })
+        .with_text_baselines(
+            Px(info.first_baseline.round() as i32),
+            Px(info.last_baseline.round() as i32),
+        ))
     }
 }
 
 #[derive(Clone)]
 struct TextDraw {
     color: Color,
+    shadow: Option<TextShadow>,
     shaped: Arc<Mutex<Option<CachedText>>>,
+    selection: Option<(SelectionSpan, TextSelectionColors)>,
+    paint_revision: compost_ui::State<u64>,
 }
 
 impl PartialEq for TextDraw {
     fn eq(&self, other: &Self) -> bool {
-        self.color == other.color && Arc::ptr_eq(&self.shaped, &other.shaped)
+        self.color == other.color
+            && self.shadow == other.shadow
+            && Arc::ptr_eq(&self.shaped, &other.shaped)
+            && self.selection == other.selection
+    }
+}
+
+impl TextDraw {
+    fn command(&self) -> Option<TextCommand> {
+        self.paint_revision.get();
+        let mut data = self.shaped.lock().as_ref()?.data.clone();
+        data.set_color(self.color);
+        Some(TextCommand {
+            data,
+            offset: PxPosition::ZERO,
+        })
     }
 }
 
@@ -272,25 +429,59 @@ impl compost_ui::DrawModifierNode for TextDraw {
         content: &mut dyn compost_ui::DrawModifierContent,
     ) {
         let input = &mut *ctx.render_input;
-        let Some(mut text_data) = self
-            .shaped
-            .lock()
-            .as_ref()
-            .filter(|cached| cached.fonts.is_some())
-            .map(|cached| cached.data.clone())
-        else {
+        let Some(mut drawable) = self.command() else {
+            content.draw(input);
             return;
         };
-        text_data.set_color(self.color);
+        if let Some(size) = input.metadata_mut().computed_data() {
+            drawable.data.set_paragraph_viewport(size);
+        }
+        if let Some((span, colors)) = self.selection
+            && let Some(range) = span.range()
+        {
+            let buffer = drawable.data.selection_layout();
+            let rects = buffer_selection_rects(buffer, range);
+            push_highlight_rects(
+                input.metadata_mut().fragment_mut(),
+                &rects,
+                colors.background,
+            );
+        }
 
-        let drawable = TextCommand {
-            data: text_data,
-            offset: PxPosition::ZERO,
-        };
+        if let Some(shadow) = self.shadow.filter(|shadow| shadow.color.a > 0.0) {
+            let mut glyphs = TextCommand {
+                data: drawable.data.clone(),
+                offset: PxPosition::ZERO,
+            };
+            glyphs.data.set_color(shadow.color);
+            let start = input.metadata_mut().fragment_mut().ops().len();
+            if shadow.blur_sigma >= 2.0 {
+                glyphs.data.shadow_sigma = shadow.blur_sigma.min(64.0);
+                glyphs.offset = shadow.offset;
+                compost_ui::DrawModifierContent::draw(&mut glyphs, input);
+            } else if shadow.blur_sigma > 0.0 {
+                input.draw_layer(
+                    compost_ui::render::AlphaMask::Blur {
+                        sigma_px: shadow.blur_sigma,
+                    },
+                    &mut glyphs,
+                );
+            } else {
+                compost_ui::DrawModifierContent::draw(&mut glyphs, input);
+            }
+            if shadow.blur_sigma < 2.0 && shadow.offset != PxPosition::ZERO {
+                for op in &mut input.metadata_mut().fragment_mut().ops_mut()[start..] {
+                    op.position_override = Some(shadow.offset);
+                }
+            }
+        }
         input
             .metadata_mut()
             .fragment_mut()
             .push_draw_command(drawable);
+        if let Some((span, colors)) = self.selection {
+            span.draw_handles(input.metadata_mut().fragment_mut(), colors.handle);
+        }
         content.draw(input);
     }
 }
@@ -306,6 +497,73 @@ mod tests {
     use crate::{boxed::boxed, column::column, md3::theme::material_theme, row::row};
 
     use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn bold_headline_keeps_its_requested_line_height_and_native_baseline_at_fractional_density() {
+        let ui = UiTest::new().scale_factor(1.5);
+        ui.run(|| {
+            let mut style = crate::md3::theme::MaterialTypography::default().headline_medium;
+            style.font_weight = 700;
+            let layout = TextData::shape_prepared(
+                "Settings".into(),
+                Color::BLACK,
+                TextFormat::from(style).with_line_height_trim(TextLineHeightTrim::None),
+                TextConstraint::default(),
+                TextLineLimit::default(),
+            );
+            let info = layout.measure_info();
+            assert_eq!(info.size, [161, 54]);
+            assert_eq!(info.first_baseline, 44.390625);
+            assert_eq!(layout.selection_layout().layout_runs().next().unwrap().line_y, 44.390625);
+        });
+    }
+
+    #[test]
+    fn pending_font_keeps_fallback_glyphs_drawable() {
+        let ui = UiTest::new();
+        let paint_revision = ui.state(0);
+        ui.run(|| {
+            let bytes = include_bytes!("../../assets/Roboto-Regular.ttf");
+            {
+                let mut fonts = write_font_system();
+                fonts.db_mut().load_font_data(bytes.to_vec());
+                fonts.db_mut().set_sans_serif_family("Roboto");
+            }
+            crate::fonts::hold_font_load(crate::fonts::Font {
+                asset: compost_ui::Asset::embedded("fonts/pending-fallback-test.ttf", bytes),
+                family: "Pending fallback test",
+                fallback: &[],
+                coverage: &[],
+            });
+            let shaped = Arc::new(Mutex::new(None));
+            let mut style = TextStyle::default();
+            style.font_family = Some("Pending fallback test");
+            let layout = TextLayout {
+                text: Arc::from("Fallback remains visible"),
+                single_line: false,
+                line_limit: TextLineLimit::default(),
+                style,
+                line_height_trim: TextLineHeightTrim::None,
+                text_align: None,
+                shaped: shaped.clone(),
+                paint_revision,
+            };
+            let measured = layout.measure_text(TextConstraint::default(), Px::ZERO);
+            assert!(measured.size[0] > 0);
+            let draw = TextDraw {
+                color: Color::WHITE,
+                shadow: None,
+                shaped,
+                selection: None,
+                paint_revision,
+            };
+            let command = draw.command().expect("pending fonts still draw");
+            let glyphs = command.data.selection_layout();
+            assert!(glyphs.layout_runs().any(|line| !line.glyphs.is_empty()));
+            assert_eq!(command.data.measure_info(), measured);
+        });
+    }
 
     #[compost]
     fn weighted_labels_fixture() {

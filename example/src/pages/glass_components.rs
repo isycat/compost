@@ -7,9 +7,9 @@ use compost_components::{
     md3::{
         button::button,
         chip::chip,
-        lazy_list::lazy_column,
-        scrollable::{ScrollBarBehavior, ScrollableController, ScrollbarDefaults, scrollbar_v},
-        slider::slider,
+        modifier::ModifierExt as _,
+        scrollable::{ScrollableController, ScrollbarDefaults, scrollbar_v},
+        slider::{SliderSize, slider},
         surface::surface,
         switch::switch,
         text::text,
@@ -25,11 +25,11 @@ use compost_components::{
 use compost_foundation::modifier::{DragDelta, DraggableArgs, ModifierExt as _};
 use compost_shard::shard;
 use compost_ui::{
-    Callback, CallbackWith, Color, Dp, LayoutCoordinates, Modifier, Px, RenderSlotWith, State,
-    accesskit::Role, compost, modifier::FocusModifierExt as _, remember, use_context,
+    Callback, CallbackWith, Color, Dp, LayoutCoordinates, Modifier, Px, State, accesskit::Role,
+    compost, modifier::FocusModifierExt as _, remember, use_context,
 };
 
-use crate::res::I18N;
+use crate::{app::GalleryAppearance, res::I18N};
 
 const STAGE_HEIGHT: Dp = Dp(152.0);
 const PAGE_INSET: Dp = Dp(16.0);
@@ -48,11 +48,7 @@ const MATERIALS: [(&str, GlassMaterial); 3] = [
     ("ui-glass-clear", GlassMaterial::Clear),
     ("ui-glass-custom", GlassMaterial::Custom),
 ];
-const APPEARANCES: [(&str, Option<GlassAppearance>); 3] = [
-    ("ui-glass-theme", None),
-    ("ui-glass-light", Some(GlassAppearance::Light)),
-    ("ui-glass-dark", Some(GlassAppearance::Dark)),
-];
+const APPEARANCES: [&str; 3] = ["ui-glass-theme", "ui-glass-light", "ui-glass-dark"];
 const SHAPES: [(&str, LensShape); 5] = [
     ("ui-glass-auto", LensShape::Automatic),
     ("ui-glass-capsule", LensShape::Capsule),
@@ -161,7 +157,6 @@ impl Number {
 struct LensSettings {
     numbers: [f32; Number::COUNT],
     material: usize,
-    appearance: usize,
     shape: usize,
     interaction: usize,
     role: usize,
@@ -201,7 +196,6 @@ impl Default for LensSettings {
         Self {
             numbers,
             material: 0,
-            appearance: 0,
             shape: 0,
             interaction: 0,
             role: 0,
@@ -275,6 +269,7 @@ fn bounded_position(position: [Dp; 2], size: [Dp; 2], stage_width: Dp) -> [Dp; 2
 #[shard]
 pub fn glass_components_page() {
     let settings = remember(LensSettings::default);
+    let slider_size = remember(|| 0usize);
     let scroll = remember(ScrollableController::new);
     let position = remember(|| LENS_ORIGIN);
     let clicks = remember(|| 0_u32);
@@ -284,6 +279,7 @@ pub fn glass_components_page() {
         description: remember(|| lens_editor("")),
     };
     let theme = use_context::<MaterialTheme>().unwrap();
+    let appearance = use_context::<GalleryAppearance>().map(|mode| mode.get().0);
 
     column()
         .modifier(
@@ -299,204 +295,218 @@ pub fn glass_components_page() {
                 .alignment(Alignment::TopCenter)
                 .modifier(Modifier::new().fill_max_width().weight(1.0))
                 .children(move || {
-                    lazy_column()
-                        .modifier(
-                            Modifier::new()
-                                .padding_symmetric(PAGE_INSET, Dp::ZERO)
-                                .size_in(None, Some(DEMO_WIDTH), None, None)
-                                .fill_max_size(),
-                        )
-                        .viewport_controller(scroll)
-                        .scrollbar_behavior(ScrollBarBehavior::Hidden)
-                        .item_spacing(Dp(12.0))
-                        .item(move || {
-                            text(I18N.text("ui-glass-components"))
-                                .style(theme.with(|t| t.typography.headline_large));
-                        })
-                        .item(move || {
-                            text(I18N.text("ui-drag-the-glass-lens"))
-                                .style(theme.with(|t| t.typography.body_large));
-                        })
-                        .item(move || {
-                            flow_row()
-                                .item_spacing(Dp(8.0))
-                                .line_spacing(Dp(8.0))
+                    boxed()
+                        .alignment(Alignment::TopCenter)
+                        .modifier(Modifier::new().fill_max_size().vertical_scroll(scroll))
+                        .children(move || {
+                            column()
+                                .modifier(
+                                    Modifier::new()
+                                        .padding_symmetric(PAGE_INSET, Dp::ZERO)
+                                        .size_in(None, Some(DEMO_WIDTH), None, None)
+                                        .fill_max_width(),
+                                )
                                 .children(move || {
-                                    button()
-                                        .tonal()
-                                        .on_click(move || position.set(LENS_ORIGIN))
-                                        .child(|| {
-                                            text(I18N.text("ui-reset-lens-position"));
+                                    text(I18N.text("ui-glass-components"))
+                                        .style(theme.with(|t| t.typography.headline_large));
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    text(I18N.text("ui-drag-the-glass-lens"))
+                                        .style(theme.with(|t| t.typography.body_large));
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    flow_row()
+                                        .item_spacing(Dp(8.0))
+                                        .line_spacing(Dp(8.0))
+                                        .children(move || {
+                                            button()
+                                                .tonal()
+                                                .on_click(move || position.set(LENS_ORIGIN))
+                                                .child(|| {
+                                                    text(I18N.text("ui-reset-lens-position"));
+                                                });
+                                            button()
+                                                .outlined()
+                                                .on_click(move || {
+                                                    settings.set(LensSettings::default());
+                                                    position.set(LENS_ORIGIN);
+                                                    clicks.set(0);
+                                                    let name = I18N.text("ui-glass-lens");
+                                                    editors
+                                                        .content
+                                                        .with_mut(|editor| editor.set_text(&name));
+                                                    editors
+                                                        .label
+                                                        .with_mut(|editor| editor.set_text(&name));
+                                                    editors
+                                                        .description
+                                                        .with_mut(|editor| editor.set_text(""));
+                                                })
+                                                .child(|| {
+                                                    text(I18N.text("ui-glass-reset-settings"));
+                                                });
                                         });
-                                    button()
-                                        .outlined()
-                                        .on_click(move || {
-                                            settings.set(LensSettings::default());
-                                            position.set(LENS_ORIGIN);
-                                            clicks.set(0);
-                                            let name = I18N.text("ui-glass-lens");
-                                            editors
-                                                .content
-                                                .with_mut(|editor| editor.set_text(&name));
-                                            editors.label.with_mut(|editor| editor.set_text(&name));
-                                            editors
-                                                .description
-                                                .with_mut(|editor| editor.set_text(""));
-                                        })
-                                        .child(|| {
-                                            text(I18N.text("ui-glass-reset-settings"));
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    section_title("ui-glass-material-section");
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    choices(
+                                        "ui-glass-material",
+                                        labels(&MATERIALS),
+                                        settings.with(|s| s.material),
+                                    )
+                                    .on_select(move |index| {
+                                        settings.with_mut(|s| s.material = index)
+                                    });
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    choices(
+                                        "ui-glass-appearance",
+                                        APPEARANCES.to_vec(),
+                                        appearance.map_or(0, |mode| mode.get()),
+                                    )
+                                    .on_select(move |index| {
+                                        if let Some(mode) = appearance {
+                                            mode.set(index);
+                                        }
+                                    });
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    choices(
+                                        "ui-glass-slider-size",
+                                        vec!["XS", "S", "M", "L", "XL"],
+                                        slider_size.get(),
+                                    )
+                                    .on_select(move |index| slider_size.set(index));
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    toggle(
+                                        "ui-glass-custom-blur",
+                                        settings.with(|s| s.custom_blur),
+                                    )
+                                    .on_toggle(
+                                        move |checked| {
+                                            settings.with_mut(|s| s.custom_blur = checked)
+                                        },
+                                    );
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    number_control(settings, slider_size, Number::Blur)
+                                        .enabled(settings.with(|s| s.custom_blur));
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    number_control(settings, slider_size, Number::Contrast);
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    section_title("ui-glass-shape-section");
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    choices(
+                                        "ui-glass-shape",
+                                        labels(&SHAPES),
+                                        settings.with(|s| s.shape),
+                                    )
+                                    .on_select(move |index| settings.with_mut(|s| s.shape = index));
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    number_control(settings, slider_size, Number::Corner).enabled(
+                                        settings.with(|s| {
+                                            SHAPES[s.shape].1 == LensShape::RoundedRectangle
+                                        }),
+                                    );
+                                    for number in LAYOUT_NUMBERS {
+                                        spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                        number_control(settings, slider_size, number);
+                                    }
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    toggle(
+                                        "ui-glass-custom-border",
+                                        settings.with(|s| s.custom_border),
+                                    )
+                                    .on_toggle(
+                                        move |checked| {
+                                            settings.with_mut(|s| s.custom_border = checked)
+                                        },
+                                    );
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    number_control(settings, slider_size, Number::Border)
+                                        .enabled(settings.with(|s| s.custom_border));
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    section_title("ui-glass-tint-section");
+                                    for number in TINT_NUMBERS {
+                                        spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                        number_control(settings, slider_size, number);
+                                    }
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    section_title("ui-glass-interaction-section");
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    choices(
+                                        "ui-glass-interactive",
+                                        labels(&INTERACTIONS),
+                                        settings.with(|s| s.interaction),
+                                    )
+                                    .on_select(move |index| {
+                                        settings.with_mut(|s| s.interaction = index)
+                                    });
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    toggle("ui-glass-click-action", settings.with(|s| s.click))
+                                        .on_toggle(move |checked| {
+                                            settings.with_mut(|s| s.click = checked)
+                                        });
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    text(I18N.format(
+                                        "ui-glass-click-count",
+                                        [("count", clicks.get().into())],
+                                    ));
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    toggle(
+                                        "ui-glass-block-input",
+                                        settings.with(|s| s.block_input),
+                                    )
+                                    .on_toggle(
+                                        move |checked| {
+                                            settings.with_mut(|s| s.block_input = checked)
+                                        },
+                                    );
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    toggle(
+                                        "ui-glass-manual-ripple",
+                                        settings.with(|s| s.manual_ripple),
+                                    )
+                                    .on_toggle(
+                                        move |checked| {
+                                            settings.with_mut(|s| s.manual_ripple = checked)
+                                        },
+                                    );
+                                    for number in RIPPLE_NUMBERS {
+                                        spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                        number_control(settings, slider_size, number)
+                                            .enabled(settings.with(|s| s.manual_ripple));
+                                    }
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    section_title("ui-glass-content-section");
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    toggle(
+                                        "ui-glass-show-content",
+                                        settings.with(|s| s.show_content),
+                                    )
+                                    .on_toggle(
+                                        move |checked| {
+                                            settings.with_mut(|s| s.show_content = checked)
+                                        },
+                                    );
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    editor_field("ui-glass-content-text", editors.content)
+                                        .enabled(settings.with(|s| s.show_content));
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    choices(
+                                        "ui-glass-accessibility-role",
+                                        labels(&ROLES),
+                                        settings.with(|s| s.role),
+                                    )
+                                    .on_select(move |index| settings.with_mut(|s| s.role = index));
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    editor_field("ui-glass-accessibility-label", editors.label);
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    editor_field(
+                                        "ui-glass-accessibility-description",
+                                        editors.description,
+                                    );
+                                    spacer().modifier(Modifier::new().height(Dp(12.0)));
+                                    toggle("ui-glass-focusable", settings.with(|s| s.focusable))
+                                        .on_toggle(move |checked| {
+                                            settings.with_mut(|s| s.focusable = checked)
                                         });
                                 });
-                        })
-                        .item(|| {
-                            section_title("ui-glass-material-section");
-                        })
-                        .item(move || {
-                            choices(
-                                "ui-glass-material",
-                                labels(&MATERIALS),
-                                settings.with(|s| s.material),
-                            )
-                            .on_select(move |index| settings.with_mut(|s| s.material = index));
-                        })
-                        .item(move || {
-                            choices(
-                                "ui-glass-appearance",
-                                labels(&APPEARANCES),
-                                settings.with(|s| s.appearance),
-                            )
-                            .on_select(move |index| settings.with_mut(|s| s.appearance = index));
-                        })
-                        .item(move || {
-                            toggle("ui-glass-custom-blur", settings.with(|s| s.custom_blur))
-                                .on_toggle(move |checked| {
-                                    settings.with_mut(|s| s.custom_blur = checked)
-                                });
-                        })
-                        .item(move || {
-                            number_control(settings, Number::Blur)
-                                .enabled(settings.with(|s| s.custom_blur));
-                        })
-                        .item(move || {
-                            number_control(settings, Number::Contrast);
-                        })
-                        .item(|| {
-                            section_title("ui-glass-shape-section");
-                        })
-                        .item(move || {
-                            choices(
-                                "ui-glass-shape",
-                                labels(&SHAPES),
-                                settings.with(|s| s.shape),
-                            )
-                            .on_select(move |index| settings.with_mut(|s| s.shape = index));
-                        })
-                        .item(move || {
-                            number_control(settings, Number::Corner).enabled(
-                                settings.with(|s| SHAPES[s.shape].1 == LensShape::RoundedRectangle),
-                            );
-                        })
-                        .items_with_key_shared(
-                            LAYOUT_NUMBERS.len(),
-                            |index| ("glass-number", LAYOUT_NUMBERS[index] as usize),
-                            RenderSlotWith::new(move |index| {
-                                number_control(settings, LAYOUT_NUMBERS[index]);
-                            }),
-                        )
-                        .item(move || {
-                            toggle("ui-glass-custom-border", settings.with(|s| s.custom_border))
-                                .on_toggle(move |checked| {
-                                    settings.with_mut(|s| s.custom_border = checked)
-                                });
-                        })
-                        .item(move || {
-                            number_control(settings, Number::Border)
-                                .enabled(settings.with(|s| s.custom_border));
-                        })
-                        .item(|| {
-                            section_title("ui-glass-tint-section");
-                        })
-                        .items_with_key_shared(
-                            TINT_NUMBERS.len(),
-                            |index| ("glass-number", TINT_NUMBERS[index] as usize),
-                            RenderSlotWith::new(move |index| {
-                                number_control(settings, TINT_NUMBERS[index]);
-                            }),
-                        )
-                        .item(|| {
-                            section_title("ui-glass-interaction-section");
-                        })
-                        .item(move || {
-                            choices(
-                                "ui-glass-interactive",
-                                labels(&INTERACTIONS),
-                                settings.with(|s| s.interaction),
-                            )
-                            .on_select(move |index| settings.with_mut(|s| s.interaction = index));
-                        })
-                        .item(move || {
-                            toggle("ui-glass-click-action", settings.with(|s| s.click))
-                                .on_toggle(move |checked| settings.with_mut(|s| s.click = checked));
-                        })
-                        .item(move || {
-                            text(
-                                I18N.format(
-                                    "ui-glass-click-count",
-                                    [("count", clicks.get().into())],
-                                ),
-                            );
-                        })
-                        .item(move || {
-                            toggle("ui-glass-block-input", settings.with(|s| s.block_input))
-                                .on_toggle(move |checked| {
-                                    settings.with_mut(|s| s.block_input = checked)
-                                });
-                        })
-                        .item(move || {
-                            toggle("ui-glass-manual-ripple", settings.with(|s| s.manual_ripple))
-                                .on_toggle(move |checked| {
-                                    settings.with_mut(|s| s.manual_ripple = checked)
-                                });
-                        })
-                        .items_with_key_shared(
-                            RIPPLE_NUMBERS.len(),
-                            |index| ("glass-number", RIPPLE_NUMBERS[index] as usize),
-                            RenderSlotWith::new(move |index| {
-                                number_control(settings, RIPPLE_NUMBERS[index])
-                                    .enabled(settings.with(|s| s.manual_ripple));
-                            }),
-                        )
-                        .item(|| {
-                            section_title("ui-glass-content-section");
-                        })
-                        .item(move || {
-                            toggle("ui-glass-show-content", settings.with(|s| s.show_content))
-                                .on_toggle(move |checked| {
-                                    settings.with_mut(|s| s.show_content = checked)
-                                });
-                        })
-                        .item(move || {
-                            editor_field("ui-glass-content-text", editors.content)
-                                .enabled(settings.with(|s| s.show_content));
-                        })
-                        .item(move || {
-                            choices(
-                                "ui-glass-accessibility-role",
-                                labels(&ROLES),
-                                settings.with(|s| s.role),
-                            )
-                            .on_select(move |index| settings.with_mut(|s| s.role = index));
-                        })
-                        .item(move || {
-                            editor_field("ui-glass-accessibility-label", editors.label);
-                        })
-                        .item(move || {
-                            editor_field("ui-glass-accessibility-description", editors.description);
-                        })
-                        .item(move || {
-                            toggle("ui-glass-focusable", settings.with(|s| s.focusable)).on_toggle(
-                                move |checked| settings.with_mut(|s| s.focusable = checked),
-                            );
                         });
                     boxed()
                         .modifier(
@@ -563,12 +573,9 @@ fn glass_lens(
     let values = settings.get();
     let [width, height] = values.lens_size(stage_width.get());
     let [x, y] = bounded_position(position.get(), [width, height], stage_width.get());
-    let appearance = APPEARANCES[values.appearance].1;
-    let theme = use_context::<MaterialTheme>().unwrap();
-    let dark = match appearance {
-        Some(appearance) => appearance == GlassAppearance::Dark,
-        None => theme.with(|theme| theme.color_scheme.is_dark),
-    };
+    let dark = use_context::<MaterialTheme>()
+        .expect("MaterialTheme must be provided")
+        .with(|theme| theme.color_scheme.is_dark);
     let ripple = |parameter| values.manual_ripple.then(|| values.value(parameter));
     let lens = glass()
         .modifier(
@@ -678,7 +685,11 @@ fn choices(
             .children(move || {
                 for (index, label) in options.iter().enumerate() {
                     chip()
-                        .filter(I18N.text(label))
+                        .filter(if label.starts_with("ui-") {
+                            I18N.text(label)
+                        } else {
+                            (*label).to_owned()
+                        })
                         .selected(index == selected)
                         .on_click(move || {
                             if let Some(on_select) = on_select {
@@ -691,7 +702,12 @@ fn choices(
 }
 
 #[compost]
-fn number_control(settings: State<LensSettings>, parameter: Number, enabled: Option<bool>) {
+fn number_control(
+    settings: State<LensSettings>,
+    slider_size: State<usize>,
+    parameter: Number,
+    enabled: Option<bool>,
+) {
     let enabled = enabled.unwrap_or(true);
     let (label, min, max, unit) = parameter.spec();
     let value = settings.with(|s| s.value(parameter));
@@ -716,6 +732,7 @@ fn number_control(settings: State<LensSettings>, parameter: Number, enabled: Opt
                     }
                 });
             let slider = slider((value - min) / (max - min))
+                .size(SliderSize::ALL[slider_size.get()])
                 .modifier(Modifier::new().fill_max_width())
                 .disabled(!enabled)
                 .value_label(formatted.clone())

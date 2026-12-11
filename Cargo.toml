@@ -6,6 +6,7 @@ members = [
     "crates/compost-foundation",
     "crates/compost-platform",
     "crates/compost-components",
+    "crates/compost-compose-lib",
     "crates/compost-build",
     "crates/compost-macros",
     "crates/compost-shard",
@@ -13,6 +14,7 @@ members = [
     "crates/compost-mobile",
     "crates/compost-glyphon",
     "crates/compost-cosmic-text",
+    "crates/compost-windows-glyf",
     "crates/compost-i18n",
 ]
 exclude = ["crates/compost-android-activity", "crates/compost-accesskit", "crates/compost-cosmic-text/examples", "crates/compost-winit"]
@@ -31,6 +33,7 @@ edition = "2024"
 # - Declare `default-features = false` here when any member needs it; members
 #   then opt into the features they use.
 [workspace.dependencies]
+compost-compose-lib = { path = "crates/compost-compose-lib", version = "0.1.0" }
 bumpalo = "3.20"
 compost-build = { path = "crates/compost-build", version = "1.0.1" }
 compost-components = { path = "crates/compost-components", version = "4.1.0" }
@@ -116,7 +119,9 @@ prettyplease = "0.3"
 proc-macro2 = "1.0.106"
 quote = "1.0.45"
 syn = "3.0"
+read-fonts = "0.41"
 resvg = { version = "0.49", default-features = false }
+tiny-skia = "0.12"
 rstest = "0.28"
 rustc-hash = "2.1.3"
 serde = "1.0.229"
@@ -126,6 +131,7 @@ slotmap = "1.1"
 smallbox = "0.8"
 smallvec = "1.16"
 structopt = "0.3"
+sys-locale = "0.3"
 tempfile = "3.27"
 textwrap = "0.16"
 thiserror = "2.0.15"
@@ -134,6 +140,7 @@ toml = "1.2.1"
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.20", default-features = false }
 unicode-linebreak = "0.1.5"
+unicode-script = "0.5"
 unicode-segmentation = "1.13.3"
 ureq = { version = "3.5", default-features = false }
 usvg = { version = "0.49", default-features = false }
@@ -142,6 +149,7 @@ wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4.80"
 web-sys = "0.3.107"
 web-time = "1.1"
+webview2-com = "0.39"
 wgpu = "30.0.1"
 which = "8.0"
 windows = "0.62"

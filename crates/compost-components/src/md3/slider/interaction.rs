@@ -1,6 +1,6 @@
 use compost_ui::{
-    AccessibilityActionHandler, AccessibilityNode, CallbackWith, ComputedData, FocusRequester,
-    KeyboardInput, KeyboardInputModifierNode, Px, PxPosition, State,
+    AccessibilityActionHandler, AccessibilityNode, Callback, CallbackWith, ComputedData,
+    FocusRequester, KeyboardInput, KeyboardInputModifierNode, Px, PxPosition, State,
     accesskit::{Action, Role},
     winit::{
         event::ElementState,
@@ -9,21 +9,23 @@ use compost_ui::{
 };
 
 use super::{
-    ACCESSIBILITY_STEP, SliderArgs, SliderController, SliderLayout, SliderOrientation,
-    axis::SliderAxis,
+    ACCESSIBILITY_STEP, SliderArgs, SliderLayout, SliderOrientation,
+    SliderValueRange, axis::SliderAxis,
 };
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum SliderKeyboardModel {
     Single(State<f32>),
+    Observed(State<f32>),
     Start(State<(f32, f32)>),
     End(State<(f32, f32)>),
 }
 
 impl SliderKeyboardModel {
-    fn snapshot(self) -> (f32, f32, f32) {
+    fn snapshot(self, range: SliderValueRange, steps: usize) -> (f32, f32, f32) {
         match self {
             Self::Single(value) => (value.get(), 0.0, 1.0),
+            Self::Observed(value) => (range.fraction(value.get(), steps), 0.0, 1.0),
             Self::Start(value) => {
                 let (start, end) = value.get();
                 (start, 0.0, end)
@@ -38,6 +40,7 @@ impl SliderKeyboardModel {
     fn update(self, next: f32) {
         match self {
             Self::Single(value) => value.set(next),
+            Self::Observed(_) => {}
             Self::Start(value) => value.with_mut(|value| value.0 = next),
             Self::End(value) => value.with_mut(|value| value.1 = next),
         }
@@ -51,6 +54,8 @@ pub(super) struct SliderKeyboardModifierNode {
     pub disabled: bool,
     pub space_held: State<bool>,
     pub on_change: CallbackWith<f32>,
+    pub on_change_finished: Option<Callback>,
+    pub value_range: SliderValueRange,
 }
 
 fn key_target(
@@ -104,7 +109,7 @@ impl SliderKeyboardModifierNode {
             }
             return true;
         }
-        let (value, min, max) = self.model.snapshot();
+        let (value, min, max) = self.model.snapshot(self.value_range, self.steps);
         let value = if value.is_nan() {
             min
         } else {
@@ -114,9 +119,13 @@ impl SliderKeyboardModifierNode {
         let Some(next) = key_target(self.axis, key, value, min, max, self.steps, larger) else {
             return false;
         };
-        if state == ElementState::Pressed && (next - value).abs() > f32::EPSILON {
-            self.model.update(next);
-            self.on_change.call(next);
+        if state == ElementState::Pressed {
+            if self.value_range.is_change(value, next) {
+                self.model.update(next);
+                self.on_change.call(self.value_range.value(next));
+            }
+        } else if let Some(finish) = self.on_change_finished {
+            finish.call();
         }
         true
     }
@@ -157,22 +166,6 @@ pub(super) fn cursor_within_bounds(
     }
 }
 
-pub(super) fn cursor_progress(
-    cursor_pos: Option<PxPosition>,
-    layout: &SliderLayout,
-) -> Option<f32> {
-    if layout.track_total_width.0 <= 0 {
-        return None;
-    }
-    cursor_pos.map(|pos| {
-        let cursor_x = layout.axis.input_main(pos, layout.component_width);
-        let half_handle = layout.handle_width.to_f32() / 2.0;
-        let start_x = layout.handle_gap.to_f32() + half_handle;
-        let fraction = (cursor_x - start_x) / layout.track_total_width.to_f32();
-        fraction.clamp(0.0, 1.0)
-    })
-}
-
 fn range_cursor_progress(
     cursor_pos: Option<PxPosition>,
     layout: &SliderLayout,
@@ -210,102 +203,10 @@ fn range_handle_center_x(
     raw.clamp(start_x, (component_width - gap - end_half).max(start_x))
 }
 
-pub(super) fn handle_slider_state(
-    cursor: Option<PxPosition>,
-    size: ComputedData,
-    state: State<SliderController>,
-    args: &SliderArgs,
-    layout: &SliderLayout,
-    pressed: bool,
-    dragged: bool,
-    released: bool,
-) {
-    if args.disabled {
-        let should_reset = state.with(|inner| inner.is_hovered || inner.is_dragging);
-        if should_reset {
-            state.with_mut(|inner| {
-                inner.is_hovered = false;
-                inner.is_dragging = false;
-            });
-        }
-        return;
-    }
-
-    let is_in_component = cursor_within_bounds(cursor, &size);
-
-    let hover_changed = state.with(|inner| inner.is_hovered != is_in_component);
-    if hover_changed {
-        state.with_mut(|inner| {
-            inner.is_hovered = is_in_component;
-        });
-    }
-
-    let mut new_value: Option<f32> = None;
-
-    handle_press_for_slider(cursor, state, &mut new_value, layout, args.steps, pressed);
-    handle_drag_for_slider(
-        cursor,
-        state,
-        &mut new_value,
-        layout,
-        args.steps,
-        dragged,
-        dragged,
-    );
-    if released {
-        state.with_mut(|inner| inner.is_dragging = false);
-    }
-    notify_on_change(new_value, args);
-}
-
-fn handle_press_for_slider(
-    cursor: Option<PxPosition>,
-    state: State<SliderController>,
-    new_value: &mut Option<f32>,
-    layout: &SliderLayout,
-    steps: usize,
-    pressed: bool,
-) {
-    if pressed {
-        state.with_mut(|inner| {
-            inner.focus.request_focus();
-        });
-        if let Some(v) = cursor_progress(cursor, layout) {
-            *new_value = Some(snap_fraction(v, steps));
-        }
-    }
-}
-
-fn handle_drag_for_slider(
-    cursor: Option<PxPosition>,
-    state: State<SliderController>,
-    new_value: &mut Option<f32>,
-    layout: &SliderLayout,
-    steps: usize,
-    drag_started: bool,
-    drag_updated: bool,
-) {
-    if drag_started {
-        state.with_mut(|inner| inner.is_dragging = true);
-    }
-
-    if drag_updated && let Some(v) = cursor_progress(cursor, layout) {
-        *new_value = Some(snap_fraction(v, steps));
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RangeSliderHandle {
     Start,
     End,
-}
-
-fn notify_on_change(new_value: Option<f32>, args: &SliderArgs) {
-    if let Some(v) = new_value
-        && (v - args.value).abs() > f32::EPSILON
-    {
-        args.on_change.call(v);
-    }
 }
 
 pub(super) fn apply_slider_semantics(
@@ -319,13 +220,19 @@ pub(super) fn apply_slider_semantics(
     accessibility.orientation = Some(args.axis.accessibility_orientation());
     accessibility.label = args.accessibility_label.clone();
     accessibility.description = args.accessibility_description.clone();
-    accessibility.numeric_value = Some(current_value as f64);
+    let range = args.value_range;
+    accessibility.numeric_value = Some(f64::from(range.value(current_value)));
     accessibility.value = args.value_label.clone().or_else(|| {
-        (args.value_indicator != super::SliderValueIndicatorVisibility::Hidden)
-            .then(|| format!("{}%", super::default_value_label(current_value)))
+        (args.value_indicator != super::SliderValueIndicatorVisibility::Hidden).then(|| {
+            if range.explicit {
+                range.label(current_value)
+            } else {
+                format!("{}%", range.label(current_value))
+            }
+        })
     });
-    accessibility.min_numeric_value = Some(0.0);
-    accessibility.max_numeric_value = Some(1.0);
+    accessibility.min_numeric_value = Some(f64::from(range.start));
+    accessibility.max_numeric_value = Some(f64::from(range.end));
     accessibility.focusable = !args.disabled;
     accessibility.disabled = args.disabled;
     accessibility.actions.clear();
@@ -336,8 +243,12 @@ pub(super) fn apply_slider_semantics(
     }
 
     let on_change = *on_change;
+    let on_change_finished = args.on_change_finished;
     let steps = args.steps;
+    let value_state = args.value_state;
     *action_handler = Some(Box::new(move |action| {
+        let current_value =
+            value_state.map_or(current_value, |state| range.fraction(state.get(), steps));
         let delta = if steps == 0 {
             ACCESSIBILITY_STEP
         } else {
@@ -350,9 +261,12 @@ pub(super) fn apply_slider_semantics(
         };
 
         if let Some(new_value) = new_value
-            && (new_value - current_value).abs() > f32::EPSILON
+            && range.is_change(current_value, new_value)
         {
-            on_change.call(new_value);
+            on_change.call(range.value(new_value));
+            if let Some(finish) = on_change_finished {
+                finish.call();
+            }
         }
     }));
     accessibility.actions.push(Action::Increment);
@@ -766,6 +680,8 @@ mod tests {
             disabled: false,
             space_held: compost_ui::remember(|| false),
             on_change: CallbackWith::new(move |value| recorded.lock().push(value)),
+            on_change_finished: None,
+            value_range: SliderValueRange::default(),
         };
         assert!(node.handle_key(
             &Key::Named(NamedKey::ArrowRight),
@@ -834,6 +750,8 @@ mod tests {
             disabled: false,
             space_held: compost_ui::remember(|| false),
             on_change: CallbackWith::new(move |_| recorded_range(range)),
+            on_change_finished: None,
+            value_range: SliderValueRange::default(),
         };
         let end = SliderKeyboardModifierNode {
             axis: SliderAxis::default(),
@@ -842,6 +760,8 @@ mod tests {
             disabled: false,
             space_held: compost_ui::remember(|| false),
             on_change: CallbackWith::new(move |_| recorded_range(range)),
+            on_change_finished: None,
+            value_range: SliderValueRange::default(),
         };
         for key in [
             NamedKey::ArrowRight,

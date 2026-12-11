@@ -73,6 +73,7 @@ struct AtlasSampleUniforms {
     tint: Vec4,
     tint_mode: u32,
     rotation: f32,
+    blur: Vec2,
 }
 
 pub struct ImageVectorPipeline {
@@ -101,10 +102,14 @@ impl ImageVectorPipeline {
             label: Some("Image Vector Shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("image_vector.wgsl").into()),
         });
-        let sample_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Image Vector Atlas Sample Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("atlas_sample.wgsl").into()),
-        });
+        let constants = crate::pipelines::scene_shader_constants(device.scene_blend_space());
+        let sample_shader = crate::pipelines::scene_shader(
+            device,
+            wgpu::ShaderModuleDescriptor {
+                label: Some("Image Vector Atlas Sample Shader"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("atlas_sample.wgsl").into()),
+            },
+        );
 
         let raster_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -256,7 +261,10 @@ impl ImageVectorPipeline {
                     blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &constants,
+                    ..Default::default()
+                },
             }),
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: compost_ui::render::ui_stencil_state(),
@@ -293,7 +301,7 @@ impl ImageVectorPipeline {
             sample_resources: Vec::new(),
             next_sample: 0,
             sample_stride: (AtlasSampleUniforms::min_size().get() as usize)
-                .next_multiple_of(device.limits().min_uniform_buffer_offset_alignment as usize),
+                .next_multiple_of(device.device_limits().min_uniform_buffer_offset_alignment as usize),
         }
     }
 
@@ -340,9 +348,20 @@ impl ImageVectorPipeline {
             return;
         }
 
-        let geometry = Self::create_resources(device, data);
         let allocation = self.atlas.allocate(device, width, height, self.frame);
-        self.rasterize_into_allocation(device, &geometry, &allocation, width, height);
+        if let Some(bitmap) = super::mask::rasterize_solid(data, width, height, ATLAS_PADDING) {
+            let page = self.atlas.page_texture(allocation.page_index);
+            device.write_texture(
+                "Vector mask atlas",
+                allocation.destination(page),
+                &bitmap.data,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bitmap.width * 4), rows_per_image: None },
+                wgpu::Extent3d { width: bitmap.width, height: bitmap.height, depth_or_array_layers: 1 },
+            );
+        } else {
+            let geometry = Self::create_resources(device, data);
+            self.rasterize_into_allocation(device, &geometry, &allocation, width, height);
+        }
         let page_size = self.atlas.page_texture(allocation.page_index).size();
         let uv_origin = [
             (allocation.region.rectangle.min.x as u32 + ATLAS_PADDING) as f32
@@ -425,16 +444,7 @@ impl ImageVectorPipeline {
             }
             encoder.copy_texture_to_texture(
                 resolved.texture().as_image_copy(),
-                wgpu::TexelCopyTextureInfo {
-                    texture: page,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: allocation.region.rectangle.min.x as u32,
-                        y: allocation.region.rectangle.min.y as u32,
-                        z: 0,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
+                allocation.destination(page),
                 wgpu::Extent3d {
                     width: padded_width,
                     height: padded_height,
@@ -643,6 +653,7 @@ fn compute_sample_uniforms(
             VectorTintMode::Solid => 1,
         },
         rotation: command.rotation.to_radians(),
+        blur: Vec2::new(command.blur_sigma / width, command.blur_sigma / height),
     }
 }
 
@@ -660,6 +671,21 @@ struct AtlasAllocation {
     region: etagere::Allocation,
 }
 
+impl AtlasAllocation {
+    fn destination<'a>(&self, texture: &'a wgpu::Texture) -> wgpu::TexelCopyTextureInfo<'a> {
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: self.region.rectangle.min.x as u32,
+                y: self.region.rectangle.min.y as u32,
+                z: 0,
+            },
+            aspect: wgpu::TextureAspect::All,
+        }
+    }
+}
+
 #[derive(Default)]
 struct VectorAtlas {
     pages: BTreeMap<usize, AtlasPage>,
@@ -675,7 +701,7 @@ impl VectorAtlas {
     ) -> AtlasAllocation {
         let padded_width = width.saturating_add(ATLAS_PADDING * 2).max(1);
         let padded_height = height.saturating_add(ATLAS_PADDING * 2).max(1);
-        let max_dimension = device.limits().max_texture_dimension_2d;
+        let max_dimension = device.device_limits().max_texture_dimension_2d;
 
         if padded_width > max_dimension || padded_height > max_dimension {
             panic!(

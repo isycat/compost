@@ -6,7 +6,8 @@ use tracing::{debug, error, warn};
 use crate::{
     LocalToWindow, Px, PxPosition, PxRect, PxSize,
     render::{
-        DrawCommand, SampleRegion, ScratchFit, ScratchTexture, ScratchTextureDescriptor,
+        DrawCommand, SampleRegion, SceneBlendSpace, ScratchFit, ScratchTexture,
+        ScratchTextureDescriptor,
         compute::{ErasedComputeBatchItem, ErasedDispatchContext},
         drawer::ErasedDrawContext,
     },
@@ -31,7 +32,7 @@ struct RenderPassParams<'a, 'commands> {
     encoder: &'a mut wgpu::CommandEncoder,
     write_target: &'a wgpu::TextureView,
     commands_in_pass: &'a [DrawOrClip<'commands>],
-    scene: Option<(&'a wgpu::TextureView, PxRect)>,
+    scene: Option<(&'a wgpu::TextureView, PxRect, crate::render::SceneBlendSpace)>,
     drawer: &'a mut Drawer,
     graphics: &'a crate::render::GraphicsDevice,
     device: &'a wgpu::Device,
@@ -46,11 +47,64 @@ struct BlitParams<'a> {
     device: &'a wgpu::Device,
     source: &'a wgpu::TextureView,
     target: &'a wgpu::TextureView,
-    bind_group_layout: &'a wgpu::BindGroupLayout,
-    sampler: &'a wgpu::Sampler,
+    blit: &'a BlitState,
     pipeline: &'a wgpu::RenderPipeline,
     /// Source position of the target's first texel.
     source_origin: PxPosition,
+}
+
+impl BlitState {
+    pub(super) fn source_region(device: &wgpu::Device, values: [f32; 4]) -> wgpu::Buffer {
+        use wgpu::util::DeviceExt;
+
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Blit source region"),
+            contents: bytemuck::bytes_of(&values),
+            usage: wgpu::BufferUsages::UNIFORM,
+        })
+    }
+
+    fn source_group(
+        &self,
+        device: &wgpu::Device,
+        source: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+        region: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(source) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: region.as_entire_binding() },
+            ],
+            label: Some("Blit source"),
+        })
+    }
+
+    fn present(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        device: &wgpu::Device,
+        source: &wgpu::TextureView,
+        target: &wgpu::TextureView,
+        viewport: crate::renderer::viewport::SurfaceViewport,
+    ) {
+        let group = self.presentation_source.get_or_init(|| {
+            let width = source.texture().width() as f32;
+            let height = source.texture().height() as f32;
+            let region = Self::source_region(device, [
+                viewport.raster.width as f32 / width, viewport.raster.height as f32 / height,
+                0.5 / width, 0.5 / height,
+            ]);
+            let sampler = if viewport.layer == viewport.raster { &self.sampler } else { &self.linear_sampler };
+            self.source_group(device, source, sampler, &region)
+        });
+        RenderCore::blit_bound(encoder, target, &self.present_pipeline, group, [
+            viewport.origin.x as f32, viewport.origin.y as f32,
+            viewport.layer.width as f32, viewport.layer.height as f32,
+        ]);
+    }
 }
 
 struct RenderCoreFrameState<'a> {
@@ -79,14 +133,77 @@ struct SubmitContext<'a> {
 struct SubmitBatchParams<'a, 'b> {
     drawer: &'a mut Drawer,
     resources: SubmitContext<'a>,
-    scene: (&'a wgpu::TextureView, PxRect),
+    scene: (&'a wgpu::TextureView, PxRect, crate::render::SceneBlendSpace),
     target_size: PxSize,
     clip_stack: &'b [PxRect],
+    circular_clip: Option<crate::render::CircularClip>,
     current_batch_draw_rect: &'a mut Option<PxRect>,
     damage: PxRect,
 }
 
+#[derive(Default)]
+pub(super) struct SurfaceRetry {
+    failures: u8,
+    deadline: Option<Instant>,
+}
+
+impl SurfaceRetry {
+    fn failed(&mut self, now: Instant) -> bool {
+        let immediate = self.failures == 0;
+        // A platform may coalesce the immediate redraw with the failed frame.
+        let delay_ms = 32_u64 << self.failures.saturating_sub(1).min(5);
+        self.deadline
+            .get_or_insert(now + Duration::from_millis(delay_ms));
+        self.failures = self.failures.saturating_add(1);
+        immediate
+    }
+
+    fn collect_slices<T>(
+        &mut self,
+        frames: impl Iterator<Item = Result<T, wgpu::SurfaceStatus>>,
+        window: Option<&winit::window::Window>,
+    ) -> Option<Vec<T>> {
+        match frames.collect::<Result<Vec<_>, _>>() {
+            Ok(frames) => Some(frames),
+            Err(error) => {
+                warn!(?error, "Dropping incomplete platform-view frame");
+                if matches!(
+                    error,
+                    wgpu::SurfaceStatus::Occluded | wgpu::SurfaceStatus::Validation
+                ) {
+                    *self = Self::default();
+                } else if self.failed(Instant::now())
+                    && let Some(window) = window
+                {
+                    window.request_redraw();
+                }
+                None
+            }
+        }
+    }
+
+    fn next_deadline(&mut self, now: Instant) -> Option<Instant> {
+        let deadline = self.deadline?;
+        if deadline <= now {
+            self.deadline = None;
+        }
+        Some(deadline)
+    }
+}
+
 impl RenderCore {
+    fn request_surface_retry(&mut self) {
+        if let Some(window) = &self.window
+            && self.surface_retry.failed(Instant::now())
+        {
+            window.request_redraw();
+        }
+    }
+
+    pub(in crate::renderer) fn surface_retry_deadline(&mut self, now: Instant) -> Option<Instant> {
+        self.surface_retry.next_deadline(now)
+    }
+
     #[cfg(all(feature = "headless", not(target_family = "wasm")))]
     pub(crate) fn invalidate_previous_graph(&mut self) {
         self.previous_graph = None;
@@ -194,23 +311,28 @@ impl RenderCore {
                 }
                 wgpu::CurrentSurfaceTexture::Timeout => {
                     warn!("Surface timeout. Frame will be dropped.");
+                    self.request_surface_retry();
                     return;
                 }
                 wgpu::CurrentSurfaceTexture::Occluded => {
+                    self.surface_retry = SurfaceRetry::default();
                     warn!("Surface occluded. Frame will be dropped.");
                     return;
                 }
                 wgpu::CurrentSurfaceTexture::Outdated => {
                     debug!("Surface outdated, reconfiguring...");
                     self.resize_surface();
+                    self.request_surface_retry();
                     return;
                 }
                 wgpu::CurrentSurfaceTexture::Lost => {
                     warn!("Surface lost, recreating surface...");
                     self.recreate_surface();
+                    self.request_surface_retry();
                     return;
                 }
                 wgpu::CurrentSurfaceTexture::Validation => {
+                    self.surface_retry = SurfaceRetry::default();
                     error!("Surface validation error. Frame will be dropped.");
                     return;
                 }
@@ -228,7 +350,7 @@ impl RenderCore {
             let mut blockers = Vec::new();
             let mut overlays_after = Vec::new();
             let graph = if graph.has_platform_views() {
-                let slices = graph.platform_view_slices();
+                let slices = graph.platform_view_slices(self.graphics.scene_blend_space());
                 let overlays = slices.overlays_after();
                 if slices.draws.iter().any(|slice| slice.samples_native_scene) {
                     warn!("Compost cannot sample across a native platform-view boundary");
@@ -237,15 +359,13 @@ impl RenderCore {
                     warn!(%error, "Failed to initialize Core Animation scene slices");
                     graph
                 } else {
-                    let frames: Option<Vec<_>> = self.ios_slice_surfaces[..overlays.len()]
-                        .iter()
-                        .map(|target| acquire_scene_slice(&target.surface))
-                        .collect();
-                    let Some(frames) = frames else {
-                        warn!("Dropping incomplete Core Animation platform-view frame");
-                        if let Some(window) = &self.window {
-                            window.request_redraw();
-                        }
+                    let frames = self.ios_slice_surfaces[..overlays.len()]
+                        .iter_mut()
+                        .map(|surface| surface.acquire(&self.instance, &self.device));
+                    let Some(frames) = self
+                        .surface_retry
+                        .collect_slices(frames, self.window.as_deref())
+                    else {
                         return;
                     };
                     for (frame, &index) in frames.into_iter().zip(&overlays) {
@@ -287,7 +407,7 @@ impl RenderCore {
             let mut blockers = Vec::new();
             let mut overlays_after = Vec::new();
             let graph = if graph.has_platform_views() {
-                let slices = graph.platform_view_slices();
+                let slices = graph.platform_view_slices(self.graphics.scene_blend_space());
                 let overlays = slices.overlays_after();
                 if slices.draws.iter().any(|slice| slice.samples_native_scene) {
                     warn!("Compost cannot sample across a native platform-view boundary");
@@ -296,15 +416,13 @@ impl RenderCore {
                     warn!(%error, "Failed to initialize Core Animation scene slices");
                     graph
                 } else {
-                    let frames: Option<Vec<_>> = self.macos_slice_surfaces[..overlays.len()]
-                        .iter()
-                        .map(|target| acquire_scene_slice(&target.surface))
-                        .collect();
-                    let Some(frames) = frames else {
-                        warn!("Dropping incomplete AppKit platform-view frame");
-                        if let Some(window) = &self.window {
-                            window.request_redraw();
-                        }
+                    let frames = self.macos_slice_surfaces[..overlays.len()]
+                        .iter_mut()
+                        .map(|surface| surface.acquire(&self.instance, &self.device));
+                    let Some(frames) = self
+                        .surface_retry
+                        .collect_slices(frames, self.window.as_deref())
+                    else {
                         return;
                     };
                     for (frame, &index) in frames.into_iter().zip(&overlays) {
@@ -340,7 +458,7 @@ impl RenderCore {
             let mut blockers = Vec::new();
             let mut overlays_after = Vec::new();
             let graph = if graph.has_platform_views() {
-                let slices = graph.platform_view_slices();
+                let slices = graph.platform_view_slices(self.graphics.scene_blend_space());
                 let overlays = slices.overlays_after();
                 if slices.draws.iter().any(|slice| slice.samples_native_scene) {
                     warn!("Compost cannot sample across a native platform-view boundary");
@@ -349,15 +467,13 @@ impl RenderCore {
                     warn!(%error, "Failed to initialize DirectComposition scene slices");
                     graph
                 } else {
-                    let frames: Option<Vec<_>> = self.windows_slice_surfaces[..overlays.len()]
-                        .iter()
-                        .map(|target| acquire_scene_slice(&target.surface))
-                        .collect();
-                    let Some(frames) = frames else {
-                        warn!("Dropping incomplete DirectComposition platform-view frame");
-                        if let Some(window) = &self.window {
-                            window.request_redraw();
-                        }
+                    let frames = self.windows_slice_surfaces[..overlays.len()]
+                        .iter_mut()
+                        .map(|surface| surface.acquire(&self.instance, &self.device));
+                    let Some(frames) = self
+                        .surface_retry
+                        .collect_slices(frames, self.window.as_deref())
+                    else {
                         return;
                     };
                     for (frame, &index) in frames.into_iter().zip(&overlays) {
@@ -396,7 +512,7 @@ impl RenderCore {
             let mut overlays_after = Vec::new();
             let mut overlay_input_regions = Vec::new();
             let graph = if graph.has_platform_views() {
-                let slices = graph.platform_view_slices();
+                let slices = graph.platform_view_slices(self.graphics.scene_blend_space());
                 let overlays = slices.overlays_after();
                 if slices.draws.iter().any(|slice| slice.samples_native_scene) {
                     warn!("Compost cannot sample across a native platform-view boundary");
@@ -405,15 +521,13 @@ impl RenderCore {
                     warn!(%error, "Failed to prepare Linux scene slices");
                     graph
                 } else {
-                    let frames: Option<Vec<_>> = self.linux_slice_surfaces[..overlays.len()]
-                        .iter()
-                        .map(|surface| acquire_scene_slice(surface))
-                        .collect();
-                    let Some(frames) = frames else {
-                        warn!("Dropping incomplete Linux platform-view frame");
-                        if let Some(window) = &self.window {
-                            window.request_redraw();
-                        }
+                    let frames = self.linux_slice_surfaces[..overlays.len()]
+                        .iter_mut()
+                        .map(|surface| surface.acquire(&self.instance, &self.device));
+                    let Some(frames) = self
+                        .surface_retry
+                        .collect_slices(frames, self.window.as_deref())
+                    else {
                         return;
                     };
                     for (frame, &index) in frames.into_iter().zip(&overlays) {
@@ -454,7 +568,7 @@ impl RenderCore {
             let mut placements = Vec::new();
             let mut overlays_after = Vec::new();
             let graph = if graph.has_platform_views() {
-                let slices = graph.platform_view_slices();
+                let slices = graph.platform_view_slices(self.graphics.scene_blend_space());
                 let overlays = slices.overlays_after();
                 if slices.draws.iter().any(|slice| slice.samples_native_scene) {
                     warn!("Compost cannot sample across a DOM platform-view boundary");
@@ -463,12 +577,13 @@ impl RenderCore {
                     warn!(%error, "Failed to prepare Web scene slices");
                     graph
                 } else {
-                    let frames: Option<Vec<_>> = self.web_slice_surfaces[..overlays.len()]
-                        .iter()
-                        .map(|surface| acquire_scene_slice(surface))
-                        .collect();
-                    let Some(frames) = frames else {
-                        warn!("Dropping incomplete Web platform-view frame");
+                    let frames = self.web_slice_surfaces[..overlays.len()]
+                        .iter_mut()
+                        .map(|surface| surface.acquire(&self.instance, &self.device));
+                    let Some(frames) = self
+                        .surface_retry
+                        .collect_slices(frames, self.window.as_deref())
+                    else {
                         return;
                     };
                     for (frame, &index) in frames.into_iter().zip(&overlays) {
@@ -508,6 +623,7 @@ impl RenderCore {
 
         let present_start = Instant::now();
         self.queue.present(output_frame);
+        self.surface_retry = SurfaceRetry::default();
         #[cfg(target_os = "ios")]
         drop(ios_transaction);
         #[cfg(target_os = "macos")]
@@ -536,7 +652,7 @@ impl RenderCore {
     ) {
         let slices = graph
             .has_platform_views()
-            .then(|| graph.platform_view_slices());
+            .then(|| graph.platform_view_slices(self.graphics.scene_blend_space()));
         let slices = slices.filter(|slices| {
             if slices.draws.iter().any(|slice| slice.samples_native_scene) {
                 warn!("Compost cannot sample across a native platform-view boundary");
@@ -579,20 +695,19 @@ impl RenderCore {
                 (slices.views.as_slice(), graph.platform_input_blockers())
             });
             host.update(views, blockers, &overlays, slot);
+            self.surface_retry = SurfaceRetry::default();
             return;
         }
-        let frames: Option<Vec<_>> = self.android_slice_surfaces[..count]
-            .iter()
-            .map(|slots| match &slots[slot].output {
-                AndroidSliceOutput::Wgpu(surface) => acquire_scene_slice(surface),
+        let frames = self.android_slice_surfaces[..count]
+            .iter_mut()
+            .map(|slots| match &mut slots[slot].output {
+                AndroidSliceOutput::Wgpu(surface) => surface.acquire(&self.instance, &self.device),
                 AndroidSliceOutput::Egl(_) => unreachable!("EGL slices are already handled"),
-            })
-            .collect();
-        let Some(frames) = frames else {
-            warn!("Dropping incomplete Android platform-view frame");
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
+            });
+        let Some(frames) = self
+            .surface_retry
+            .collect_slices(frames, self.window.as_deref())
+        else {
             return;
         };
         let acquire = acquire_start.elapsed();
@@ -619,6 +734,7 @@ impl RenderCore {
             acquire,
         );
         self.queue.present(base);
+        self.surface_retry = SurfaceRetry::default();
         let (views, blockers) = slices.as_ref().map_or((&[][..], &[][..]), |slices| {
             (slices.views.as_slice(), graph.platform_input_blockers())
         });
@@ -714,6 +830,11 @@ impl RenderCore {
             Px(texture_size.width as i32),
             Px(texture_size.height as i32),
         );
+        let upload_generation = self.graphics.upload_generation();
+        if self.previous_upload_generation != upload_generation {
+            self.previous_graph = None;
+            self.previous_upload_generation = upload_generation;
+        }
         let damage = graph.damage_since(self.previous_graph.as_ref());
         let local_graph = damage
             .and_then(|damage| damage.intersection(&target_rect))
@@ -753,6 +874,7 @@ impl RenderCore {
                         .filter(|_| local_graph.is_none()),
                 ),
                 texture_size,
+                self.graphics.scene_blend_space(),
                 (!full_redraw).then_some(damage),
             )
         } else {
@@ -763,10 +885,6 @@ impl RenderCore {
             &self.device,
             &self.queue,
             pass_graph.draws_mut(),
-            [
-                self.draw_config.width as f32,
-                self.draw_config.height as f32,
-            ],
         );
         let build_passes = build_start.elapsed();
 
@@ -796,9 +914,7 @@ impl RenderCore {
             pipelines: &mut self.pipelines,
             blit: &self.blit,
         };
-        if (!full_redraw && damage.width > Px::ZERO && damage.height > Px::ZERO)
-            || (full_redraw && pass_graph.passes().is_empty())
-        {
+        if !full_redraw && damage.width > Px::ZERO && damage.height > Px::ZERO {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Damage Clear Pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -814,23 +930,17 @@ impl RenderCore {
                         .map(|_| &state.targets.offscreen),
                     depth_slice: None,
                     ops: wgpu::Operations {
-                        load: if full_redraw {
-                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-                        } else {
-                            wgpu::LoadOp::Load
-                        },
+                        load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
             });
-            if !full_redraw {
-                pass.set_pipeline(&state.blit.clear_pipeline);
-                set_scissor_rect_from_pxrect(&mut pass, damage);
-                pass.draw(0..3, 0..1);
-                if state.targets.msaa_view.is_some() {
-                    set_scissor_rect_from_pxrect(&mut pass, target_rect);
-                }
+            pass.set_pipeline(&state.blit.clear_pipeline);
+            set_scissor_rect_from_pxrect(&mut pass, damage);
+            pass.draw(0..3, 0..1);
+            if state.targets.msaa_view.is_some() {
+                set_scissor_rect_from_pxrect(&mut pass, target_rect);
             }
         }
         state.pipelines.drawer.pipeline_registry.begin_all_frames(
@@ -843,17 +953,103 @@ impl RenderCore {
         let mut filtered_scene = None;
         let mut scene_written = !full_redraw;
         let mut clip_stack: SmallVec<[PxRect; 16]> = SmallVec::new();
-        for pass in pass_graph.iter_passes() {
+        let mut masks = Vec::<alpha_mask::MaskLayer>::new();
+        let mut parent_clip_stacks = Vec::new();
+        let mut blur_candidate = None;
+        let mut single_blur_draw = false;
+        if let Some(pipeline) = state.blit.alpha_mask.get() {
+            pipeline.evict_idle_blur(current_frame);
+        }
+        let mut passes = pass_graph.iter_passes().peekable();
+        while let Some(pass) = passes.next() {
             let timing = tracing::enabled!(tracing::Level::DEBUG).then(Instant::now);
-            Self::execute_render_pass(
-                &mut state,
-                &mut encoder,
-                &mut filtered_scene,
-                &mut scene_written,
-                pass,
-                &mut clip_stack,
-                damage,
-            );
+            match pass {
+                RenderPassRef::AlphaMaskPush(geometry, stops) => {
+                    filtered_scene = None;
+                    blur_candidate = None;
+                    single_blur_draw = masks.is_empty()
+                        && clip_stack.is_empty()
+                        && matches!(stops, crate::render::AlphaMask::Blur { .. });
+                    let (parent, viewport_size) = masks.last().map_or(
+                        (state.targets, state.target_size()), |layer| (&layer.targets, layer.viewport_size),
+                    );
+                    let layer = alpha_mask::MaskLayer::new(state.graphics, parent, viewport_size, geometry, stops);
+                    if stops == crate::render::AlphaMask::Transformed {
+                        let mut shapes = Vec::new();
+                        state.pipelines.clipper.exchange_stack(&mut shapes);
+                        parent_clip_stacks.push((std::mem::take(&mut clip_stack), shapes));
+                    }
+                    masks.push(layer);
+                }
+                RenderPassRef::AlphaMaskPop => {
+                    filtered_scene = None;
+                    let Some(layer) = masks.pop() else {
+                        debug_assert!(false, "unbalanced masked layer");
+                        continue;
+                    };
+                    if layer.transformed() {
+                        let (clips, mut shapes) = parent_clip_stacks.pop().expect("rotated layer clips");
+                        clip_stack = clips;
+                        state.pipelines.clipper.exchange_stack(&mut shapes);
+                    }
+                    let (targets, written, viewport_size, parent_damage) = match masks.last_mut() {
+                        Some(parent) => (
+                            &parent.targets, &mut parent.written, parent.viewport_size,
+                            PxRect::from_position_size(PxPosition::ZERO, parent.viewport_size),
+                        ),
+                        None => (state.targets, &mut scene_written, state.target_size(), damage),
+                    };
+                    if layer.written && layer.composite(
+                        state.graphics, state.device, &state.blit.alpha_mask,
+                        targets, viewport_size, &mut encoder, parent_damage, !*written, &state.pipelines.clipper, &clip_stack,
+                        blur_candidate.take(), current_frame,
+                    ) {
+                        *written = true;
+                    }
+                }
+                _ => match masks.last_mut() {
+                    Some(layer) => {
+                        blur_candidate = match pass {
+                            RenderPassRef::Draw { draws: [DrawOrClip::Draw(draw)], reads_scene: false }
+                                if single_blur_draw
+                                    && draw.command.has_identical_pixels(draw.command) => Some(draw),
+                            _ => None,
+                        };
+                        single_blur_draw = false;
+                        let reused = matches!(passes.peek(), Some(RenderPassRef::AlphaMaskPop))
+                            && blur_candidate.is_some_and(|draw| {
+                                layer.reuse_blur(state.graphics, &state.blit.alpha_mask, draw, current_frame)
+                            });
+                        if !reused {
+                            let bounds = PxRect::from_position_size(PxPosition::ZERO, layer.viewport_size);
+                            let local_config = (bounds.width.positive() != state.config.width
+                                || bounds.height.positive() != state.config.height).then(|| {
+                                let mut config = state.config.clone();
+                                config.width = bounds.width.positive();
+                                config.height = bounds.height.positive();
+                                config
+                            });
+                            let mut isolated = RenderCoreFrameState {
+                                targets: &layer.targets,
+                                pipelines: &mut *state.pipelines,
+                                graphics: state.graphics,
+                                device: state.device,
+                                queue: state.queue,
+                                config: local_config.as_ref().unwrap_or(state.config),
+                                blit: state.blit,
+                            };
+                            Self::execute_render_pass(
+                                &mut isolated, &mut encoder, &mut filtered_scene,
+                                &mut layer.written, pass, &mut clip_stack, bounds,
+                            );
+                        }
+                    }
+                    None => Self::execute_render_pass(
+                        &mut state, &mut encoder, &mut filtered_scene,
+                        &mut scene_written, pass, &mut clip_stack, damage,
+                    ),
+                },
+            }
             #[cfg(all(feature = "profiling", not(target_arch = "wasm32")))]
             if let Some(timing) = &mut self.gpu_timing {
                 timing.mark(&mut encoder, || match pass {
@@ -861,6 +1057,8 @@ impl RenderCore {
                         format!("Draw reads_scene={reads_scene}")
                     }
                     RenderPassRef::Compute(_) => "Compute".to_owned(),
+                    RenderPassRef::AlphaMaskPush(..) => "Alpha mask begin".to_owned(),
+                    RenderPassRef::AlphaMaskPop => "Alpha mask composite".to_owned(),
                 });
             }
             if let Some(timing) = timing {
@@ -871,18 +1069,23 @@ impl RenderCore {
                 );
             }
         }
+        drop(passes);
+        debug_assert!(masks.is_empty());
         drop(filtered_scene);
+        if !scene_written {
+            clear_scene_targets(&mut encoder, state.targets);
+        }
 
-        RenderCore::blit_to_view(BlitParams {
-            encoder: &mut encoder,
-            device: state.device,
-            source: &state.targets.offscreen,
-            target: output_view,
-            bind_group_layout: &state.blit.bind_group_layout,
-            sampler: &state.blit.sampler,
-            pipeline: &state.blit.present_pipeline,
-            source_origin: PxPosition::ZERO,
-        });
+        let viewport = self.viewport;
+        #[cfg(target_os = "windows")]
+        let viewport = if self.compositor_scales_scene {
+            crate::renderer::viewport::SurfaceViewport::physical(viewport.raster)
+        } else {
+            viewport
+        };
+        state.blit.present(
+            &mut encoder, state.device, &state.targets.offscreen, output_view, viewport,
+        );
         #[cfg(feature = "debug-dirty-overlay")]
         Self::render_dirty_overlay(
             &mut encoder,
@@ -1045,7 +1248,14 @@ impl RenderCore {
         damage: PxRect,
     ) {
         match pass {
+            RenderPassRef::AlphaMaskPush(..) | RenderPassRef::AlphaMaskPop => {
+                unreachable!("layer boundaries are consumed by the frame compositor");
+            }
             RenderPassRef::Compute(items) => {
+                if !*scene_written {
+                    clear_scene_targets(encoder, state.targets);
+                    *scene_written = true;
+                }
                 if let Some(filtered) = Self::filter_scene(state, encoder, items) {
                     *filtered_scene = Some(filtered);
                 }
@@ -1057,15 +1267,18 @@ impl RenderCore {
                 let target_size = state.target_size();
                 let sample_copy;
                 let sampled = if reads_scene {
+                    if !*scene_written {
+                        clear_scene_targets(encoder, state.targets);
+                        *scene_written = true;
+                    }
                     Some(match filtered_scene.as_ref() {
-                        Some(FilteredScene { texture, rect }) => (&**texture, *rect),
+                        Some(FilteredScene { texture, rect }) => (&**texture, *rect, crate::render::SceneBlendSpace::Linear),
                         None => {
-                            let rect =
-                                scene_sampling_rect(draws, target_size).unwrap_or_else(|| {
-                                    PxRect::from_position_size(PxPosition::ZERO, target_size)
-                                });
+                            let blend_space = state.graphics.scene_blend_space();
+                            let rect = scene_sampling_rect(draws, target_size, blend_space)
+                                .unwrap_or_else(|| PxRect::from_position_size(PxPosition::ZERO, target_size));
                             sample_copy = Self::copy_scene_region(state, encoder, rect);
-                            (&*sample_copy, rect)
+                            (&*sample_copy, rect, blend_space)
                         }
                     })
                 } else {
@@ -1124,22 +1337,31 @@ impl RenderCore {
         encoder: &mut wgpu::CommandEncoder,
         rect: PxRect,
     ) -> ScratchTexture {
+        Self::copy_target_region(state.graphics, state.targets.offscreen.texture(), encoder, rect)
+    }
+
+    pub(super) fn copy_target_region(
+        graphics: &crate::render::GraphicsDevice,
+        source: &wgpu::Texture,
+        encoder: &mut wgpu::CommandEncoder,
+        rect: PxRect,
+    ) -> ScratchTexture {
         let size = wgpu::Extent3d {
             width: rect.width.positive(),
             height: rect.height.positive(),
             depth_or_array_layers: 1,
         };
-        let texture = state.graphics.scratch_texture(ScratchTextureDescriptor {
+        let texture = graphics.scratch_texture(ScratchTextureDescriptor {
             width: size.width,
             height: size.height,
-            format: state.config.format,
+            format: source.format(),
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             sample_count: 1,
             fit: ScratchFit::Approx,
         });
         encoder.copy_texture_to_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: state.targets.offscreen.texture(),
+                texture: source,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
                     x: rect.x.positive(),
@@ -1191,8 +1413,7 @@ impl RenderCore {
             device: state.device,
             source: &state.targets.offscreen,
             target: &front,
-            bind_group_layout: &state.blit.bind_group_layout,
-            sampler: &state.blit.sampler,
+            blit: state.blit,
             pipeline: &state.blit.pipeline_rgba,
             source_origin: origin,
         });
@@ -1202,22 +1423,6 @@ impl RenderCore {
             y: rect.y - region.y,
             ..rect
         };
-        let items: Vec<ComputePlanItem<'_>> = items
-            .iter()
-            .map(|item| ComputePlanItem {
-                command: item.command,
-                geometry: DrawGeometry::new(
-                    item.geometry.local_size,
-                    LocalToWindow::new(
-                        item.geometry.local_to_window.scale(),
-                        item.geometry.local_to_window.translation() - origin,
-                    )
-                    .expect("finite compute geometry"),
-                ),
-                target_rect: translate(item.target_rect),
-                sampling_rect: translate(item.sampling_rect),
-            })
-            .collect();
         let extent = wgpu::Extent3d {
             width: descriptor.width,
             height: descriptor.height,
@@ -1233,19 +1438,27 @@ impl RenderCore {
             // Items in one batch read the same input, so their reads must not
             // depend on each other's writes.
             while let Some(item) = items.get(cursor) {
+                let sampling_rect = translate(item.sampling_rect);
                 if item.command.as_any().type_id() != type_id
                     || (!batch.is_empty()
                         && sampling
                             .iter()
-                            .any(|rect| rects_overlap(*rect, item.sampling_rect)))
+                            .any(|rect| rects_overlap(*rect, sampling_rect)))
                 {
                     break;
                 }
-                sampling.push(item.sampling_rect);
+                sampling.push(sampling_rect);
                 batch.push(ErasedComputeBatchItem {
                     command: item.command,
-                    geometry: item.geometry,
-                    target_area: item.target_rect,
+                    geometry: DrawGeometry::new(
+                        item.geometry.local_size,
+                        LocalToWindow::new(
+                            item.geometry.local_to_window.scale(),
+                            item.geometry.local_to_window.translation() - origin,
+                        )
+                        .expect("finite compute geometry"),
+                    ),
+                    target_area: translate(item.target_rect),
                 });
                 cursor += 1;
             }
@@ -1290,26 +1503,24 @@ impl RenderCore {
             device,
             source,
             target,
-            bind_group_layout,
-            sampler,
+            blit,
             pipeline,
             source_origin,
         } = params;
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            layout: bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(source),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-            ],
-            label: Some("Blit Bind Group"),
-        });
+        let group = blit.source_group(device, source, &blit.sampler, &blit.full_source);
+        Self::blit_bound(encoder, target, pipeline, &group, [
+            -source_origin.x, -source_origin.y,
+            source.texture().width() as f32, source.texture().height() as f32,
+        ]);
+    }
 
+    fn blit_bound(
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        pipeline: &wgpu::RenderPipeline,
+        source: &wgpu::BindGroup,
+        viewport: [f32; 4],
+    ) {
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Blit Pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1328,17 +1539,9 @@ impl RenderCore {
         });
 
         rpass.set_pipeline(pipeline);
-        rpass.set_bind_group(0, &bind_group, &[]);
-        // Mapping the whole source onto a shifted viewport copies texels one to
-        // one starting at `source_origin`.
-        rpass.set_viewport(
-            -source_origin.x,
-            -source_origin.y,
-            source.texture().width() as f32,
-            source.texture().height() as f32,
-            0.0,
-            1.0,
-        );
+        rpass.set_bind_group(0, source, &[]);
+        let [x, y, width, height] = viewport;
+        rpass.set_viewport(x, y, width, height, 0.0, 1.0);
         rpass.draw(0..3, 0..1);
     }
 
@@ -1382,22 +1585,6 @@ impl RenderCore {
     }
 }
 
-#[cfg(any(
-    target_os = "android",
-    target_os = "ios",
-    target_os = "macos",
-    target_os = "windows",
-    target_os = "linux",
-    target_family = "wasm"
-))]
-fn acquire_scene_slice(surface: &wgpu::Surface<'_>) -> Option<wgpu::SurfaceTexture> {
-    match surface.get_current_texture() {
-        wgpu::CurrentSurfaceTexture::Success(frame)
-        | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => Some(frame),
-        _ => None,
-    }
-}
-
 fn rects_overlap(a: PxRect, b: PxRect) -> bool {
     let a_left = a.x.0;
     let a_top = a.y.0;
@@ -1410,6 +1597,22 @@ fn rects_overlap(a: PxRect, b: PxRect) -> bool {
     let b_bottom = b_top + b.height.0;
 
     !(a_right <= b_left || b_right <= a_left || a_bottom <= b_top || b_bottom <= a_top)
+}
+
+fn clear_scene_targets(encoder: &mut wgpu::CommandEncoder, targets: &FrameTargets) {
+    let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("Clear scene"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: targets.msaa_view.as_ref().unwrap_or(&targets.offscreen),
+            resolve_target: targets.msaa_view.as_ref().map(|_| &targets.offscreen),
+            depth_slice: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    });
 }
 
 fn render_current_pass(params: RenderPassParams<'_, '_>) {
@@ -1479,9 +1682,12 @@ fn render_current_pass(params: RenderPassParams<'_, '_>) {
     let scene = scene.unwrap_or((
         write_target,
         PxRect::from_position_size(PxPosition::ZERO, target_size),
+        graphics.scene_blend_space(),
     ));
     let mut buffer: SmallVec<[(&dyn DrawCommand, DrawGeometry); 16]> = SmallVec::new();
     let mut last_command_type_id = None;
+    let mut circular_clip = None;
+    let mut batch_clip = None;
     let mut current_batch_draw_rect: Option<PxRect> = None;
     macro_rules! flush {
         () => {
@@ -1498,6 +1704,7 @@ fn render_current_pass(params: RenderPassParams<'_, '_>) {
                     scene,
                     target_size,
                     clip_stack: clip_stack.as_slice(),
+                    circular_clip: batch_clip,
                     current_batch_draw_rect: &mut current_batch_draw_rect,
                     damage,
                 },
@@ -1517,11 +1724,19 @@ fn render_current_pass(params: RenderPassParams<'_, '_>) {
                         clip_stack.push(rect);
                         clipper.push(&mut rpass, target_size, None);
                     }
-                    ClipOps::ShapePush { region, index } => {
+                    ClipOps::CircularPush(rect, clip) => {
+                        clip_stack.push(rect);
+                        circular_clip = Some((clip_stack.len(), clip));
+                        clipper.push(&mut rpass, target_size, None);
+                    }
+                    ClipOps::ShapePush { region, index, .. } => {
                         clip_stack.push(region.bounds());
                         clipper.push(&mut rpass, target_size, Some(index));
                     }
                     ClipOps::Pop => {
+                        if circular_clip.is_some_and(|(depth, _)| depth == clip_stack.len()) {
+                            circular_clip = None;
+                        }
                         clip_stack.pop();
                         clipper.pop(&mut rpass, target_size);
                     }
@@ -1535,9 +1750,16 @@ fn render_current_pass(params: RenderPassParams<'_, '_>) {
             continue;
         }
 
-        if !can_merge_into_batch(&last_command_type_id, cmd.type_id) && !buffer.is_empty() {
+        let command_clip = circular_clip
+            .filter(|_| cmd.command.supports_circular_clip())
+            .map(|(_, clip)| clip);
+        if !buffer.is_empty()
+            && (!can_merge_into_batch(&last_command_type_id, cmd.type_id)
+                || batch_clip != command_clip)
+        {
             flush!();
         }
+        batch_clip = command_clip;
         buffer.push((cmd.command, cmd.geometry));
         last_command_type_id = Some(cmd.type_id);
         current_batch_draw_rect = Some(merge_batch_rect(current_batch_draw_rect, cmd.draw_rect));
@@ -1579,6 +1801,7 @@ fn submit_buffered_commands(
         scene,
         target_size,
         clip_stack,
+        circular_clip,
         current_batch_draw_rect,
         damage,
     } = params;
@@ -1598,6 +1821,8 @@ fn submit_buffered_commands(
                 render_pass: rpass,
                 scene_texture_view: scene.0,
                 scene_rect: scene.1,
+                scene_sample_space: scene.2,
+                circular_clip,
                 clip_rect: Some(
                     current_clip_rect
                         .and_then(|clip| clip.intersection(&damage))
@@ -1687,14 +1912,18 @@ fn merge_batch_rect(current: Option<PxRect>, next: PxRect) -> PxRect {
     current.map(|dr| dr.union(&next)).unwrap_or(next)
 }
 
-fn scene_sampling_rect(commands: &[DrawOrClip<'_>], target_size: PxSize) -> Option<PxRect> {
+fn scene_sampling_rect(
+    commands: &[DrawOrClip<'_>],
+    target_size: PxSize,
+    blend_space: SceneBlendSpace,
+) -> Option<PxRect> {
     let target = PxRect::new(Px::ZERO, Px::ZERO, target_size.width, target_size.height);
     let mut captured = None;
     for command in commands {
         let DrawOrClip::Draw(command) = command else {
             continue;
         };
-        let rect = match command.command.sample_region()? {
+        let rect = match command.command.sample_region_in(blend_space)? {
             SampleRegion::Global => return Some(target),
             SampleRegion::Absolute(rect) => rect,
             SampleRegion::PaddedLocal(padding) => {
@@ -1711,6 +1940,105 @@ fn scene_sampling_rect(commands: &[DrawOrClip<'_>], target_size: PxSize) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slice_acquisition_releases_partial_frames_and_waits_for_a_complete_transaction() {
+        use std::rc::Rc;
+
+        let mut retry = SurfaceRetry::default();
+        let primary = Rc::new(());
+        let previous = Rc::downgrade(&primary);
+        let failed = [Ok(primary), Err(wgpu::SurfaceStatus::Timeout)];
+        assert!(retry.collect_slices(failed.into_iter(), None).is_none());
+        assert!(previous.upgrade().is_none());
+        let deadline = retry
+            .deadline
+            .expect("a dropped incomplete frame needs another wake");
+        let failed = [Ok(()), Err(wgpu::SurfaceStatus::Lost)];
+        assert!(retry.collect_slices(failed.into_iter(), None).is_none());
+        assert_eq!(retry.deadline, Some(deadline));
+        assert_eq!(retry.next_deadline(deadline), Some(deadline));
+        let frames = [Ok("primary"), Ok("overlay")];
+        assert_eq!(
+            retry.collect_slices(frames.into_iter(), None).unwrap(),
+            ["primary", "overlay"]
+        );
+    }
+
+    #[test]
+    fn slice_acquisition_validation_and_occlusion_cancel_transient_wakes() {
+        for error in [
+            wgpu::SurfaceStatus::Occluded,
+            wgpu::SurfaceStatus::Validation,
+        ] {
+            let mut retry = SurfaceRetry::default();
+            assert!(retry.failed(Instant::now()));
+            assert!(
+                retry
+                    .collect_slices([Ok(()), Err(error)].into_iter(), None)
+                    .is_none()
+            );
+            assert!(retry.next_deadline(Instant::now()).is_none());
+        }
+    }
+
+    #[test]
+    fn repeated_surface_failures_schedule_one_bounded_retry_deadline_at_a_time() {
+        let mut retry = SurfaceRetry::default();
+        let mut now = Instant::now();
+        assert!(retry.failed(now));
+        assert_eq!(retry.next_deadline(now), Some(now + Duration::from_millis(32)));
+        for delay_ms in [32, 64, 128, 256, 512, 1024, 1024] {
+            assert!(!retry.failed(now));
+            let due = now + Duration::from_millis(delay_ms);
+            assert_eq!(retry.next_deadline(now), Some(due));
+            assert_eq!(retry.next_deadline(due), Some(due));
+            assert_eq!(retry.next_deadline(due), None);
+            now = due;
+        }
+    }
+
+    #[cfg(all(feature = "headless", not(target_family = "wasm")))]
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn presentation_filters_the_active_raster_and_clips_at_the_client_origin() {
+        use winit::dpi::{PhysicalPosition, PhysicalSize};
+
+        let session = crate::RuntimeSession::new();
+        let _scope = session.enter();
+        let client = PhysicalSize::new(2, 4);
+        let mut core = pollster::block_on(RenderCore::new_offscreen_with_blend_space(
+            client, wgpu::TextureFormat::Rgba8Unorm, 1,
+            crate::renderer::DEFAULT_MAX_NON_SAMPLER_BINDINGS, crate::render::SceneBlendSpace::Srgb,
+        ));
+        core.viewport = crate::renderer::viewport::SurfaceViewport {
+            scene: PhysicalSize::new(3, 2),
+            raster: PhysicalSize::new(3, 2),
+            layer: PhysicalSize::new(3, 4),
+            origin: PhysicalPosition::new(-1, 0),
+        };
+        core.resize_surface();
+        let source = &core.targets.offscreen;
+        let extent = source.texture().size();
+        let mut pixels = vec![255; (extent.width * extent.height * 4) as usize];
+        for y in 0..2 {
+            for x in 0..3 {
+                let i = ((y * extent.width + x) * 4) as usize;
+                pixels[i..i+4].copy_from_slice(&[x as u8 * 32, y as u8 * 252, 0, 255]);
+            }
+        }
+        core.queue.write_texture(source.texture().as_image_copy(), &pixels,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(extent.width * 4), rows_per_image: None },
+            extent,
+        );
+        let mut encoder = core.device.create_command_encoder(&Default::default());
+        core.blit.present(&mut encoder, &core.device, source, core.offscreen_copy(), core.viewport);
+        core.queue.submit(Some(encoder.finish()));
+        let pixels = core.read_offscreen_rgba().unwrap();
+        for (row, green) in pixels.chunks_exact(8).zip([0, 63, 189, 252]) {
+            assert_eq!(row, [32, green, 0, 255, 64, green, 0, 255]);
+        }
+    }
 
     #[cfg(all(feature = "headless", not(target_family = "wasm")))]
     #[test]
@@ -1767,16 +2095,8 @@ mod tests {
                     extent,
                 );
                 let mut encoder = core.device.create_command_encoder(&Default::default());
-                RenderCore::blit_to_view(BlitParams {
-                    encoder: &mut encoder,
-                    device: &core.device,
-                    source: &core.targets.offscreen,
-                    target: core.offscreen_copy(),
-                    bind_group_layout: &core.blit.bind_group_layout,
-                    sampler: &core.blit.sampler,
-                    pipeline: &core.blit.present_pipeline,
-                    source_origin: PxPosition::ZERO,
-                });
+                core.blit.present(&mut encoder, &core.device, &core.targets.offscreen,
+                    core.offscreen_copy(), core.viewport);
                 core.queue.submit(Some(encoder.finish()));
                 let output = core
                     .read_offscreen_rgba()
@@ -1854,8 +2174,7 @@ mod tests {
                 device: &core.device,
                 source: &core.targets.offscreen,
                 target,
-                bind_group_layout: &core.blit.bind_group_layout,
-                sampler: &core.blit.sampler,
+                blit: &core.blit,
                 pipeline,
                 source_origin: PxPosition::ZERO,
             });
@@ -2031,7 +2350,7 @@ mod tests {
             sampled_draw(&absolute, PxPosition::ZERO),
         ];
         assert_eq!(
-            scene_sampling_rect(&commands, PxSize::new(Px(400), Px(400))),
+            scene_sampling_rect(&commands, PxSize::new(Px(400), Px(400)), SceneBlendSpace::Linear),
             Some(PxRect::new(Px(90), Px(90), Px(230), Px(70)))
         );
     }
@@ -2046,7 +2365,7 @@ mod tests {
             PxPosition::from_f32_xy(100.25, 200.75),
         )];
         assert_eq!(
-            scene_sampling_rect(&commands, PxSize::new(Px(400), Px(400))),
+            scene_sampling_rect(&commands, PxSize::new(Px(400), Px(400)), SceneBlendSpace::Linear),
             Some(PxRect::new(Px(90), Px(190), Px(71), Px(71)))
         );
     }
@@ -2058,7 +2377,7 @@ mod tests {
         let local = SampleCommand(Some(SampleRegion::uniform_padding_local(Px(10))));
         let commands = [sampled_draw(&local, PxPosition::from_f32_xy(-5.25, -6.75))];
         assert_eq!(
-            scene_sampling_rect(&commands, PxSize::new(Px(400), Px(400))),
+            scene_sampling_rect(&commands, PxSize::new(Px(400), Px(400)), SceneBlendSpace::Linear),
             Some(PxRect::new(Px::ZERO, Px::ZERO, Px(55), Px(54)))
         );
     }
@@ -2074,14 +2393,14 @@ mod tests {
                     &SampleCommand(Some(SampleRegion::Global)),
                     PxPosition::ZERO
                 )],
-                target_size
+                target_size, SceneBlendSpace::Linear,
             ),
             Some(PxRect::new(Px::ZERO, Px::ZERO, Px(400), Px(400)))
         );
         assert_eq!(
             scene_sampling_rect(
                 &[sampled_draw(&SampleCommand(None), PxPosition::ZERO)],
-                target_size
+                target_size, SceneBlendSpace::Linear,
             ),
             None
         );

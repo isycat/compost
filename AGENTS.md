@@ -1,12 +1,18 @@
 # Compost engineering instructions
 
+Read the [original project specification](docs/project-specification.md) and the [specification update](docs/project-specification-update.md) before reviewing architecture, assessing parity, or proposing source imports. Apply the update where it refines the original.
+
+Use Cranpose and FerroUI as acquisition references and Cranpose IDEA as a tooling reference. Inspect the actual source, dependency manifests, licenses, and pinned revisions. Verify that Compost lacks the capability before proposing a port. Record findings, decisions, and deferred candidates in the project documentation. Keep Compose Multiplatform as the sole framework and public testing API benchmark.
+
+Preserve the Compost composition runtime, ordinary Rust builders, and independent renderer. Treat Material 3 Expressive, accessibility, renderer reliability, and regression testing as core requirements. Keep bare-metal and MCU work out of scope. Use reproducible baselines and before-and-after measurements for performance and binary size work.
+
 Build Compost as a native, reactive and declarative Rust framework. Compose Multiplatform is the benchmark for developer experience and application functionality. Preserve ordinary Rust syntax, fluent builders, automatic state observation, Skia-independent GPU rendering and all six target platforms. Keep platform-specific code in framework integrations. Use the selective review process in [UPSTREAM.md](UPSTREAM.md).
 
 Material 3 is the default for official controls, generated templates and examples. Keep Material 3 Expressive first-class. Let each application choose typography, spacing, control density and layout appropriate to its workflows, window sizes and input modes. Preserve accessible target sizes, focus states, contrast and user font scaling. Keep foundation APIs independent of design systems.
 
 Validate changed behavior and document checked targets, outstanding risks and evidence. Keep implementation, architecture, parity assessment and roadmap aligned.
 
-For framework changes, build a fresh Windows executable of the windowed component gallery. Stage it as `target/manual-test/compost-gallery.exe` and link it in the handoff so it can be opened for manual testing. Report any build or launch failure.
+For framework changes, build the windowed component gallery in the Windows release profile and link the existing Cargo output at `target/release/example.exe`. If Windows locks the file, report that the running gallery must close before rebuilding. Keep project scratch files and build outputs in the repository's `target` directory. Extra handoff copies and project scratch files in AppData or elsewhere outside the checkout need explicit user authorization. Report any build or launch failure.
 
 This document defines how You should assist in the Compost project to ensure code and documentation are consistent with project architecture, style, and best practices.
 

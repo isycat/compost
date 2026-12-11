@@ -26,7 +26,7 @@ impl Observer {
             .append_child(&probe)?;
         let session = crate::RuntimeSession::current()
             .ok_or("UI session unavailable")?
-            .run(crate::dispatcher::register_current);
+            .run(crate::dispatcher::current_session);
         let callback = Closure::new(move |_event: Event| {
             crate::dispatcher::dispatch_to_session(session, || {});
         });

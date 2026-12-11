@@ -218,6 +218,53 @@ fn click(renderer: &mut UiTest, point: PxPosition) {
     renderer.frames(8);
 }
 
+#[test]
+fn icon_action_centers_replacement_content_and_disables_repeat_activation() {
+    let ui = UiTest::new().viewport(120, 80);
+    let activations = ui.state(0);
+    let mut ui = ui.content(move || {
+        material_theme().child(move || {
+            boxed().children(move || {
+                let busy = activations.get() > 0;
+                icon_button()
+                    .outlined()
+                    .show_border(false)
+                    .enabled(!busy)
+                    .modifier(Modifier::new().size(Dp(24.0), Dp(24.0)))
+                    .accessibility_label("Capture")
+                    .on_click(move || activations.with_mut(|count| *count += 1))
+                    .child(move || {
+                        let label = if busy { "Progress" } else { "Camera" };
+                        spacer().modifier(Modifier::new().size(Dp(18.0), Dp(18.0)).semantics(
+                            compost_foundation::modifier::SemanticsArgs {
+                                label: Some(label.into()),
+                                ..Default::default()
+                            },
+                        ));
+                    });
+            });
+        });
+    });
+    ui.frame();
+    let action_bounds = ui.accessibility_node("Capture").1.bounds().unwrap();
+    let icon_bounds = ui.accessibility_node("Camera").1.bounds().unwrap();
+    assert_eq!(icon_bounds.width(), 18.0);
+    assert_eq!(icon_bounds.height(), 18.0);
+    assert_eq!(center(icon_bounds), center(action_bounds));
+    click(&mut ui, center(action_bounds));
+    assert_eq!(activations.get(), 1);
+    assert_eq!(
+        ui.accessibility_node("Progress").1.bounds(),
+        Some(icon_bounds)
+    );
+    assert_eq!(
+        ui.accessibility_node("Capture").1.bounds(),
+        Some(action_bounds)
+    );
+    click(&mut ui, center(action_bounds));
+    assert_eq!(activations.get(), 1);
+}
+
 fn check_geometry(scale: f64) {
     let width = (600.0 * scale) as u32;
     let height = (600.0 * scale) as u32;

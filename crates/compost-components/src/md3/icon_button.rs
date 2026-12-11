@@ -6,7 +6,7 @@
 //! controls.
 use compost_foundation::modifier::{InteractionState, InteractionVisualState, ModifierExt as _};
 use compost_ui::{
-    Callback, Color, Dp, Modifier, State,
+    Callback, Color, Dp, Modifier, RenderSlot, State,
     accesskit::{Role, Toggled},
     compost, launch, remember,
     time::Instant,
@@ -29,9 +29,9 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IconButtonVariant {
     /// Transparent container with no outline.
+    #[default]
     Standard,
     /// Primary container, or a surface container for an unselected toggle.
-    #[default]
     Filled,
     /// Secondary container with higher emphasis when selected.
     FilledTonal,
@@ -88,6 +88,15 @@ pub enum IconButtonColorStyle {
 }
 
 impl IconButtonSize {
+    /// The five Material 3 Expressive sizes, ordered from XS to XL.
+    pub const ALL: [Self; 5] = [
+        Self::ExtraSmall,
+        Self::Small,
+        Self::Medium,
+        Self::Large,
+        Self::ExtraLarge,
+    ];
+
     /// Returns the visual height, excluding minimum touch-target expansion.
     pub const fn height(self) -> Dp {
         Dp(match self {
@@ -345,13 +354,16 @@ fn resolve_colors(
 ///
 /// ## Parameters
 ///
-/// - `variant` — visual emphasis, defaulting to filled.
+/// - `variant` — visual emphasis, defaulting to standard.
 /// - `size` / `width` — visual dimensions, defaulting to small and uniform.
+/// - `animate_pressed_shape` — enable the Expressive press morph; defaults to false.
 /// - `shape_style` — round or square resting corners; selection swaps the
 ///   shapes.
 /// - `selected` — controlled toggle state; omit for an ordinary action.
 /// - `icon` — optional vector or raster icon, centered at the size's icon
 ///   dimensions.
+/// - `child` — custom centered content in place of the default icon.
+/// - `show_border` — whether the variant's outline is drawn; defaults to true.
 /// - `on_click` — activation callback; update `selected` here when using a
 ///   toggle.
 /// - `enabled` — whether activation, focus, and interaction feedback are
@@ -401,8 +413,11 @@ pub fn icon_button(
     size: Option<IconButtonSize>,
     width: Option<IconButtonWidth>,
     shape_style: Option<IconButtonShape>,
+    animate_pressed_shape: Option<bool>,
     selected: Option<bool>,
     #[prop(into)] icon: Option<Painter>,
+    child: Option<RenderSlot>,
+    show_border: Option<bool>,
     on_click: Option<Callback>,
     enabled: Option<bool>,
     modifier: Option<Modifier>,
@@ -445,7 +460,7 @@ pub fn icon_button(
             size,
             shape_style.unwrap_or_default(),
             selected.unwrap_or(false),
-            visual.is_pressed(),
+            visual.is_pressed() && animate_pressed_shape.unwrap_or(false),
         )
     };
     let motion = remember(|| IconButtonMotion::new(target));
@@ -475,7 +490,8 @@ pub fn icon_button(
     } else {
         defaults.content
     };
-    let style = if let Some(border_color) = defaults.border {
+    let style = if let Some(border_color) = defaults.border.filter(|_| show_border.unwrap_or(true))
+    {
         SurfaceStyle::FilledOutlined {
             fill_color: container,
             border_color,
@@ -506,11 +522,14 @@ pub fn icon_button(
         .on_click_optional(on_click)
         .child(move || {
             let icon = icon.clone();
+            let child = child.clone();
             boxed()
                 .modifier(Modifier::new().size(size.width(width), size.height()))
                 .alignment(Alignment::Center)
                 .children(move || {
-                    if let Some(icon) = &icon {
+                    if let Some(child) = &child {
+                        child.render();
+                    } else if let Some(icon) = &icon {
                         crate::md3::icon::icon()
                             .painter(icon.clone())
                             .size(size.icon_size());

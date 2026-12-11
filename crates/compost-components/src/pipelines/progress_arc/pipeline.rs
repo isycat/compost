@@ -1,51 +1,47 @@
 use std::sync::Arc;
 
+use bytemuck::{Pod, Zeroable};
 use compost_ui::{
     PxSize,
     render::{DrawContext, DrawablePipeline},
     wgpu::{self, include_wgsl},
 };
-use encase::ShaderType;
-use glam::{Vec2, Vec4};
 
 use crate::pipelines::{
     SharedQuad,
-    instanced::{QUAD_VERTICES, QuadPipeline, storage_layout, write_storage_instances},
+    instanced::{QUAD_VERTICES, QuadPipeline},
 };
 
 use super::command::{ProgressArcCap, ProgressArcCommand};
 
-#[derive(ShaderType, Clone, Copy, Debug, PartialEq)]
-struct ArcUniform {
-    position: Vec4,
-    color: Vec4,
-    screen_size: Vec2,
+#[repr(C)]
+#[derive(Pod, Zeroable, Clone, Copy)]
+struct ArcInstance {
+    position: [f32; 4],
+    color: [f32; 4],
+    screen_size: [f32; 2],
     stroke_width: f32,
     start_angle_degrees: f32,
     sweep_angle_degrees: f32,
     cap: u32,
-    _pad: u32,
 }
 
 /// Render pipeline for drawing circular arc strokes.
 pub struct ProgressArcPipeline {
     pipeline: wgpu::RenderPipeline,
-    bind_group_layout: wgpu::BindGroupLayout,
     quad_vertex_buffer: Arc<wgpu::Buffer>,
     quad_index_buffer: Arc<wgpu::Buffer>,
-    staging: Vec<u8>,
+    staging: Vec<ArcInstance>,
 }
 
 impl ProgressArcPipeline {
     /// Creates the arc pipeline with the provided surface configuration.
     pub fn new(
-        gpu: &wgpu::Device,
+        gpu: &compost_ui::render::GraphicsDevice,
         config: &wgpu::SurfaceConfiguration,
         pipeline_cache: Option<&wgpu::PipelineCache>,
         sample_count: u32,
     ) -> Self {
-        let bind_group_layout = storage_layout(gpu, "progress_arc_bind_group_layout");
-
         let pipeline = QuadPipeline {
             label: "Progress Arc Pipeline",
             layout_label: "Progress Arc Pipeline Layout",
@@ -55,17 +51,25 @@ impl ProgressArcPipeline {
         }
         .create(
             gpu,
-            &[Some(&bind_group_layout)],
+            &[],
             include_wgsl!("progress_arc.wgsl"),
             Some(wgpu::Face::Back),
-            QUAD_VERTICES,
+            &[
+                QUAD_VERTICES[0].clone(),
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<ArcInstance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![
+                        1 => Float32x4, 2 => Float32x4, 3 => Float32x2, 4 => Float32x3, 5 => Uint32
+                    ],
+                }),
+            ],
         );
 
         let shared_quad = SharedQuad::get(gpu);
 
         Self {
             pipeline,
-            bind_group_layout,
             quad_vertex_buffer: Arc::clone(shared_quad.vertex()),
             quad_index_buffer: Arc::clone(shared_quad.index()),
             staging: Vec::new(),
@@ -77,14 +81,14 @@ fn build_instance(
     command: &ProgressArcCommand,
     geometry: compost_ui::render::DrawGeometry,
     target_size: PxSize,
-) -> ArcUniform {
+) -> ArcInstance {
     let position = geometry.window_origin();
     let [width, height] = geometry.window_size();
     let scale = geometry.local_to_window.scale();
-    ArcUniform {
-        position: Vec4::new(position.x, position.y, width, height),
-        color: Vec4::from_array(command.color.to_array()),
-        screen_size: Vec2::new(target_size.width.to_f32(), target_size.height.to_f32()),
+    ArcInstance {
+        position: [position.x, position.y, width, height],
+        color: command.color.to_array(),
+        screen_size: [target_size.width.to_f32(), target_size.height.to_f32()],
         stroke_width: command.stroke_width_px * scale,
         start_angle_degrees: command.start_angle_degrees,
         sweep_angle_degrees: command.sweep_angle_degrees,
@@ -92,7 +96,6 @@ fn build_instance(
             ProgressArcCap::Round => 1,
             ProgressArcCap::Butt => 0,
         },
-        _pad: 0,
     }
 }
 
@@ -103,30 +106,20 @@ impl DrawablePipeline<ProgressArcCommand> for ProgressArcPipeline {
         }
 
         let target_size = context.target_size;
-        write_storage_instances(
-            &mut self.staging,
+        self.staging.clear();
+        self.staging.extend(
             context
                 .commands
                 .iter()
                 .map(|(command, geometry)| build_instance(command, *geometry, target_size)),
         );
-        let uniform_buffer = context
-            .graphics
-            .frame_buffer(wgpu::BufferUsages::STORAGE, &self.staging);
-
-        let bind_group = context
-            .graphics
-            .cached_bind_group(&wgpu::BindGroupDescriptor {
-                layout: &self.bind_group_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform_buffer.binding(),
-                }],
-                label: Some("progress_arc_bind_group"),
-            });
+        let instances = context.graphics.frame_buffer(
+            wgpu::BufferUsages::VERTEX,
+            bytemuck::cast_slice(&self.staging),
+        );
 
         context.render_pass.set_pipeline(&self.pipeline);
-        context.render_pass.set_bind_group(0, &bind_group, &[]);
+        context.render_pass.set_vertex_buffer(1, instances.slice());
         context
             .render_pass
             .set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));

@@ -23,6 +23,7 @@ struct GlassUniforms {
     border_width: f32,
     contrast: f32,
     feedback: f32,
+    scene_encoded: u32,
 };
 
 const LENS_SOURCE_OVERSCAN_SCALE: f32 = 1.06;
@@ -152,9 +153,20 @@ fn from_srgb(encoded: vec3<f32>) -> vec3<f32> {
     return select(pow(max((encoded + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), encoded / 12.92, encoded <= vec3(0.04045));
 }
 
+fn linear_backdrop(color: vec4f, encoded: bool) -> vec3f {
+    if encoded {
+        return compost_decode_srgb(color.rgb / max(color.a, 0.000001)) * color.a;
+    }
+    return color.rgb;
+}
+
+fn encoded_backdrop(color: vec4f, encoded: bool) -> vec3f {
+    return select(to_srgb(color.rgb), color.rgb, encoded);
+}
+
 fn blurred_material_backdrop(instance: GlassUniforms, uv: vec2<f32>, sigma_uv: vec2<f32>) -> vec3<f32> {
     if all(sigma_uv == vec2(0.0)) {
-        return to_srgb(textureSampleLevel(t_diffuse, s_diffuse, scene_sample_uv(instance, uv), 0.0).rgb);
+        return encoded_backdrop(textureSampleLevel(t_diffuse, s_diffuse, scene_sample_uv(instance, uv), 0.0), instance.scene_encoded != 0u);
     }
     let size = vec2<i32>(textureDimensions(t_diffuse));
     let size_f = vec2<f32>(size);
@@ -166,7 +178,7 @@ fn blurred_material_backdrop(instance: GlassUniforms, uv: vec2<f32>, sigma_uv: v
             let oy = GAUSSIAN_QUANTILES[7u * y + 6u - x];
             let offset = vec2(ox, oy) * sigma_uv;
             let point = vec2<i32>(floor(scene_sample_uv(instance, uv + offset) * size_f));
-            color += to_srgb(textureLoad(t_diffuse, point, 0).rgb);
+            color += encoded_backdrop(textureLoad(t_diffuse, point, 0), instance.scene_encoded != 0u);
         }
     }
     return color / 49.0;
@@ -239,7 +251,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         color = from_srgb(clamp(color, vec3(0.0), vec3(1.0)));
     } else {
-        color = textureSampleLevel(t_diffuse, s_diffuse, scene_sample_uv(instance, sample_uv), 0.0).rgb;
+        color = linear_backdrop(textureSampleLevel(t_diffuse, s_diffuse, scene_sample_uv(instance, sample_uv), 0.0), instance.scene_encoded != 0u);
         if tint_weight > 0.0 {
             color = mix(color, instance.tint_color.rgb, tint_weight);
         }
@@ -271,5 +283,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    return vec4(color, shape_alpha * instance.opacity);
+    return compost_scene_output(vec4(color, shape_alpha * instance.opacity));
 }

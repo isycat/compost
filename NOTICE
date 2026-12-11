@@ -4,4 +4,8 @@ Contact: shadow3aaaa@gmail.com
 
 This software is licensed under the MIT License or the Apache License, Version 2.0, at your option.
 
-No additional notices.
+Compost Components contains an elevation-shadow transfer adapted from Skia.
+See crates/compost-components/src/pipelines/shape/shape-shadow.LICENSE.
+
+Compost Components contains a glyph distance transform adapted from Skia.
+See crates/compost-components/src/canvas/distance_field/LICENSE.

@@ -20,7 +20,7 @@ use smallvec::SmallVec;
 use tracing::{debug, warn};
 
 use crate::{
-    NodeId, PxRect,
+    NodeId, Px, PxRect,
     clipboard::{self, ClipboardInput, ClipboardResponse, QueuedClipboardAction},
     cursor::{CursorEventContent, MOUSE_POINTER_ID, PointerChange},
     focus::{
@@ -64,6 +64,7 @@ pub(crate) struct LayoutSnapshotEntry {
     children: node::CachedLayoutChildren,
     pub layout_result: LayoutResult,
     pub base_placements: Option<Arc<[(u64, PxPosition)]>>,
+    pub base_text_baselines: crate::layout::TextBaselines,
     pub intrinsic_dependencies: bool,
     pub draw_layout: NodeDrawLayout,
 }
@@ -81,6 +82,7 @@ pub(crate) struct NodeDrawLayout {
     pub layers: Option<Arc<[Option<DrawLayoutBounds>]>>,
     pub base_constraint: Constraint,
     pub base_size: ComputedData,
+    pub baseline_origin: Option<Px>,
 }
 
 impl Default for NodeDrawLayout {
@@ -89,7 +91,16 @@ impl Default for NodeDrawLayout {
             layers: None,
             base_constraint: Constraint::NONE,
             base_size: ComputedData::ZERO,
+            baseline_origin: Some(Px::ZERO),
         }
+    }
+}
+
+impl NodeDrawLayout {
+    fn content_bounds(&self) -> Option<DrawLayoutBounds> {
+        self.layers.as_deref().and_then(|layers| layers.last()).copied().unwrap_or(Some(
+            DrawLayoutBounds { position: PxPosition::ZERO, size: self.base_size },
+        ))
     }
 }
 
@@ -145,6 +156,9 @@ pub(crate) fn clear_layout_snapshots() {
 }
 
 pub(crate) fn flush_pending_globally_positioned_callbacks() {
+    if CompostRuntime::with(|runtime| runtime.component_tree.constraint_input.is_some()) {
+        return;
+    }
     let invocations = CompostRuntime::with_mut(|runtime| {
         runtime
             .component_tree
@@ -164,7 +178,11 @@ pub(crate) struct LayoutContext<'a> {
     dirty_paths: Option<&'a HashMap<NodeId, DirtyLayoutPath>>,
     diagnostics: *mut LayoutDiagnosticsCollector,
     pub intrinsic: bool,
+    pub min_intrinsic_height: bool,
+    constraint_slots: Option<&'a RefCell<ConstraintSlots>>,
 }
+
+type ConstraintSlots = HashMap<crate::State<Option<Constraint>>, (u64, Constraint)>;
 
 struct DirtyLayoutPath {
     measure: bool,
@@ -302,6 +320,18 @@ impl LayoutDiagnosticsCollector {
 }
 
 impl LayoutContext<'_> {
+    pub(crate) fn resolve_constraint_slot(
+        &self,
+        slot: crate::State<Option<Constraint>>,
+        constraint: Constraint,
+    ) {
+        if let Some(slots) = self.constraint_slots
+            && let Some(instance) = crate::runtime::current_measured_node_instance_key()
+        {
+            slots.borrow_mut().insert(slot, (instance, constraint));
+        }
+    }
+
     pub(crate) fn with_consumed_insets<R>(
         &self,
         insets: crate::Insets,
@@ -322,6 +352,7 @@ impl LayoutContext<'_> {
         snapshots: &'a mut LayoutSnapshotMap,
         dirty_paths: &'a HashMap<NodeId, DirtyLayoutPath>,
         diagnostics: &'a mut LayoutDiagnosticsCollector,
+        constraint_slots: &'a RefCell<ConstraintSlots>,
     ) -> LayoutContext<'a> {
         LayoutContext {
             consumed_insets,
@@ -330,6 +361,8 @@ impl LayoutContext<'_> {
             dirty_paths: Some(dirty_paths),
             diagnostics,
             intrinsic: false,
+            min_intrinsic_height: false,
+            constraint_slots: Some(constraint_slots),
         }
     }
 
@@ -338,6 +371,7 @@ impl LayoutContext<'_> {
         snapshots: &'a mut LayoutSnapshotMap,
         diagnostics: &'a mut LayoutDiagnosticsCollector,
         parent: Option<&'a LayoutContext<'_>>,
+        min_intrinsic_height: bool,
     ) -> LayoutContext<'a> {
         LayoutContext {
             consumed_insets,
@@ -346,6 +380,8 @@ impl LayoutContext<'_> {
             dirty_paths: None,
             diagnostics: parent.map_or(diagnostics, |parent| parent.diagnostics),
             intrinsic: true,
+            min_intrinsic_height,
+            constraint_slots: None,
         }
     }
 
@@ -539,9 +575,12 @@ pub struct ComponentTree {
     removed_focus_owners: HashSet<u64>,
     active_pointer_paths: HashMap<u64, Vec<u64>>,
     active_pointer_positions: HashMap<u64, Option<PxPosition>>,
+    stationary_pointer: Option<StationaryPointer>,
+    deferred_popup_positions: HashSet<NodeId>,
     pointer_work: (u64, HashSet<u64>),
     focus_owner: FocusOwner,
     pending_focused_input: VecDeque<QueuedFocusedInput>,
+    constraint_input: Option<ConstraintInput>,
     last_global_rects: HashMap<u64, GlobalPositionSnapshot>,
     observer_viewport: Option<PxSize>,
     position_observer_nodes: HashSet<NodeId>,
@@ -555,6 +594,29 @@ pub struct ComponentTree {
     popups: HashSet<NodeId>,
     popup_sequence: u64,
     popup_layers: PopupLayers,
+}
+
+#[derive(PartialEq)]
+struct StationaryPointerTarget {
+    instance: u64,
+    transform: Option<crate::LocalToWindow>,
+    modifier_transforms: Option<node::InputTransforms>,
+    layout: Option<Arc<[Option<DrawLayoutBounds>]>>,
+}
+
+#[derive(PartialEq)]
+struct StationaryPointer {
+    position: PxPosition,
+    modifiers: winit::keyboard::ModifiersState,
+    targets: SmallVec<[StationaryPointerTarget; 4]>,
+}
+
+struct ConstraintInput {
+    pointer: Vec<PointerChange>,
+    keyboard: Vec<QueuedInput>,
+    ime: Vec<QueuedInput<crate::ime_state::ImeEvent>>,
+    focus_move: Option<FocusDirection>,
+    focus_reveal: bool,
 }
 
 /// Popup roots of the current frame in stacking order.
@@ -752,9 +814,12 @@ impl ComponentTree {
             removed_focus_owners: HashSet::default(),
             active_pointer_paths: HashMap::default(),
             active_pointer_positions: HashMap::default(),
+            stationary_pointer: None,
+            deferred_popup_positions: HashSet::default(),
             pointer_work: (0, HashSet::default()),
             focus_owner: FocusOwner::new(),
             pending_focused_input: VecDeque::new(),
+            constraint_input: None,
             last_global_rects: HashMap::default(),
             observer_viewport: None,
             position_observer_nodes: HashSet::default(),
@@ -789,6 +854,8 @@ impl ComponentTree {
         self.layout_snapshots.clear();
         self.frame_scene = scene::FrameScene::default();
         self.pointer_index = pointer::PointerIndex::default();
+        self.stationary_pointer = None;
+        self.deferred_popup_positions.clear();
         self.stop_accessibility_updates();
         self.node_queue.clear();
         self.replay_range = None;
@@ -1004,6 +1071,7 @@ impl ComponentTree {
                 let same_parent = old_parent.map(parent_key) == new.parent().map(parent_key);
                 let metadata = self.metadatas.entry_or_default(new_id);
                 metadata.computed_data = previous.computed_data;
+                metadata.allocation = previous.allocation;
                 metadata.draw_layout = previous.draw_layout;
                 metadata.rel_position = previous.rel_position;
                 metadata.placement_order = previous.placement_order;
@@ -1187,7 +1255,7 @@ impl ComponentTree {
             // A rebuilt group can leave retained drawing behind rebuilt
             // overlays. Even an empty fragment may become drawable.
             for descendant in id.descendants(&self.tree) {
-                if self.tree[descendant].get().role == NodeRole::Layout {
+                if self.tree[descendant].get().records_drawing() {
                     self.metadatas.mark_paint_dirty(descendant);
                 }
             }
@@ -1291,6 +1359,9 @@ impl ComponentTree {
                 metadata.observes_size = position_observers
                     .iter()
                     .any(|handler| matches!(handler, GloballyPositionedHandler::Size(_)));
+                metadata.observes_content_coordinates = position_observers
+                    .iter()
+                    .any(|handler| matches!(handler, GloballyPositionedHandler::ContentCoordinates(_)));
                 metadata.observes_geometry = interaction.observes_input_geometry()
                     || observes_window
                     || node.layout_coordinate_space
@@ -1652,6 +1723,14 @@ impl ComponentTree {
                     local_size: PxSize::new(size.width, size.height),
                     local_to_window: transform,
                 },
+                content_coordinates: if metadata.observes_content_coordinates {
+                    metadata.draw_layout.content_bounds().map(|bounds| crate::LayoutCoordinates {
+                        local_size: bounds.size.into(),
+                        local_to_window: transform.with_local_origin(bounds.position),
+                    })
+                } else {
+                    None
+                },
                 in_space: if node
                     .interaction()
                     .globally_positioned_handlers
@@ -1807,6 +1886,9 @@ impl ComponentTree {
             .into_iter()
             .filter_map(|key| self.node_ids_by_instance_key.get(&key).copied())
             .collect();
+        if let Some(capture) = crate::pointer_input::mouse_capture() {
+            selected.insert(capture.node);
+        }
         for path in self.active_pointer_paths.values() {
             selected.extend(
                 path.iter()
@@ -1831,9 +1913,38 @@ impl ComponentTree {
             ));
         }
         let final_position = *cursor_position;
+        window_requests.keyboard_scroll_pointer = final_position;
         let path = self
             .pointer_index
             .hit_path(&self.tree, &self.metadatas, final_position);
+        let next_pointer = final_position.map(|position| StationaryPointer {
+            position,
+            modifiers,
+            targets: path
+                .iter()
+                .copied()
+                .chain(self.active_pointer_paths.get(&MOUSE_POINTER_ID).into_iter().flatten()
+                    .filter_map(|key| self.node_ids_by_instance_key.get(key).copied())
+                    .filter(|id| !path.contains(id)))
+                .filter_map(|id| {
+                    let metadata = self.metadatas.get(&id)?;
+                    Some(StationaryPointerTarget {
+                        instance: self.tree.get(id)?.get().instance_key,
+                        transform: metadata.local_to_window,
+                        modifier_transforms: metadata.input_transforms.as_deref().cloned(),
+                        layout: metadata.draw_layout.layers.clone(),
+                    })
+                })
+                .collect(),
+        });
+        let refresh_position = self.stationary_pointer.as_ref().zip(next_pointer.as_ref())
+            .filter(|(previous, next)| previous.position == next.position && previous.targets != next.targets)
+            .map(|(_, next)| next.position);
+        let skip_stable_dispatch = pointer_changes.is_empty()
+            && selected.is_empty()
+            && !self.pointer_index.has_pending_dispatch()
+            && self.stationary_pointer == next_pointer;
+        self.stationary_pointer = next_pointer;
         window_requests.cursor_icon = path
             .into_iter()
             .rev()
@@ -1845,13 +1956,14 @@ impl ComponentTree {
                     metadata.base_abs_position?,
                     metadata.computed_data?,
                     final_position?,
-                    metadata
-                        .local_to_window
-                        .map_or(1.0, |transform| transform.scale()),
+                    metadata.local_to_window.unwrap_or_default(),
                     metadata.input_transforms.as_deref(),
                 )
             })
             .unwrap_or_default();
+        if skip_stable_dispatch {
+            return window_requests;
+        }
         let plan = self.pointer_index.plan(
             &self.tree,
             &self.metadatas,
@@ -1867,9 +1979,34 @@ impl ComponentTree {
                 crate::runtime::ReadPhase::Pointer,
             );
         }
+        if let Some(position) = refresh_position
+            && !pointer_changes.first().is_some_and(|change| {
+                matches!(change.content, CursorEventContent::Moved(_))
+            })
+        {
+            let mut change = PointerChange::new(
+                crate::runtime::frame_time(),
+                MOUSE_POINTER_ID,
+                CursorEventContent::Moved(position),
+                crate::cursor::GestureState::TapCandidate,
+            );
+            self.dispatch_pointer_sample(
+                root_node,
+                std::slice::from_mut(&mut change),
+                cursor_position,
+                modifiers,
+                &plan,
+                &mut window_requests,
+            );
+            if pointer_changes.is_empty() {
+                return window_requests;
+            }
+        }
         let mut last_position = None;
         for change in pointer_changes {
-            if matches!(&change.content, CursorEventContent::Pressed(_)) {
+            if matches!(&change.content, CursorEventContent::Pressed(_))
+                && !change.content.is_navigation_button()
+            {
                 self.focus_owner.observe_pointer_press(change.timestamp);
                 if let Some(position) = change.resolved_position(final_position) {
                     self.dismiss_popups_outside(position);
@@ -1928,7 +2065,7 @@ impl ComponentTree {
         for change in pointer_changes.iter_mut() {
             change.live_consumption = Some(live_consumption.clone());
         }
-        let pointer_change_paths = build_pointer_change_paths(
+        let mut pointer_change_paths = build_pointer_change_paths(
             &self.pointer_index,
             &self.tree,
             &self.metadatas,
@@ -1936,7 +2073,40 @@ impl ComponentTree {
             *cursor_position,
             &mut self.active_pointer_paths,
         );
-        for change in pointer_changes.iter() {
+        if let Some(key) = crate::pointer_input::mouse_capture()
+            .and_then(|capture| self.tree.get(capture.node))
+            .map(|node| node.get().instance_key)
+        {
+            for (change, path) in pointer_changes.iter().zip(&mut pointer_change_paths) {
+                if change.pointer_id == MOUSE_POINTER_ID
+                    && !change.content.is_navigation_button()
+                    && !path.contains(&key)
+                {
+                    path.push(key);
+                }
+            }
+        }
+        for (change, path) in pointer_changes.iter().zip(&pointer_change_paths) {
+            if matches!(
+                change.content,
+                CursorEventContent::Pressed(crate::cursor::PressKeyEventType::Left)
+            ) && let Some(id) = self.focus_owner.clear_on_pointer_outside()
+                && let Some(node) = self
+                    .focus_owner
+                    .component_node_id_of(id)
+                    .and_then(|node| self.tree.get(node))
+                && !path.contains(&node.get().instance_key)
+                && !path.first()
+                    .and_then(|key| self.node_ids_by_instance_key.get(key))
+                    .and_then(|&id| self.tree.get(id))
+                    .and_then(|node| node.get().popup.as_deref())
+                    .is_some_and(|popup| !popup.modal && popup.preserve_focus_on_pointer_press)
+            {
+                self.focus_owner.clear_focus(id);
+            }
+            if change.content.is_navigation_button() {
+                continue;
+            }
             if self.active_pointer_paths.contains_key(&change.pointer_id) {
                 self.active_pointer_positions.insert(
                     change.pointer_id,
@@ -2104,7 +2274,8 @@ impl ComponentTree {
         queued: QueuedInput,
         window_requests: &mut WindowRequests,
     ) -> Option<FocusDirection> {
-        let path = collect_focus_chain_node_ids(root_node, &self.tree, &self.focus_owner);
+        let route = self.keyboard_input_route(root_node);
+        let local_path = &route.path[route.local_start..];
         let mut events = vec![queued.event];
         let mut context = KeyboardInputDispatchContext {
             tree: &self.tree,
@@ -2116,22 +2287,27 @@ impl ComponentTree {
             window_requests,
             focus_owner: &mut self.focus_owner,
         };
-        for node_id in path.iter().copied() {
+        for (index, node_id) in route.path.iter().copied().enumerate() {
             let Some(node) = context.tree.get(node_id).map(|node| node.get()) else {
                 continue;
             };
+            let local = index >= route.local_start;
             for action in node.modifier.ordered_actions() {
-                if let OrderedModifierAction::KeyboardPreviewInput(modifier) = action {
+                if let OrderedModifierAction::KeyboardPreviewInput(modifier) = action
+                    && (local || modifier.is_window_shortcut_handler())
+                {
                     run_keyboard_input_for_node(&mut context, node_id, |input| {
                         modifier.on_keyboard_input(input)
                     });
                 }
             }
-            for handler in &node.interaction().keyboard_preview_handlers {
-                run_keyboard_input_for_node(&mut context, node_id, handler.as_ref());
+            if local {
+                for handler in &node.interaction().keyboard_preview_handlers {
+                    run_keyboard_input_for_node(&mut context, node_id, handler.as_ref());
+                }
             }
         }
-        for node_id in path.iter().rev().copied() {
+        for node_id in local_path.iter().rev().copied() {
             let Some(node) = context.tree.get(node_id).map(|node| node.get()) else {
                 continue;
             };
@@ -2146,26 +2322,85 @@ impl ComponentTree {
                 run_keyboard_input_for_node(&mut context, node_id, handler.as_ref());
             }
         }
+        use winit::keyboard::{Key, NamedKey};
+        if context.keyboard_events.iter().any(|event| {
+            event.state.is_pressed()
+                && matches!(
+                    event.logical_key,
+                    Key::Named(
+                        NamedKey::PageUp | NamedKey::PageDown | NamedKey::Home | NamedKey::End
+                    )
+                )
+        }) {
+            let hovered = self.pointer_index.hit_path(
+                context.tree,
+                context.metadatas,
+                context.window_requests.keyboard_scroll_pointer,
+            );
+            let mut candidates: Vec<_> = route.popup.unwrap_or(root_node)
+                .descendants(context.tree)
+                .filter(|id| {
+                    !local_path.contains(id)
+                        && !blocked_by_modal(context.tree, self.popup_layers.modal, *id)
+                })
+                .filter_map(|id| {
+                    let node = context.tree.get(id)?.get();
+                    let modifier = node.modifier.ordered_actions().into_iter().find_map(
+                        |action| match action {
+                            OrderedModifierAction::KeyboardInput(modifier)
+                                if modifier.scroll_navigation_fallback() =>
+                            {
+                                Some(modifier)
+                            }
+                            _ => None,
+                        },
+                    )?;
+                    let bounds = component_node_bounds_precise(context.metadatas, id)?;
+                    let hover_priority = hovered.iter().position(|hovered| *hovered == id);
+                    Some((id, modifier, hover_priority, bounds.width * bounds.height))
+                })
+                .collect();
+            candidates.sort_by(|left, right| {
+                right
+                    .2
+                    .cmp(&left.2)
+                    .then_with(|| right.3.total_cmp(&left.3))
+            });
+            for (id, modifier, _, _) in candidates {
+                run_keyboard_input_for_node(&mut context, id, |input| {
+                    modifier.on_keyboard_input(input)
+                });
+                if context.keyboard_events.is_empty() {
+                    break;
+                }
+            }
+        }
         let retry = dispatch_default_focus_keyboard_navigation(
             context.tree,
             context.keyboard_events,
             context.modifiers,
             context.focus_owner,
         );
-        if events.iter().any(|event| {
-            event.state == winit::event::ElementState::Pressed
-                && event.physical_key
-                    == winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Escape)
-        }) {
-            self.dismiss_popup_on_escape();
+        let dismiss_escape = events.iter().any(|event| {
+            event.state.is_pressed()
+                && (event.logical_key == Key::Named(NamedKey::Escape)
+                    || event.physical_key
+                        == winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Escape))
+        }) && self.dismiss_popup_on_escape(route.popup);
+        if !dismiss_escape && !events.is_empty() {
+            let _phase = push_phase(RuntimePhase::Input);
+            let _focus = bind_focus_owner(&mut self.focus_owner);
+            for event in &events {
+                crate::keyboard_state::dispatch_window_key(event, queued.modifiers);
+            }
         }
         retry
     }
 
     fn dispatch_clipboard_action(&mut self, root_node: NodeId, request: QueuedClipboardAction) {
-        let path = collect_focus_chain_node_ids(root_node, &self.tree, &self.focus_owner);
+        let route = self.keyboard_input_route(root_node);
         let mut response = None;
-        for node_id in path.into_iter().rev() {
+        for node_id in route.path[route.local_start..].iter().rev().copied() {
             let Some(context) = resolve_node_input_context(&self.tree, &self.metadatas, node_id)
             else {
                 continue;
@@ -2204,7 +2439,8 @@ impl ComponentTree {
         events: &mut Vec<crate::ime_state::ImeEvent>,
         window_requests: &mut WindowRequests,
     ) {
-        let path = collect_focus_chain_node_ids(root_node, &self.tree, &self.focus_owner);
+        let route = self.keyboard_input_route(root_node);
+        let path = &route.path[route.local_start..];
         let client = self.focus_owner.active_handle_id();
         let mut pending = std::mem::take(events)
             .into_iter()
@@ -2394,6 +2630,10 @@ impl ComponentTree {
         (pending_focus_move_retry, pending_keyboard_retry)
     }
 
+    pub(crate) fn has_deferred_layout_input(&self) -> bool {
+        self.constraint_input.is_some()
+    }
+
     fn clear_frame_structure_changes(&mut self) {
         let live_nodes = self.node_ids_by_instance_key.len();
         for (nodes, previous_count) in
@@ -2441,13 +2681,23 @@ impl ComponentTree {
             screen_size,
             mut cursor_position,
             mut pointer_changes,
-            keyboard_events,
-            ime_events,
-            retry_focus_move,
-            retry_focus_reveal,
+            mut keyboard_events,
+            mut ime_events,
+            mut retry_focus_move,
+            mut retry_focus_reveal,
             modifiers,
             layout_dirty_nodes,
         } = params;
+        if let Some(mut pending) = self.constraint_input.take() {
+            pending.pointer.append(&mut pointer_changes);
+            pending.keyboard.append(&mut keyboard_events);
+            pending.ime.append(&mut ime_events);
+            pointer_changes = pending.pointer;
+            keyboard_events = pending.keyboard;
+            ime_events = pending.ime;
+            retry_focus_move = pending.focus_move.or(retry_focus_move);
+            retry_focus_reveal |= pending.focus_reveal;
+        }
         let Some(root_node) = self
             .tree
             .get_node_id_at(NonZero::new(1).expect("root node index must be non-zero"))
@@ -2465,7 +2715,10 @@ impl ComponentTree {
                 false,
             );
         };
-        let screen_constraint = Constraint::exact(screen_size.width, screen_size.height);
+        let screen_constraint = Constraint::new(
+            AxisConstraint::at_most(screen_size.width),
+            AxisConstraint::at_most(screen_size.height),
+        );
         for key in &layout_dirty_nodes.transform_nodes {
             if let Some(&node_id) = self.node_ids_by_instance_key.get(key) {
                 self.metadatas.mark_geometry_dirty(node_id);
@@ -2485,6 +2738,21 @@ impl ComponentTree {
         // dependencies they registered during measurement, otherwise recycled
         // instance keys would keep stale placement dirtiness alive.
         crate::runtime::remove_layout_state_read_dependencies(&removed_nodes);
+        let mut semantics_changed = HashSet::default();
+        for key in &layout_dirty_nodes.semantics_nodes {
+            if !removed_nodes.contains(key)
+                && let Some(&node_id) = self.node_ids_by_instance_key.get(key)
+                && self.get(node_id).is_some()
+                && let Some(metadata) = self.metadatas.get_mut(&node_id)
+                && let Some(modifier) = &metadata.observed_semantics
+            {
+                let (accessibility, handler) = modifier.resolve_observed_semantics(*key);
+                metadata.set_accessibility(Some(accessibility), handler);
+                semantics_changed.insert(node_id);
+            }
+        }
+        self.accessibility_index
+            .invalidate(&semantics_changed, &HashSet::default());
 
         let mut measure_self_nodes = layout_dirty_nodes.measure_self_nodes;
         for key in &layout_dirty_nodes.parent_data_nodes {
@@ -2552,6 +2820,7 @@ impl ComponentTree {
         self.refresh_popup_layers();
 
         record_frame_stage(&mut stage_timer, "consumer_attachments");
+        let constraint_slots = RefCell::new(ConstraintSlots::default());
         {
             let consumed_insets = Cell::new(crate::Insets::default());
             let layout_ctx = LayoutContext::new(
@@ -2559,6 +2828,7 @@ impl ComponentTree {
                 &mut self.layout_snapshots,
                 &dirty_paths,
                 &mut diagnostics,
+                &constraint_slots,
             );
 
             let measure_timer = Instant::now();
@@ -2580,15 +2850,11 @@ impl ComponentTree {
                     );
                 }
             }
-            let popup_constraint = Constraint::new(
-                AxisConstraint::at_most(screen_size.width),
-                AxisConstraint::at_most(screen_size.height),
-            );
             for &popup in &self.popup_layers.ordered {
                 consumed_insets.set(crate::Insets::default());
                 if let Err(e) = measure_node(
                     popup,
-                    &popup_constraint,
+                    &screen_constraint,
                     &self.tree,
                     &mut self.metadatas,
                     Some(&layout_ctx),
@@ -2605,12 +2871,56 @@ impl ComponentTree {
             dirty_paths.len() as u64,
             dirty_expand_ns,
         );
+        let mut constraints_changed = false;
+        for (slot, (key, constraint)) in constraint_slots.into_inner() {
+            let Some(&node) = self.node_ids_by_instance_key.get(&key) else {
+                continue;
+            };
+            let placed = node.ancestors(&self.tree).all(|ancestor| {
+                let role = self.tree[ancestor].get().role;
+                role != NodeRole::Layout
+                    || ancestor == root_node
+                    || self.popups.contains(&ancestor)
+                    || self.metadatas.get(&ancestor).is_some_and(|meta| meta.rel_position.is_some())
+            });
+            if placed && slot.is_alive() {
+                constraints_changed |= slot.set_if_changed(Some(constraint));
+            }
+        }
+        if constraints_changed && crate::runtime::has_ready_build_invalidations() {
+            self.constraint_input = Some(ConstraintInput {
+                pointer: pointer_changes,
+                keyboard: keyboard_events,
+                ime: ime_events,
+                focus_move: retry_focus_move,
+                focus_reveal: retry_focus_reveal,
+            });
+            return (
+                self.frame_scene.last_graph(),
+                WindowRequests::default(),
+                diagnostics_snapshot,
+                ComputeTimings::default(),
+                None,
+                false,
+                false,
+            );
+        }
+        let mut popup_phase = PopupPlacementPhase {
+            stationary_position: cursor_position.filter(|position| {
+                self.stationary_pointer
+                    .as_ref()
+                    .is_some_and(|pointer| pointer.position == *position)
+            }),
+            publish: std::mem::take(&mut self.deferred_popup_positions),
+            deferred: HashSet::default(),
+        };
         diagnostics_snapshot.geometry_nodes_updated = populate_layers(
             root_node,
             &self.popup_layers.ordered,
             screen_size,
             &self.tree,
             &mut self.metadatas,
+            &mut popup_phase,
         );
         if self.refresh_popup_modality() {
             self.apply_modal_change(root_node);
@@ -2651,6 +2961,7 @@ impl ComponentTree {
                     &mut cursor_position,
                     modifiers,
                 );
+                self.defer_popup_positions(popup_phase.deferred);
                 diagnostics_snapshot.geometry_nodes_visited = self.metadatas.geometry_visits;
                 diagnostics_snapshot.pointer_nodes_updated = self.pointer_work.0;
                 diagnostics_snapshot.pointer_nodes_dispatched = self.pointer_work.1.len() as u64;
@@ -2699,6 +3010,7 @@ impl ComponentTree {
             screen_size,
             &self.tree,
             &mut self.metadatas,
+            &mut popup_phase,
         );
         if self.refresh_popup_modality() {
             self.apply_modal_change(root_node);
@@ -2738,9 +3050,9 @@ impl ComponentTree {
         self.clear_frame_structure_changes();
         record_frame_stage(&mut stage_timer, "focus_geometry");
         debug!(
-            "Render graph built in {:?}, total ops: {}",
-            compute_draw_timer.elapsed(),
-            graph.ops().len()
+            elapsed = ?compute_draw_timer.elapsed(),
+            cached_ops = ?graph.cached_op_count(),
+            "Render graph built"
         );
 
         let input_dispatch_timer = Instant::now();
@@ -2751,6 +3063,7 @@ impl ComponentTree {
             &mut cursor_position,
             modifiers,
         );
+        self.defer_popup_positions(popup_phase.deferred);
         #[cfg(any(
             target_os = "android",
             target_os = "ios",
@@ -2758,10 +3071,14 @@ impl ComponentTree {
             target_os = "windows",
             target_os = "linux"
         ))]
-        let graph = graph.with_platform_input_blockers(
-            self.pointer_index
-                .platform_view_input_blockers(&self.platform_view_order_paths(root_node)),
-        );
+        let graph = if graph.has_platform_views() {
+            graph.with_platform_input_blockers(
+                self.pointer_index
+                    .platform_view_input_blockers(&self.platform_view_order_paths(root_node)),
+            )
+        } else {
+            graph
+        };
         record_frame_stage(&mut stage_timer, "pointer");
 
         diagnostics_snapshot.geometry_nodes_visited = self.metadatas.geometry_visits;
@@ -2806,6 +3123,14 @@ impl ComponentTree {
     }
 
     /// Orders the live popup roots.
+    fn defer_popup_positions(&mut self, popups: HashSet<NodeId>) {
+        for &popup in &popups {
+            let instance_key = self.tree[popup].get().instance_key;
+            crate::runtime::request_transform_update(instance_key);
+        }
+        self.deferred_popup_positions = popups;
+    }
+
     fn refresh_popup_layers(&mut self) {
         let tree = &self.tree;
         self.popups.retain(|&id| {
@@ -2899,11 +3224,34 @@ impl ComponentTree {
         }
     }
 
-    /// Offers an unhandled Escape press to the topmost dismissible popup.
-    fn dismiss_popup_on_escape(&mut self) -> bool {
+    fn keyboard_input_route(&self, root: NodeId) -> KeyboardInputRoute {
+        let path = collect_focus_chain_node_ids(root, &self.tree, &self.focus_owner);
+        if let Some((index, &popup)) = path.iter().enumerate().rev().find(|&(_, &id)| {
+            self.tree[id].get().popup.as_ref().is_some_and(|popup| popup.isolates_keyboard_input())
+        }) {
+            return KeyboardInputRoute { path, local_start: index, popup: Some(popup) };
+        }
+        if let Some(popup) = self.popup_layers.modal {
+            let mut path: Vec<_> = popup.ancestors(&self.tree).collect();
+            path.reverse();
+            let local_start = path.len() - 1;
+            return KeyboardInputRoute { path, local_start, popup: Some(popup) };
+        }
+        KeyboardInputRoute { path, local_start: 0, popup: None }
+    }
+
+    fn dismiss_popup_on_escape(&mut self, popup: Option<NodeId>) -> bool {
         let Some((_, callback)) = self
             .dismissible_popups(crate::popup::PopupConfig::dismisses_on_escape)
-            .next_back()
+            .rev()
+            .find(|&(id, _)| {
+                if let Some(popup) = popup {
+                    id == popup
+                } else {
+                    !self.tree[id].get().popup.as_ref()
+                        .is_some_and(|popup| popup.isolates_keyboard_input())
+                }
+            })
         else {
             return false;
         };
@@ -3083,11 +3431,11 @@ fn attach_ime_position_if_needed(
     }
     if request.position.is_none() {
         request.client_id = source;
-        request.position = Some(transform.map_point(request.local_position));
-        let size = transform.map_size(request.size);
+        let bounds = transform.map_rect(crate::FloatRect::from_position_size(request.local_position, request.size));
+        request.position = Some(PxPosition::from_f32_xy(bounds.x, bounds.y));
         request.size = PxSize::new(
-            crate::Px(size[0].ceil() as i32),
-            crate::Px(size[1].ceil() as i32),
+            crate::Px(bounds.width.ceil() as i32),
+            crate::Px(bounds.height.ceil() as i32),
         );
     }
 }
@@ -3108,13 +3456,16 @@ fn inside_shape_clips(
         let Some(metadata) = metadatas.get(&ancestor) else {
             return true;
         };
-        let (Some(&region), Some(origin)) = (metadata.clip_region(), metadata.abs_position) else {
-            return true;
-        };
-        let transform = metadata.local_to_window.unwrap_or_else(|| {
-            crate::LocalToWindow::new(1.0, origin).expect("unit scale is a valid transform")
-        });
-        map_clip_region(region, transform).contains(position)
+        let Some(transform) = metadata.local_to_window else { return true };
+        let local = transform.inverse_point(position);
+        if !metadata.nested_clips().iter().all(|region| region.contains(local)) {
+            return false;
+        }
+        if let Some(region) = metadata.clip_region() {
+            return region.contains(local);
+        }
+        !metadata.clips_children || metadata.computed_data.is_none_or(|size|
+            crate::FloatRect::from_position_size(PxPosition::ZERO, size.into()).contains(local))
     })
 }
 
@@ -3152,12 +3503,12 @@ fn bounds_hit_path(
     let transform = metadata.local_to_window.unwrap_or_else(|| {
         crate::LocalToWindow::new(1.0, abs_pos).expect("unit scale is a valid transform")
     });
-    let bounds = transform.map_rect(crate::FloatRect::from_position_size(
+    let bounds = crate::FloatRect::from_position_size(
         PxPosition::ZERO,
         PxSize::new(size.width, size.height),
-    ));
+    );
     let node_data = node.get();
-    let has_pointer_modifier = node_data.modifier.ordered_actions().iter().any(|action| {
+    let has_pointer_modifier = node_data.modifier.ordered_actions().any(|action| {
         matches!(
             action,
             OrderedModifierAction::Cursor(_)
@@ -3176,10 +3527,10 @@ fn bounds_hit_path(
             base_abs_pos,
             size,
             position,
-            transform.scale(),
+            transform,
             metadata.input_transforms.as_deref(),
         )
-        || bounds.contains(position) && has_pointer_handler;
+        || bounds.contains(transform.inverse_point(position)) && has_pointer_handler;
     node_handles_hover.then_some(node_id)
 }
 
@@ -3188,7 +3539,7 @@ fn node_handles_pointer_at_position(
     base_abs_pos: PxPosition,
     size: ComputedData,
     position: PxPosition,
-    scale: f32,
+    transform: crate::LocalToWindow,
     transforms: Option<&node::InputTransforms>,
 ) -> bool {
     let mut current_abs_pos = base_abs_pos;
@@ -3212,10 +3563,8 @@ fn node_handles_pointer_at_position(
             | OrderedModifierAction::PointerPreviewInput(_)
             | OrderedModifierAction::PointerInput(_)
             | OrderedModifierAction::PointerFinalInput(_) => {
-                let bounds = crate::LocalToWindow::new(scale, current_abs_pos)
-                    .expect("layout scale is finite and positive")
-                    .map_rect(crate::FloatRect::from_position_size(PxPosition::ZERO, size));
-                if bounds.contains(position) {
+                let local = transform.at(current_abs_pos).inverse_point(position);
+                if crate::FloatRect::from_position_size(PxPosition::ZERO, size).contains(local) {
                     return true;
                 }
             }
@@ -3230,7 +3579,7 @@ fn resolve_node_hover_cursor_icon(
     base_abs_pos: PxPosition,
     size: ComputedData,
     position: PxPosition,
-    scale: f32,
+    transform: crate::LocalToWindow,
     transforms: Option<&node::InputTransforms>,
 ) -> Option<winit::window::CursorIcon> {
     let mut current_abs_pos = base_abs_pos;
@@ -3252,10 +3601,8 @@ fn resolve_node_hover_cursor_icon(
                 }
             }
             OrderedModifierAction::Cursor(cursor) => {
-                let bounds = crate::LocalToWindow::new(scale, current_abs_pos)
-                    .expect("layout scale is finite and positive")
-                    .map_rect(crate::FloatRect::from_position_size(PxPosition::ZERO, size));
-                if bounds.contains(position) {
+                let local = transform.at(current_abs_pos).inverse_point(position);
+                if crate::FloatRect::from_position_size(PxPosition::ZERO, size).contains(local) {
                     resolved = Some(cursor.cursor_icon());
                 }
             }
@@ -3276,6 +3623,10 @@ fn build_pointer_change_paths(
     let mut paths = Vec::with_capacity(pointer_changes.len());
     for change in pointer_changes {
         let debug_position = change.resolved_position(cursor_position);
+        if change.content.is_navigation_button() {
+            paths.push(hit_path_instance_keys(index, tree, metadatas, debug_position));
+            continue;
+        }
         let path = match &change.content {
             CursorEventContent::Pressed(_) => {
                 let computed_path = hit_path_instance_keys(index, tree, metadatas, debug_position);
@@ -3321,6 +3672,12 @@ fn hit_path_instance_keys(
         .into_iter()
         .filter_map(|node_id| tree.get(node_id).map(|node| node.get().instance_key))
         .collect()
+}
+
+struct KeyboardInputRoute {
+    path: Vec<NodeId>,
+    local_start: usize,
+    popup: Option<NodeId>,
 }
 
 fn collect_focus_chain_node_ids(
@@ -3396,6 +3753,16 @@ fn dispatch_pointer_modifiers_for_node_pass(
         return;
     };
     let mut current_abs_pos = plan.context.base_abs_pos;
+    let mut previous_layout_position = PxPosition::ZERO;
+    let mut pointer_offset = PxPosition::ZERO;
+    let mut layout_index = 0;
+    let mut pointer_size = None;
+    let mut main_handlers: SmallVec<[_; 4]> = SmallVec::new();
+    let layout_layers = dispatch_ctx
+        .metadatas
+        .get(&node_id)
+        .and_then(|metadata| metadata.draw_layout.layers.as_deref())
+        .unwrap_or_default();
     for (index, action) in plan.modifier.ordered_actions().into_iter().enumerate() {
         if let Some(transform) = plan
             .context
@@ -3405,7 +3772,18 @@ fn dispatch_pointer_modifiers_for_node_pass(
         {
             current_abs_pos = transform.translation();
         }
+        let pointer_origin = current_abs_pos + plan.context.local_to_window.map_vector(pointer_offset);
         match action {
+            OrderedModifierAction::Layout | OrderedModifierAction::PointerCoordinatesLayout => {
+                if let Some(bounds) = layout_layers.get(layout_index).copied().flatten() {
+                    if matches!(action, OrderedModifierAction::PointerCoordinatesLayout) {
+                        pointer_offset = pointer_offset + bounds.position - previous_layout_position;
+                        pointer_size = Some(bounds.size);
+                    }
+                    previous_layout_position = bounds.position;
+                }
+                layout_index += 1;
+            }
             OrderedModifierAction::Placement(placement) => {
                 if plan.context.input_transforms.is_none() {
                     crate::work::record(
@@ -3423,18 +3801,13 @@ fn dispatch_pointer_modifiers_for_node_pass(
                     dispatch_ctx,
                     node_id,
                     pass,
-                    current_abs_pos,
+                    pointer_origin,
+                    pointer_size,
                     modifier,
                 );
             }
             OrderedModifierAction::PointerInput(modifier) if pass == PointerEventPass::Main => {
-                run_pointer_modifier_for_node(
-                    dispatch_ctx,
-                    node_id,
-                    pass,
-                    current_abs_pos,
-                    modifier,
-                );
+                main_handlers.push((pointer_origin, pointer_size, modifier));
             }
             OrderedModifierAction::PointerFinalInput(modifier)
                 if pass == PointerEventPass::Final =>
@@ -3443,12 +3816,16 @@ fn dispatch_pointer_modifiers_for_node_pass(
                     dispatch_ctx,
                     node_id,
                     pass,
-                    current_abs_pos,
+                    pointer_origin,
+                    pointer_size,
                     modifier,
                 );
             }
             _ => {}
         }
+    }
+    for (origin, size, handler) in main_handlers.into_iter().rev() {
+        run_pointer_modifier_for_node(dispatch_ctx, node_id, pass, origin, size, handler);
     }
 }
 
@@ -3465,7 +3842,7 @@ fn run_pointer_handler_for_node(
     else {
         return;
     };
-    run_pointer_input_for_node(dispatch_ctx, node_id, pass, abs_pos, false, pointer_handler);
+    run_pointer_input_for_node(dispatch_ctx, node_id, pass, abs_pos, None, false, pointer_handler);
 }
 
 fn run_pointer_modifier_for_node(
@@ -3473,6 +3850,7 @@ fn run_pointer_modifier_for_node(
     node_id: indextree::NodeId,
     pass: PointerEventPass,
     abs_pos_override: PxPosition,
+    size_override: Option<ComputedData>,
     pointer_modifier: &dyn PointerInputModifierNode,
 ) {
     run_pointer_input_for_node(
@@ -3480,6 +3858,7 @@ fn run_pointer_modifier_for_node(
         node_id,
         pass,
         abs_pos_override,
+        size_override,
         pointer_modifier.receives_consumed(),
         |input| pointer_modifier.on_pointer_input(input),
     );
@@ -3490,6 +3869,7 @@ fn run_pointer_input_for_node<F>(
     node_id: indextree::NodeId,
     pass: PointerEventPass,
     abs_pos_override: PxPosition,
+    size_override: Option<ComputedData>,
     receives_consumed: bool,
     dispatch: F,
 ) where
@@ -3513,7 +3893,7 @@ fn run_pointer_input_for_node<F>(
         return;
     };
     let event_clip_rect = *event_clip_rect;
-    let node_computed_data = *node_computed_data;
+    let node_computed_data = size_override.unwrap_or(*node_computed_data);
     let instance_logic_id = *instance_logic_id;
     let instance_key = *instance_key;
     let parent_id = *parent_id;
@@ -3521,8 +3901,7 @@ fn run_pointer_input_for_node<F>(
     let _ = parent_id;
 
     let abs_pos = abs_pos_override;
-    let transform = crate::LocalToWindow::new(local_to_window.scale(), abs_pos)
-        .expect("layout scale is finite and positive");
+    let transform = local_to_window.at(abs_pos);
 
     let owns_sample = dispatch_ctx
         .pointer_change_paths
@@ -3572,7 +3951,9 @@ fn run_pointer_input_for_node<F>(
     let mut local_pointer_changes = Vec::new();
     let mut propagation_blocked = false;
     for (index, change) in dispatch_ctx.pointer_changes.iter().enumerate() {
-        if let Some((blocker, blocked_pass)) = change.propagation_blocker() {
+        if let Some((blocker, blocked_pass)) = change.propagation_blocker()
+            && blocker != node_id
+        {
             let descendant_final = blocked_pass == PointerEventPass::Main
                 && pass == PointerEventPass::Final
                 && node_id
@@ -3592,12 +3973,13 @@ fn run_pointer_input_for_node<F>(
         if path.contains(&instance_key) {
             selected_change_indices.push(index);
             let mut local_change = change.clone();
-            if transform.scale() != 1.0
+            if (transform.scale() != 1.0 || transform.rotated())
                 && let CursorEventContent::Scroll(scroll) = &mut local_change.content
             {
-                scroll.normalize_to_pixels();
-                scroll.delta_x /= transform.scale();
-                scroll.delta_y /= transform.scale();
+                let delta = transform.inverse_vector(PxPosition::from_f32_xy(scroll.delta_x, scroll.delta_y));
+                let unit_scale = if scroll.unit == crate::ScrollDeltaUnit::Line { transform.scale() } else { 1.0 };
+                scroll.delta_x = delta.x * unit_scale;
+                scroll.delta_y = delta.y * unit_scale;
             }
             local_pointer_changes.push(local_change);
         }
@@ -3653,8 +4035,10 @@ fn run_pointer_input_for_node<F>(
         if let Some(original) = dispatch_ctx.pointer_changes.get_mut(original_index) {
             let mut window_change = local_change.clone();
             if let CursorEventContent::Scroll(scroll) = &mut window_change.content {
-                scroll.delta_x *= transform.scale();
-                scroll.delta_y *= transform.scale();
+                let delta = transform.map_vector(PxPosition::from_f32_xy(scroll.delta_x, scroll.delta_y));
+                let unit_scale = if scroll.unit == crate::ScrollDeltaUnit::Line { transform.scale() } else { 1.0 };
+                scroll.delta_x = delta.x / unit_scale;
+                scroll.delta_y = delta.y / unit_scale;
             }
             *original = window_change;
         }
@@ -4115,7 +4499,9 @@ fn record_layout_commands(
     struct TerminalDrawContent;
 
     impl DrawModifierContent for TerminalDrawContent {
-        fn draw(&mut self, _input: &mut RenderInput<'_>) {}
+        fn draw(&mut self, input: &mut RenderInput<'_>) {
+            input.mark_content();
+        }
     }
 
     impl DrawModifierContent for DrawModifierChainContent<'_> {
@@ -4154,6 +4540,7 @@ fn record_layout_commands(
                     self.node_draw.diagnostic_name(),
                 );
                 self.node_draw.draw(&mut draw_ctx, &mut TerminalDrawContent);
+                input.mark_content();
                 input.finish_draw_range(start, bounds);
             }
             input.draw_bounds = self.parent_bounds;
@@ -4162,6 +4549,7 @@ fn record_layout_commands(
     }
 
     let pending = std::mem::take(&mut metadatas.paint_dirty_nodes);
+    let mut draw_nodes = Vec::new();
     for node_id in pending {
         let Some(node) = tree.get(node_id).filter(|node| !node.is_removed()) else {
             continue;
@@ -4211,11 +4599,11 @@ fn record_layout_commands(
         let node_ref = node.get();
         let mut bounds = Some(input.draw_bounds);
         let mut layer_index = 0;
-        let mut draw_nodes = Vec::new();
+        draw_nodes.clear();
         let layers = input.draw_layers();
         for action in node_ref.modifier.ordered_actions() {
             match action {
-                OrderedModifierAction::Layout => {
+                OrderedModifierAction::Layout | OrderedModifierAction::PointerCoordinatesLayout => {
                     bounds = layers.get(layer_index).copied().flatten();
                     layer_index += 1;
                 }
@@ -4236,6 +4624,7 @@ fn record_layout_commands(
             pending_start: 0,
         };
         content.draw(&mut input);
+        let nested_clips_changed = input.finish_scoped_clips();
         metadatas.paint_changed.insert(node_id);
         if let Some(metadata) = metadatas.get_mut(&node_id) {
             metadata.paint_dirty = false;
@@ -4247,7 +4636,7 @@ fn record_layout_commands(
                 metadata.opacity,
             )
         });
-        if previous_visual != next_visual {
+        if previous_visual != next_visual || nested_clips_changed {
             metadatas.mark_geometry_dirty(node_id);
         }
     }
@@ -4256,6 +4645,7 @@ fn record_layout_commands(
 #[derive(Clone, Copy, PartialEq)]
 struct PreparedLayoutMetadata {
     local_position: PxPosition,
+    layer_transform: crate::LocalToWindow,
     local_to_window: crate::LocalToWindow,
     child_local_to_window: crate::LocalToWindow,
     child_clip_bounds: Option<crate::FloatRect>,
@@ -4274,7 +4664,7 @@ impl PreparedLayoutMetadata {
     }
 }
 
-fn map_clip_region(
+pub(crate) fn map_clip_region(
     mut region: crate::render::ClipRegion,
     transform: crate::LocalToWindow,
 ) -> crate::render::ClipRegion {
@@ -4392,7 +4782,7 @@ fn layout_rect_in_space(
 ) -> Option<crate::FloatRect> {
     let size = metadata.get(&node_id)?.prepared_layout?.size;
     let mut transform = crate::LocalToWindow::IDENTITY;
-    let mut child_position = None;
+    let mut child_transform = None;
     let mut ancestors = node_id.ancestors(tree);
     while let Some(id) = ancestors.next() {
         let node = tree[id].get();
@@ -4406,16 +4796,14 @@ fn layout_rect_in_space(
                 let node = tree[id].get();
                 node.role == NodeRole::Layout && node.layout_coordinate_space
             })?;
-            let rect = metadata
-                .get(&node_id)?
-                .local_to_window?
-                .map_rect(crate::FloatRect::from_position_size(PxPosition::ZERO, size));
-            return Some(metadata.get(&space)?.local_to_window?.inverse_rect(rect));
+            let relative = metadata.get(&space)?.local_to_window?.inverse()
+                .compose(metadata.get(&node_id)?.local_to_window?)?;
+            return Some(relative.map_rect(crate::FloatRect::from_position_size(PxPosition::ZERO, size)));
         }
         let prepared = metadata.get(&id)?.prepared_layout?;
-        if let Some(position) = child_position {
+        if let Some(child) = child_transform {
             transform = crate::LocalToWindow::new(node.children_scale, PxPosition::ZERO)?
-                .with_local_origin(position)
+                .compose(child)?
                 .compose(transform)?;
         }
         if node.layout_coordinate_space {
@@ -4423,7 +4811,11 @@ fn layout_rect_in_space(
                 transform.map_rect(crate::FloatRect::from_position_size(PxPosition::ZERO, size)),
             );
         }
-        child_position = Some(prepared.local_position);
+        child_transform = Some(
+            crate::LocalToWindow::IDENTITY
+                .with_local_origin(prepared.local_position)
+                .compose(prepared.layer_transform)?,
+        );
     }
     None
 }
@@ -4443,7 +4835,7 @@ fn prepare_layout_metadata_for_node(
     is_root: bool,
     reuse_local_placement: bool,
 ) -> (Option<PreparedLayoutMetadata>, bool) {
-    metadata.has_shape_clipping = parent.has_shape_clipping || metadata.clip_region().is_some();
+    metadata.has_shape_clipping = parent.has_shape_clipping || metadata.clip_region().is_some() || !metadata.nested_clips().is_empty();
     let rel_pos = match metadata.rel_position {
         Some(pos) => pos,
         None if is_root => PxPosition::ZERO,
@@ -4458,20 +4850,21 @@ fn prepare_layout_metadata_for_node(
             return (None, false);
         }
     };
-    let base_self_position = parent.transform.map_point(rel_pos);
-    let cached_position = reuse_local_placement
+    let rel_pos = rel_pos + metadata.allocation_offset();
+    let size = metadata
+        .computed_data
+        .map(PxSize::from)
+        .unwrap_or_default();
+    let cached_placement = reuse_local_placement
         .then(|| {
             metadata
                 .prepared_layout
                 .as_ref()
-                .map(|previous| previous.local_position)
+                .filter(|previous| previous.size == size)
         })
         .flatten();
-    let local_position = if let Some(position) = cached_position {
-        if let Some(transforms) = &mut metadata.input_transforms {
-            transforms.parent = parent.transform;
-        }
-        position
+    let (local_position, layer_transform, input_positions) = if let Some(previous) = cached_placement {
+        (previous.local_position, previous.layer_transform, None)
     } else {
         let _phase = push_phase(RuntimePhase::Place);
         let _instance = push_current_component_instance_key(node.instance_key);
@@ -4482,10 +4875,22 @@ fn prepare_layout_metadata_for_node(
         let (position, inputs) = node
             .modifier
             .resolve_placement(rel_pos, node.instance_logic_id);
-        metadata.set_input_transforms(parent.transform, inputs);
-        position
+        let layer_transform = node.modifier.resolve_layer_transform(size, position);
+        (position, layer_transform, Some(inputs))
     };
-    let local_to_window = parent.transform.with_local_origin(local_position);
+    let local_to_window = parent.transform.with_local_origin(local_position)
+        .compose(layer_transform).expect("finite window layer transform");
+    let input_parent = if layer_transform == crate::LocalToWindow::IDENTITY {
+        parent.transform
+    } else {
+        local_to_window.with_local_origin(PxPosition::ZERO - local_position)
+    };
+    if let Some(positions) = input_positions {
+        metadata.set_input_transforms(input_parent, positions);
+    } else if let Some(transforms) = &mut metadata.input_transforms {
+        transforms.parent = input_parent;
+    }
+    let base_self_position = input_parent.map_point(rel_pos);
     let self_position = local_to_window.translation();
     let child_scale = node.children_scale;
     let child_local_to_window = if child_scale == 1.0 {
@@ -4499,18 +4904,14 @@ fn prepare_layout_metadata_for_node(
             .expect("Composed child transform must remain finite and invertible")
     };
     metadata.local_to_window = Some(local_to_window);
+    if local_to_window.rotated() && metadata.clips_children {
+        metadata.has_shape_clipping = true;
+    }
     let cumulative_opacity = parent.opacity * metadata.opacity;
     metadata.base_abs_position = Some(base_self_position);
     metadata.abs_position = Some(self_position);
     metadata.event_clip_bounds = parent.clip_bounds;
 
-    let size = metadata
-        .computed_data
-        .map(|d| PxSize {
-            width: d.width,
-            height: d.height,
-        })
-        .unwrap_or_default();
     let clips_children = metadata.clips_children;
     let clip_region = metadata
         .clip_region()
@@ -4523,17 +4924,25 @@ fn prepare_layout_metadata_for_node(
     let next_shape = clips_children.then_some(clip_region.as_ref()).flatten();
     let shape_changed = previous_shape != next_shape;
     let child_clip_bounds = if clips_children {
-        let own_clip_bounds = clip_region
-            .map(|region| crate::FloatRect {
+        let own_clip_bounds = metadata.clip_region()
+            .map(|region| local_to_window.map_rect(crate::FloatRect {
                 x: region.position.x,
                 y: region.position.y,
                 width: region.size[0],
                 height: region.size[1],
-            })
+            }))
             .unwrap_or_else(|| {
                 local_to_window
                     .map_rect(crate::FloatRect::from_position_size(PxPosition::ZERO, size))
             });
+        let own_clip_bounds = metadata.nested_clips().iter().fold(own_clip_bounds, |bounds, clip| {
+            bounds.intersection(local_to_window.map_rect(crate::FloatRect {
+                x: clip.position.x,
+                y: clip.position.y,
+                width: clip.size[0],
+                height: clip.size[1],
+            })).unwrap_or(crate::FloatRect::ZERO)
+        });
         Some(parent.clip_bounds.map_or(own_clip_bounds, |parent| {
             parent
                 .intersection(own_clip_bounds)
@@ -4544,6 +4953,7 @@ fn prepare_layout_metadata_for_node(
     };
     let prepared = PreparedLayoutMetadata {
         local_position,
+        layer_transform,
         local_to_window,
         child_local_to_window,
         child_clip_bounds,
@@ -4594,7 +5004,57 @@ fn populate_layout_metadata(
     tree: &ComponentNodeTree,
     metadatas: &mut ComponentNodeMetaDatas,
 ) -> u64 {
-    populate_layers(root_node, &[], PxSize::default(), tree, metadatas)
+    populate_layers(
+        root_node,
+        &[],
+        PxSize::default(),
+        tree,
+        metadatas,
+        &mut PopupPlacementPhase::default(),
+    )
+}
+
+#[derive(Default)]
+struct PopupPlacementPhase {
+    stationary_position: Option<PxPosition>,
+    publish: HashSet<NodeId>,
+    deferred: HashSet<NodeId>,
+}
+
+impl PopupPlacementPhase {
+    fn holds_position(
+        &mut self,
+        popup: NodeId,
+        metadata: &ComponentNodeMetaData,
+        position: Option<PxPosition>,
+    ) -> bool {
+        let (Some(pointer), Some(old), Some(new), Some(transform), Some(size)) = (
+            self.stationary_position,
+            metadata.rel_position,
+            position,
+            metadata.local_to_window,
+            metadata.computed_data,
+        ) else {
+            return false;
+        };
+        if self.publish.contains(&popup) {
+            return false;
+        }
+        let bounds = crate::FloatRect::from_position_size(
+            PxPosition::ZERO,
+            PxSize::new(size.width, size.height),
+        );
+        let old_hit = bounds.contains(transform.inverse_point(pointer));
+        let adjusted =
+            PxPosition::from_f32_xy(pointer.x + old.x - new.x, pointer.y + old.y - new.y);
+        if old_hit == bounds.contains(transform.inverse_point(adjusted)) {
+            return false;
+        }
+        // Hover observers must see the latest main-tree geometry before a moved popup changes
+        // the stationary hit target. Publish the layout-derived popup position after input.
+        self.deferred.insert(popup);
+        true
+    }
 }
 
 fn populate_layers(
@@ -4603,6 +5063,7 @@ fn populate_layers(
     window_size: PxSize,
     tree: &ComponentNodeTree,
     metadatas: &mut ComponentNodeMetaDatas,
+    popup_phase: &mut PopupPlacementPhase,
 ) -> u64 {
     let order_dirty = std::mem::take(&mut metadatas.placement_order_dirty);
     for id in order_dirty {
@@ -4667,6 +5128,7 @@ fn populate_layers(
             let (
                 previous,
                 was_hidden,
+                became_placed,
                 initialized,
                 paint_dirty,
                 prepared,
@@ -4692,6 +5154,7 @@ fn populate_layers(
                 let publishes_geometry = metadata.observes_geometry
                     || metadata.accessibility.is_some()
                     || metadata.clips_children
+                    || prepared.is_some_and(|node| node.layer_transform.rotated())
                     || !metadata.fragment.ops().is_empty();
                 let size_changed = metadata.observes_size
                     && (was_placed != prepared.is_some()
@@ -4700,6 +5163,7 @@ fn populate_layers(
                 (
                     previous,
                     was_hidden,
+                    !was_placed && prepared.is_some(),
                     initialized,
                     paint_dirty,
                     prepared,
@@ -4708,17 +5172,45 @@ fn populate_layers(
                     own_shape_changed,
                 )
             } else {
-                (None, true, false, false, None, false, false, false)
+                (None, true, false, false, false, None, false, false, false)
             };
             self.updates += 1;
             if size_changed {
                 metadatas.size_changed.insert(node_id);
+            }
+            if previous.is_some_and(|node| node.layer_transform.rotated())
+                != prepared.is_some_and(|node| node.layer_transform.rotated())
+            {
+                metadatas.paint_changed.insert(node_id);
             }
             if initialized && was_hidden && prepared.is_none() && !self_dirty {
                 return;
             }
             let order_changed = metadatas.placement_order_dirty.remove(&node_id);
             let order_changed = order_changed || inherited_order_changed;
+            if became_placed || order_changed {
+                // Layout traversal skips groups. Their semantics inherit placement
+                // and reading order from the enclosing layout.
+                fn invalidate_groups(
+                    tree: &ComponentNodeTree,
+                    metadatas: &mut ComponentNodeMetaDatas,
+                    parent: NodeId,
+                    order_changed: bool,
+                ) {
+                    for child in parent.children(tree) {
+                        if tree[child].get().role == NodeRole::Group {
+                            if metadatas.get(&child).is_some_and(|node| node.accessibility.is_some()) {
+                                metadatas.geometry_changed.insert(child);
+                                if order_changed {
+                                    metadatas.placement_order_changed.insert(child);
+                                }
+                            }
+                            invalidate_groups(tree, metadatas, child, order_changed);
+                        }
+                    }
+                }
+                invalidate_groups(tree, metadatas, node_id, order_changed);
+            }
             if order_changed {
                 metadatas.placement_order_changed.insert(node_id);
             }
@@ -4762,6 +5254,7 @@ fn populate_layers(
             // their rectangular clip bounds or coordinate transforms.
             let shape_clip_changed = inherited_shape_clip_changed || own_shape_changed;
             let children_changed = !initialized
+                || became_placed
                 || order_changed
                 || shape_clip_changed
                 || match (previous, prepared) {
@@ -4822,6 +5315,7 @@ fn populate_layers(
         let position = popup_position(tree, visit.metadatas, popup, window_size);
         if let Some(metadata) = visit.metadatas.get_mut(&popup)
             && metadata.rel_position != position
+            && !popup_phase.holds_position(popup, metadata, position)
         {
             metadata.rel_position = position;
             visit.dirty.insert(popup);
@@ -5347,6 +5841,79 @@ mod tests {
     }
 
     #[test]
+    fn isolated_opacity_wraps_only_inner_drawing_and_children() {
+        use crate::render::{AlphaMask, Command, DrawCommand};
+
+        #[derive(Clone, Copy, PartialEq)]
+        struct Paint(u8);
+        impl DrawCommand for Paint {
+            fn apply_opacity(&mut self, _: f32) {
+                panic!("isolated opacity must not change an individual draw")
+            }
+        }
+        impl crate::DrawModifierNode for Paint {
+            fn draw(&self, ctx: &mut crate::DrawModifierContext<'_, '_>, content: &mut dyn crate::DrawModifierContent) {
+                ctx.render_input.metadata_mut().fragment_mut().push_draw_command(*self);
+                content.draw(ctx.render_input);
+            }
+        }
+        #[derive(Clone, Copy, PartialEq)]
+        struct Half;
+        impl crate::DrawModifierNode for Half {
+            fn draw(&self, ctx: &mut crate::DrawModifierContext<'_, '_>, content: &mut dyn crate::DrawModifierContent) {
+                ctx.render_input.draw_layer(AlphaMask::Uniform(0.5), content);
+            }
+        }
+        #[derive(Clone, Copy, PartialEq)]
+        struct Tile;
+        impl crate::LayoutPolicy for Tile {
+            fn measure(&self, _: &mut crate::layout::MeasureScope<'_>) -> Result<crate::layout::LayoutResult, crate::MeasurementError> {
+                Ok(crate::layout::LayoutResult::new(ComputedData { width: Px(20), height: Px(20) }))
+            }
+        }
+
+        #[crate::compost]
+        fn painted_tile(id: u8) {
+            crate::layout::layout(Tile).draw(Paint(id));
+        }
+
+        #[crate::compost]
+        fn overlapping_tiles() {
+            crate::layout::layout(crate::layout::Stack)
+                .modifier(crate::Modifier::new().push_draw(Paint(1)).push_draw(Half).push_draw(Paint(2)))
+                .child(|| {
+                    painted_tile(3);
+                    painted_tile(4);
+                });
+        }
+
+        let session = crate::RuntimeSession::new();
+        let _scope = session.enter();
+        crate::build_tree::build_component_tree(&overlapping_tiles);
+        let layout_dirty_nodes = crate::runtime::take_layout_dirty_nodes();
+        let graph = crate::runtime::CompostRuntime::with_mut(|runtime| {
+            runtime.component_tree.begin_frame_diagnostics();
+            runtime.component_tree.compute(ComputeParams {
+                screen_size: PxSize::new(Px(32), Px(32)),
+                cursor_position: None,
+                pointer_changes: Vec::new(),
+                keyboard_events: Vec::new(),
+                ime_events: Vec::new(),
+                retry_focus_move: None,
+                retry_focus_reveal: false,
+                modifiers: Default::default(),
+                layout_dirty_nodes,
+            }, ComputeMode::Full).0
+        });
+        let operations: Vec<_> = graph.ops().iter().map(|op| match &op.command {
+            Command::AlphaMaskPush(AlphaMask::Uniform(0.5)) => 8,
+            Command::AlphaMaskPop => 9,
+            command => command.downcast_draw_ref::<Paint>().expect("a paint operation").0,
+        }).collect();
+        assert_eq!(operations, [1, 8, 2, 3, 4, 9]);
+    }
+
+    #[test]
     fn retained_scene_keeps_child_drawing_when_parent_paint_appears_and_disappears() {
         let _runtime_session = crate::RuntimeSession::new();
         let _runtime_scope = _runtime_session.enter();
@@ -5540,8 +6107,7 @@ mod tests {
         );
         assert_eq!(
             graph
-                .ops()
-                .iter()
+                .ordered_ops(None)
                 .filter_map(|op| op.command.downcast_draw_ref::<Marker>())
                 .map(|marker| marker.value)
                 .collect::<Vec<_>>(),
@@ -5591,14 +6157,8 @@ mod tests {
                 &HashSet::default(),
                 viewport,
             );
-            assert_eq!(
-                clones.get(),
-                1,
-                "translation must copy the command only into the frame output"
-            );
             let op = graph
-                .ops()
-                .iter()
+                .ordered_ops(None)
                 .find(|op| op.command.downcast_draw_ref::<Marker>().is_some())
                 .expect("test fixture value is present");
             let marker = op
@@ -5607,6 +6167,11 @@ mod tests {
                 .expect("test fixture provides downcast_draw_ref");
             assert_eq!(marker.value, 1);
             assert_eq!(marker.opacity, opacity);
+            assert_eq!(
+                clones.get(),
+                usize::from(opacity != 1.0),
+                "translation must reuse recorded content when materializing the frame"
+            );
             assert_eq!(
                 op.geometry.window_origin(),
                 PxPosition::from_f32_xy(offset, 0.0)
@@ -5629,8 +6194,7 @@ mod tests {
             viewport,
         );
         let marker = graph
-            .ops()
-            .iter()
+            .ordered_ops(None)
             .find_map(|op| op.command.downcast_draw_ref::<Marker>())
             .expect("test fixture provides downcast_draw_ref");
         assert_eq!(marker.value, 2);
@@ -5658,8 +6222,7 @@ mod tests {
             );
             assert_eq!(
                 graph
-                    .ops()
-                    .iter()
+                    .ordered_ops(None)
                     .any(|op| op.command.downcast_draw_ref::<Marker>().is_some()),
                 visible,
                 "retained visibility must follow translation and viewport resizing"
@@ -5680,8 +6243,7 @@ mod tests {
         );
         assert_eq!(
             graph
-                .ops()
-                .iter()
+                .ordered_ops(None)
                 .filter_map(|op| op.command.downcast_draw_ref::<Marker>())
                 .map(|marker| marker.value)
                 .collect::<Vec<_>>(),

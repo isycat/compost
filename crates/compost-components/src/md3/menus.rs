@@ -11,7 +11,7 @@ use compost_ui::{
     DrawModifierContext, DrawModifierNode, FloatRect, FocusDirection, FocusRequester,
     FocusScopeNode, FocusTraversalPolicy, KeyboardInput, KeyboardInputModifierNode,
     LayoutCoordinates, MOUSE_POINTER_ID, Modifier, PointerInput, PointerInputModifierNode, Px,
-    PxPosition, PxSize, RenderSlot, RenderSlotWith, State,
+    PxPosition, PxRect, PxSize, RenderSlot, RenderSlotWith, State,
     accesskit::{HasPopup, Role, Toggled},
     compost, focus, launch, launch_once,
     layout::{Stack, group, layout},
@@ -35,7 +35,7 @@ use crate::{
         scrollable::ScrollableController,
         surface::{SurfaceStyle, surface},
         text::text,
-        theme::{MaterialAlpha, MaterialTheme},
+        theme::{ContentColor, MaterialAlpha, MaterialTheme},
     },
     modifier::with_keyboard_input,
     painter::Painter,
@@ -51,6 +51,7 @@ pub use appearance::{MenuColorStyle, MenuDefaults, MenuPosition, menu_group};
 
 mod appearance;
 mod cascade;
+mod exposed;
 mod motion;
 mod typeahead;
 
@@ -199,13 +200,18 @@ pub struct MenuScope {
     host: MenuCascade,
     controller: State<MenuController>,
     typeahead: typeahead::MenuTypeahead,
+    standard_dropdown: bool,
 }
 
 #[derive(Clone, PartialEq)]
 struct MenuConfig {
     anchor: Option<MenuAnchor>,
     window_anchor: Option<State<LayoutCoordinates>>,
+    exposed_anchor: Option<State<LayoutCoordinates>>,
+    motion_anchor: Option<State<LayoutCoordinates>>,
+    popup_motion: Option<State<exposed::MenuMotion>>,
     grouped: bool,
+    standard_dropdown: bool,
     color_style: MenuColorStyle,
     placement: MenuPlacement,
     offset: [Dp; 2],
@@ -226,7 +232,11 @@ impl Default for MenuConfig {
         Self {
             anchor: None,
             window_anchor: None,
+            exposed_anchor: None,
+            motion_anchor: None,
+            popup_motion: None,
             grouped: false,
+            standard_dropdown: false,
             color_style: MenuColorStyle::Standard,
             placement: MenuPlacement::default(),
             offset: [Dp(0.0), MENU_VERTICAL_GAP],
@@ -250,6 +260,8 @@ struct MenuPopupPosition {
     offset: [Dp; 2],
     anchor: Option<MenuAnchor>,
     window_anchor: Option<LayoutCoordinates>,
+    exposed: bool,
+    standard_dropdown: bool,
 }
 
 impl PopupPositionPolicy for MenuPopupPosition {
@@ -266,6 +278,12 @@ impl PopupPositionPolicy for MenuPopupPosition {
                 })
             })
             .unwrap_or_else(|| input.anchor.window_bounds());
+        if self.exposed {
+            return exposed::position(anchor, input.bounds, input.popup_size);
+        }
+        if self.standard_dropdown {
+            return exposed::dropdown_position(anchor, input.bounds, input.popup_size, self.offset);
+        }
         resolve_menu_position_in_bounds(
             anchor,
             self.placement,
@@ -282,8 +300,7 @@ struct MenuScrollClip {
 
 impl DrawModifierNode for MenuScrollClip {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
-        let mut metadata = ctx.render_input.metadata_mut();
-        let size = metadata.computed_data().expect("measured menu viewport");
+        let size = ctx.render_input.metadata_mut().computed_data().expect("measured menu viewport");
         let overflow = self
             .controller
             .with(|scroll| scroll.child_size().height > size.height);
@@ -291,7 +308,7 @@ impl DrawModifierNode for MenuScrollClip {
         // content at the viewport's top and bottom edges.
         let margin = Dp(16.0).to_pixels_f32();
         let vertical_margin = if overflow { 0.0 } else { margin };
-        metadata.set_clip_region(ClipRegion {
+        ctx.render_input.draw_clipped(Some(ClipRegion {
             position: PxPosition::from_f32_xy(-margin, -vertical_margin),
             size: [
                 size.width.to_f32() + 2.0 * margin,
@@ -301,8 +318,8 @@ impl DrawModifierNode for MenuScrollClip {
                 radii: [0.0; 4],
                 exponents: [2.0; 4],
             },
-        });
-        content.draw(ctx.render_input);
+        }), content);
+
     }
 }
 
@@ -422,7 +439,9 @@ impl PointerInputModifierNode for MenuKeyboardBoundary {
 /// - `window_anchor` — observed trigger coordinates, including ancestor transforms;
 ///   takes precedence over `anchor`
 /// - `placement` — how the menu aligns relative to its anchor
+/// - `propagate_min_constraints` — pass the anchor's minimum dimensions to its trigger
 /// - `grouped` — render separate `menu_group` surfaces on a transparent panel
+/// - `standard_dropdown` — use the standard Material dropdown panel and item styling
 /// - `color_style` — standard or vibrant colors, inherited by groups and items
 /// - `offset` — x/y distance away from the anchor on the expansion axis, and a
 ///   shift on the other axis
@@ -482,11 +501,14 @@ impl PointerInputModifierNode for MenuKeyboardBoundary {
 pub fn menu_anchor(
     anchor: Option<MenuAnchor>,
     window_anchor: Option<State<compost_ui::LayoutCoordinates>>,
+    match_anchor_width: Option<bool>,
     grouped: Option<bool>,
+    standard_dropdown: Option<bool>,
     color_style: Option<MenuColorStyle>,
     placement: Option<MenuPlacement>,
     offset: Option<[Dp; 2]>,
     modifier: Option<Modifier>,
+    propagate_min_constraints: Option<bool>,
     max_height: Option<Px>,
     shape: Option<Shape>,
     elevation: Option<Dp>,
@@ -502,27 +524,63 @@ pub fn menu_anchor(
     menu_content: Option<RenderSlotWith<MenuScope>>,
 ) {
     let grouped = grouped.unwrap_or(false);
+    let match_anchor_width = match_anchor_width.unwrap_or(false);
+    let standard_dropdown = standard_dropdown.unwrap_or(match_anchor_width);
+    let measured_anchor = remember(|| LayoutCoordinates::default());
+    let motion = remember(exposed::MenuMotion::closed);
+    let keep_popup = remember(|| false);
     let inherited_style = use_context::<MenuColorStyle>().map(|style| style.get());
     let color_style = color_style.or(inherited_style).unwrap_or_default();
-    let scheme = use_context::<MaterialTheme>()
+    let theme = use_context::<MaterialTheme>()
         .expect("MaterialTheme must be provided")
-        .get()
-        .color_scheme;
+        .get();
+    let scheme = theme.color_scheme;
     let config = MenuConfig {
         anchor,
         window_anchor,
+        exposed_anchor: match_anchor_width.then_some(measured_anchor),
+        motion_anchor: standard_dropdown.then_some(measured_anchor),
+        popup_motion: standard_dropdown.then_some(motion),
         grouped,
+        standard_dropdown,
         color_style,
         placement: placement.unwrap_or_default(),
-        offset: offset.unwrap_or([Dp(0.0), MENU_VERTICAL_GAP]),
-        modifier: modifier.unwrap_or_else(default_menu_modifier),
-        max_height: max_height.or_else(default_max_height),
-        animate_shape: shape.is_none(),
-        shape: shape.unwrap_or_else(default_menu_shape),
+        offset: offset.unwrap_or([
+            Dp::ZERO,
+            if standard_dropdown {
+                Dp::ZERO
+            } else {
+                MENU_VERTICAL_GAP
+            },
+        ]),
+        modifier: modifier.unwrap_or_else(|| {
+            if standard_dropdown {
+                Modifier::new()
+            } else {
+                default_menu_modifier()
+            }
+        }),
+        max_height: max_height.or_else(|| {
+            if standard_dropdown {
+                None
+            } else {
+                default_max_height()
+            }
+        }),
+        animate_shape: shape.is_none() && !standard_dropdown,
+        shape: shape.unwrap_or_else(|| {
+            if standard_dropdown {
+                theme.shapes.extra_small
+            } else {
+                default_menu_shape()
+            }
+        }),
         elevation: elevation.unwrap_or(Dp(3.0)),
         container_color: container_color.unwrap_or_else(|| {
             if grouped {
                 Color::TRANSPARENT
+            } else if standard_dropdown {
+                scheme.surface_container
             } else {
                 color_style.container(&scheme)
             }
@@ -554,6 +612,20 @@ pub fn menu_anchor(
         }
     }
     let is_open = controller.with(MenuController::is_open);
+    let popup_visible = if standard_dropdown {
+        if is_open {
+            keep_popup.set_if_changed(true);
+        }
+        launch(is_open, async move {
+            exposed::animate_menu(motion, is_open).await;
+            if !is_open {
+                keep_popup.set_if_changed(false);
+            }
+        });
+        is_open || keep_popup.get()
+    } else {
+        is_open
+    };
     let was_open = remember(|| false);
     let anchor_scope = remember(FocusScopeNode::new).get();
     let saved_focus = remember(|| None::<focus::FocusRestorationTarget>);
@@ -576,6 +648,11 @@ pub fn menu_anchor(
     let mut modifier = Modifier::new()
         .push_keyboard_input(boundary)
         .push_pointer_input(boundary);
+    if standard_dropdown {
+        modifier = modifier.on_layout_coordinates(move |coordinates: LayoutCoordinates| {
+            measured_anchor.set_if_changed(coordinates);
+        });
+    }
     if pending_restore.get() || host.restore_parent.get().is_some() {
         modifier = modifier.on_globally_positioned(move |_| {
             if controller.with(MenuController::is_open) {
@@ -600,9 +677,12 @@ pub fn menu_anchor(
     } else {
         RenderSlotWith::new(|_| {})
     };
-    boxed().modifier(modifier).children(move || {
+    let trigger = boxed()
+        .modifier(modifier)
+        .propagate_min_constraints_optional(propagate_min_constraints);
+    trigger.children(move || {
         menu_trigger(anchor_scope).content_shared(anchor_content);
-        if is_open {
+        if popup_visible {
             menu_backdrop().color_optional(scrim_color);
             menu_popup_layer(
                 config.clone(),
@@ -655,14 +735,37 @@ fn menu_popup_layer(
         anchor: config
             .anchor
             .or_else(|| controller.with(|menu| menu.anchor)),
-        window_anchor: config.window_anchor.map(|anchor| anchor.get()),
+        window_anchor: config
+            .window_anchor
+            .or(config.exposed_anchor)
+            .map(|anchor| anchor.get()),
+        exposed: config.exposed_anchor.is_some(),
+        standard_dropdown: config.standard_dropdown,
     };
     let initial_focus = remember(|| true);
+    let rendered_open = controller.with(MenuController::is_open);
     let mut modifier = Modifier::new()
         .on_layout_coordinates(move |coordinates: LayoutCoordinates| {
             bounds.set_if_changed(Some(coordinates.window_bounds()));
         })
-        .push_pointer_preview_input(cascade::MenuHierarchyPointer(host));
+        .push_pointer_preview_input(cascade::MenuHierarchyPointer(host))
+        .push_keyboard_input(MenuKeyboardBoundary {
+            controller,
+            rendered_open,
+        });
+    if let Some(motion) = config.popup_motion {
+        let anchor_bounds = position
+            .window_anchor
+            .or_else(|| config.motion_anchor.map(|anchor| anchor.get()))
+            .map(|anchor| anchor.window_bounds().rounded())
+            .unwrap_or(PxRect::ZERO);
+        modifier = modifier
+            .push_placement(exposed::MenuScale {
+                motion,
+                anchor_bounds,
+            })
+            .push_draw(exposed::MenuOpacity(motion));
+    }
     if initial_focus.get() {
         modifier = modifier.on_globally_positioned(move |_| {
             if initial_focus.with_mut(std::mem::take) && controller.with(MenuController::is_open) {
@@ -671,6 +774,7 @@ fn menu_popup_layer(
         });
     }
     popup(position)
+        .isolate_keyboard_input(true)
         .modifier(modifier)
         .dismiss_on_outside_press(!is_submenu && config.close_on_background)
         .dismiss_on_escape(config.close_on_escape)
@@ -772,11 +876,20 @@ fn menu_panel(
 
                 handled = match &event.logical_key {
                     winit::keyboard::Key::Named(winit::keyboard::NamedKey::Tab) => {
-                        close_for_traversal(
-                            host.root,
-                            host.on_dismiss,
-                            input.key_modifiers.shift_key(),
-                        );
+                        if provider.standard_dropdown {
+                            let direction = if input.key_modifiers.shift_key() {
+                                FocusDirection::Previous
+                            } else {
+                                FocusDirection::Next
+                            };
+                            focus::request_move_focus(direction);
+                        } else {
+                            close_for_traversal(
+                                host.root,
+                                host.on_dismiss,
+                                input.key_modifiers.shift_key(),
+                            );
+                        }
                         true
                     }
                     winit::keyboard::Key::Named(key)
@@ -786,7 +899,7 @@ fn menu_panel(
                         focus::defer_keyboard_until_layout();
                         true
                     }
-                    winit::keyboard::Key::Character(text) => {
+                    winit::keyboard::Key::Character(text) if !provider.standard_dropdown => {
                         typeahead::type_text(typeahead, text.as_str(), input.timestamp)
                     }
                     _ => false,
@@ -806,7 +919,8 @@ fn menu_panel(
         modifier = modifier.push_pointer_preview_input(hover);
     }
 
-    layout(Stack).modifier(modifier).child(move || {
+    let exposed_anchor = provider.exposed_anchor;
+    let content = RenderSlot::new(move || {
         let menu_content = menu_content;
         surface()
             .style(SurfaceStyle::Filled {
@@ -844,23 +958,37 @@ fn menu_panel(
                         })
                     };
                     column()
-                        .modifier(
+                        .modifier(if provider.standard_dropdown {
+                            modifier
+                                .padding_symmetric(Dp::ZERO, Dp(8.0))
+                                .vertical_scroll(scroll)
+                        } else {
                             modifier.vertical_scroll(scroll).padding_symmetric(
                                 Dp::ZERO,
                                 if grouped { Dp::ZERO } else { Dp(2.0) },
-                            ),
-                        )
+                            )
+                        })
                         .cross_axis_alignment(CrossAxisAlignment::Start)
                         .children(move || {
                             menu_content.render(MenuScope {
                                 host,
                                 controller,
                                 typeahead: typeahead::MenuTypeahead(typeahead),
+                                standard_dropdown: provider.standard_dropdown,
                             });
                         });
                 });
             });
     });
+    if provider.standard_dropdown {
+        layout(exposed::MenuLayout {
+            anchor: exposed_anchor,
+        })
+        .modifier(modifier)
+        .child(content);
+    } else {
+        layout(Stack).modifier(modifier).child(content);
+    }
 }
 
 /// Selection behavior announced for a menu item.
@@ -877,6 +1005,8 @@ pub enum MenuItemSelectionMode {
 struct MenuItemConfig {
     pub menu: Option<MenuScope>,
     pub label: String,
+    pub text_content: Option<RenderSlot>,
+    pub modifier: Modifier,
     pub supporting_text: Option<String>,
     pub trailing_text: Option<String>,
     pub leading_icon: Option<Painter>,
@@ -902,6 +1032,8 @@ impl MenuItemConfig {
         Self {
             menu: None,
             label: label.into(),
+            text_content: None,
+            modifier: Modifier::new(),
             supporting_text: None,
             trailing_text: None,
             leading_icon: None,
@@ -944,6 +1076,8 @@ impl Default for MenuItemConfig {
 ///
 /// - `menu` — action owner received from the enclosing menu content slot.
 /// - `label` — primary text shown for the menu action
+/// - `text_content` — optional custom content in place of the label's usual text
+/// - `modifier` — behavior and appearance applied around the menu item
 /// - `supporting_text` — optional supporting text below the label
 /// - `trailing_text` — optional trailing text such as a shortcut hint
 /// - `leading_icon` — optional icon shown on the leading side
@@ -1005,6 +1139,8 @@ impl Default for MenuItemConfig {
 pub fn menu_item(
     menu: Option<MenuScope>,
     #[prop(into)] label: Option<String>,
+    text_content: Option<RenderSlot>,
+    modifier: Option<Modifier>,
     #[prop(into)] supporting_text: Option<String>,
     #[prop(into)] trailing_text: Option<String>,
     #[prop(into)] leading_icon: Option<Painter>,
@@ -1027,6 +1163,7 @@ pub fn menu_item(
 ) {
     let label = label.unwrap_or_default();
     let selected = selected.unwrap_or(false);
+    let standard_dropdown = menu.is_some_and(|scope| scope.standard_dropdown);
     let selection = selection_mode.map(|_| {
         if selected {
             Toggled::True
@@ -1046,6 +1183,8 @@ pub fn menu_item(
     let mut args = MenuItemConfig {
         menu,
         label,
+        text_content,
+        modifier: modifier.unwrap_or_default(),
         supporting_text,
         trailing_text,
         leading_icon,
@@ -1055,7 +1194,13 @@ pub fn menu_item(
         selected,
         selection_mode,
         selection,
-        shape: shape.unwrap_or_else(|| MenuDefaults::item_shape(position, selected)),
+        shape: shape.unwrap_or_else(|| {
+            if standard_dropdown {
+                Shape::RECTANGLE
+            } else {
+                MenuDefaults::item_shape(position, selected)
+            }
+        }),
         container_color: container_color.unwrap_or_else(|| {
             if selected && enabled {
                 color_style.selected_container(&scheme)
@@ -1065,8 +1210,18 @@ pub fn menu_item(
         }),
         enabled,
         close_on_click: close_on_click.unwrap_or(true),
-        height: height.unwrap_or(MENU_ITEM_HEIGHT),
-        label_color: label_color.unwrap_or_else(|| color_style.content(&scheme, selected)),
+        height: height.unwrap_or(if standard_dropdown {
+            Dp(48.0)
+        } else {
+            MENU_ITEM_HEIGHT
+        }),
+        label_color: label_color.unwrap_or_else(|| {
+            if standard_dropdown {
+                scheme.on_surface
+            } else {
+                color_style.content(&scheme, selected)
+            }
+        }),
         supporting_color: supporting_color
             .unwrap_or_else(|| color_style.supporting(&scheme, selected)),
         disabled_color: disabled_color.unwrap_or(
@@ -1220,6 +1375,7 @@ fn menu_item_surface(
             item.disabled_color
         };
         let selection = item.selection;
+        let standard_dropdown = item.menu.is_some_and(|scope| scope.standard_dropdown);
         let expanded = has_submenu.then_some(submenu.is_some());
         surface()
             .style(SurfaceStyle::Filled {
@@ -1228,9 +1384,10 @@ fn menu_item_surface(
             .shape(item.shape)
             .enabled(enabled)
             .modifier(
-                Modifier::new()
+                item.modifier
+                    .clone()
                     .fill_max_width()
-                    .padding_symmetric(Dp(4.0), Dp::ZERO)
+                    .padding_symmetric(if standard_dropdown { Dp::ZERO } else { Dp(4.0) }, Dp::ZERO)
                     .minimum_interactive_component_size()
                     .push_pointer_preview_input(MenuItemHoverFocus {
                         enabled,
@@ -1266,7 +1423,10 @@ fn menu_item_surface(
                                     None,
                                     Some(AxisConstraint::at_least(Px::from(item.height))),
                                 )
-                                .padding_symmetric(MENU_HORIZONTAL_PADDING, Dp(8.0)),
+                                .padding_symmetric(
+                                    MENU_HORIZONTAL_PADDING,
+                                    if standard_dropdown { Dp::ZERO } else { Dp(8.0) },
+                                ),
                         )
                         .cross_axis_alignment(CrossAxisAlignment::Center)
                         .children(move || {
@@ -1284,14 +1444,31 @@ fn menu_item_surface(
                                 spacer().modifier(Modifier::new().width(MENU_TRAILING_SPACING));
                             }
                             let label = item.label.clone();
+                            let text_content = item.text_content.clone();
                             let supporting = item.supporting_text.clone();
+                            let label_style = if standard_dropdown {
+                                theme.typography.label_large
+                            } else {
+                                theme.typography.body_large
+                            };
                             column()
                                 .modifier(Modifier::new().weight(1.0))
                                 .cross_axis_alignment(CrossAxisAlignment::Start)
                                 .children(move || {
-                                    text(label.clone())
-                                        .style(theme.typography.body_large)
-                                        .color(label_color);
+                                    if let Some(content) = text_content.clone() {
+                                        provide_context(
+                                            ContentColor {
+                                                current: label_color,
+                                            },
+                                            move || {
+                                                provide_context(label_style, move || content.render());
+                                            },
+                                        );
+                                    } else {
+                                        text(label.clone())
+                                            .style(label_style)
+                                            .color(label_color);
+                                    }
                                     if let Some(supporting) = supporting.as_ref() {
                                         text(supporting.clone())
                                             .style(theme.typography.body_medium)

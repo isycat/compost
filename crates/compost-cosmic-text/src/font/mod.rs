@@ -51,6 +51,8 @@ struct FontMonospaceFallback {
 
 /// A font
 pub struct Font {
+    #[cfg(all(windows, feature = "std", feature = "swash"))]
+    pub(crate) directwrite: std::sync::OnceLock<Option<crate::directwrite::Face>>,
     #[cfg(feature = "swash")]
     swash: (u32, swash::CacheKey),
     harfrust: OwnedFace,
@@ -209,6 +211,8 @@ impl Font {
 
         Some(Self {
             id: info.id,
+            #[cfg(all(windows, feature = "std", feature = "swash"))]
+            directwrite: std::sync::OnceLock::new(),
             monospace_fallback,
             #[cfg(feature = "swash")]
             swash: {

@@ -97,7 +97,7 @@ fn open_external(_url: &str) {}
 
 /// Shows link text that opens an external Material Design page.
 #[compost]
-fn external_link(#[prop(into)] label: String, #[prop(into)] url: String) {
+pub(crate) fn external_link(#[prop(into)] label: String, #[prop(into)] url: String) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     text(I18N.text(&(label)))
         .style(type_style(16.0, 24.0))

@@ -1,5 +1,6 @@
 [package]
 name = "example"
+default-run = "example"
 publish = false
 version = "0.1.0"
 edition.workspace = true
@@ -16,19 +17,45 @@ path = "src/lib.rs"
 name = "example"
 path = "src/main.rs"
 
+[[bin]]
+name = "halp-comparison"
+path = "src/halp_comparison_main.rs"
+required-features = ["workflow-comparisons"]
+
+[[bench]]
+name = "poke_database_scroll"
+harness = false
+required-features = ["workflow-comparisons"]
+
+[[bench]]
+name = "poke_database_tabs"
+harness = false
+required-features = ["workflow-comparisons"]
+
+[[test]]
+name = "compose_workflows"
+required-features = ["workflow-comparisons"]
+
 [features]
 md3-diagnostics = []
+workflow-comparisons = []
 
 [dependencies]
 compost-components.workspace = true
+compost-compose-lib.workspace = true
 compost-foundation.workspace = true
 compost-i18n.workspace = true
 compost-platform.workspace = true
 compost-shard.workspace = true
 compost-ui = { workspace = true, features = ["headless"] }
+image = { workspace = true, features = ["png"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen.workspace = true
+web-sys = { workspace = true, features = ["Event", "EventTarget", "Location", "MessageEvent", "Storage", "Url", "UrlSearchParams", "Window"] }
 
 [build-dependencies]
 compost-build.workspace = true

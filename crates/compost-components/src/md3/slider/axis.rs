@@ -13,7 +13,7 @@ use compost_ui::{
     layout::{LayoutChild, LayoutPlacementTarget, MeasureScope},
 };
 
-use crate::shape_def::{RoundedCorner, Shape};
+use crate::shape_def::Shape;
 
 use super::SliderOrientation;
 
@@ -112,7 +112,7 @@ impl SliderAxis {
         }
     }
 
-    pub fn corners(self, corners: [RoundedCorner; 4]) -> [RoundedCorner; 4] {
+    pub fn corners<T: Copy>(self, corners: [T; 4]) -> [T; 4] {
         let corners = if self.reversed {
             [corners[1], corners[0], corners[3], corners[2]]
         } else {

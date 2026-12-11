@@ -1022,6 +1022,24 @@ fn update_modifiers(window: HWND, userdata: &WindowData) {
     }
 }
 
+fn update_button_input(window: HWND, userdata: &WindowData, lparam: LPARAM) {
+    update_modifiers(window, userdata);
+
+    // A button message carries its location even when no preceding move was
+    // delivered, for example when a window appears under a stationary mouse.
+    let position = PhysicalPosition::new(
+        f64::from(super::get_x_lparam(lparam as u32)),
+        f64::from(super::get_y_lparam(lparam as u32)),
+    );
+    let previous = userdata.window_state_lock().mouse.last_position.replace(position);
+    if previous != Some(position) {
+        userdata.send_event(Event::WindowEvent {
+            window_id: RootWindowId(WindowId(window)),
+            event: WindowEvent::CursorMoved { device_id: DEVICE_ID, position },
+        });
+    }
+}
+
 unsafe fn gain_active_focus(window: HWND, userdata: &WindowData) {
     use crate::event::WindowEvent::Focused;
 
@@ -1714,6 +1732,7 @@ unsafe fn public_window_callback_inner(
             use crate::event::WindowEvent::CursorLeft;
             {
                 let mut w = userdata.window_state_lock();
+                w.mouse.last_position = None;
                 w.mouse.set_cursor_flags(window, |f| f.set(CursorFlags::IN_WINDOW, false)).ok();
             }
 
@@ -1786,7 +1805,7 @@ unsafe fn public_window_callback_inner(
 
             unsafe { capture_mouse(window, &mut userdata.window_state_lock()) };
 
-            update_modifiers(window, userdata);
+            update_button_input(window, userdata, lparam);
 
             userdata.send_event(Event::WindowEvent {
                 window_id: RootWindowId(WindowId(window)),
@@ -1802,7 +1821,7 @@ unsafe fn public_window_callback_inner(
 
             unsafe { release_mouse(userdata.window_state_lock()) };
 
-            update_modifiers(window, userdata);
+            update_button_input(window, userdata, lparam);
 
             userdata.send_event(Event::WindowEvent {
                 window_id: RootWindowId(WindowId(window)),
@@ -1818,7 +1837,7 @@ unsafe fn public_window_callback_inner(
 
             unsafe { capture_mouse(window, &mut userdata.window_state_lock()) };
 
-            update_modifiers(window, userdata);
+            update_button_input(window, userdata, lparam);
 
             userdata.send_event(Event::WindowEvent {
                 window_id: RootWindowId(WindowId(window)),
@@ -1834,7 +1853,7 @@ unsafe fn public_window_callback_inner(
 
             unsafe { release_mouse(userdata.window_state_lock()) };
 
-            update_modifiers(window, userdata);
+            update_button_input(window, userdata, lparam);
 
             userdata.send_event(Event::WindowEvent {
                 window_id: RootWindowId(WindowId(window)),
@@ -1850,7 +1869,7 @@ unsafe fn public_window_callback_inner(
 
             unsafe { capture_mouse(window, &mut userdata.window_state_lock()) };
 
-            update_modifiers(window, userdata);
+            update_button_input(window, userdata, lparam);
 
             userdata.send_event(Event::WindowEvent {
                 window_id: RootWindowId(WindowId(window)),
@@ -1866,7 +1885,7 @@ unsafe fn public_window_callback_inner(
 
             unsafe { release_mouse(userdata.window_state_lock()) };
 
-            update_modifiers(window, userdata);
+            update_button_input(window, userdata, lparam);
 
             userdata.send_event(Event::WindowEvent {
                 window_id: RootWindowId(WindowId(window)),
@@ -1883,7 +1902,7 @@ unsafe fn public_window_callback_inner(
 
             unsafe { capture_mouse(window, &mut userdata.window_state_lock()) };
 
-            update_modifiers(window, userdata);
+            update_button_input(window, userdata, lparam);
 
             userdata.send_event(Event::WindowEvent {
                 window_id: RootWindowId(WindowId(window)),
@@ -1908,7 +1927,7 @@ unsafe fn public_window_callback_inner(
 
             unsafe { release_mouse(userdata.window_state_lock()) };
 
-            update_modifiers(window, userdata);
+            update_button_input(window, userdata, lparam);
 
             userdata.send_event(Event::WindowEvent {
                 window_id: RootWindowId(WindowId(window)),

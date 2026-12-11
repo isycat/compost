@@ -32,6 +32,7 @@ struct GlassUniforms {
     border_width: f32,
     contrast: f32,
     feedback: f32,
+    scene_encoded: u32,
 }
 
 // --- Pipeline Definition ---
@@ -46,22 +47,25 @@ pub(crate) struct FluidGlassPipeline {
 impl FluidGlassPipeline {
     /// Builds the fluid glass pipeline.
     pub fn new(
-        gpu: &wgpu::Device,
+        gpu: &compost_ui::render::GraphicsDevice,
         pipeline_cache: Option<&wgpu::PipelineCache>,
         config: &wgpu::SurfaceConfiguration,
         sample_count: u32,
     ) -> Self {
-        let shader = gpu.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Fluid Glass Shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("sdf_common.wgsl"),
-                    "\n",
-                    include_str!("glass.wgsl")
-                )
-                .into(),
-            ),
-        });
+        let shader = crate::pipelines::scene_shader(
+            gpu,
+            wgpu::ShaderModuleDescriptor {
+                label: Some("Fluid Glass Shader"),
+                source: wgpu::ShaderSource::Wgsl(
+                    concat!(
+                        include_str!("sdf_common.wgsl"),
+                        "\n",
+                        include_str!("glass.wgsl")
+                    )
+                    .into(),
+                ),
+            },
+        );
 
         let sampler = Self::create_sampler(gpu);
         let bind_group_layout = Self::create_bind_group_layout(gpu);
@@ -132,13 +136,14 @@ impl FluidGlassPipeline {
 
     /// Create the full render pipeline used for drawing the fluid glass quads.
     fn create_render_pipeline(
-        gpu: &wgpu::Device,
+        gpu: &compost_ui::render::GraphicsDevice,
         config: &wgpu::SurfaceConfiguration,
         pipeline_cache: Option<&wgpu::PipelineCache>,
         sample_count: u32,
         shader: &wgpu::ShaderModule,
         bind_group_layout: &wgpu::BindGroupLayout,
     ) -> wgpu::RenderPipeline {
+        let constants = crate::pipelines::scene_shader_constants(gpu.scene_blend_space());
         let pipeline_layout = gpu.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Fluid Glass Pipeline Layout"),
             bind_group_layouts: &[Some(bind_group_layout)],
@@ -159,10 +164,13 @@ impl FluidGlassPipeline {
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: config.format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    blend: Some(crate::pipelines::scene_blend_state(gpu.scene_blend_space())),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &constants,
+                    ..Default::default()
+                },
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
@@ -292,6 +300,9 @@ fn glass_uniforms(
         ripple_strength: render.ripple_strength.unwrap_or(0.0),
         contrast: render.contrast.unwrap_or(1.0),
         feedback: render.feedback,
+        scene_encoded: u32::from(
+            context.scene_sample_space == compost_ui::render::SceneBlendSpace::Srgb,
+        ),
         border_width: render.border_width.0 as f32,
     }
 }

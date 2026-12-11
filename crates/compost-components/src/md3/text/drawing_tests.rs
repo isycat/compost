@@ -25,6 +25,39 @@ struct FixtureHandles {
     placed: Option<State<bool>>,
 }
 
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn light_and_dark_ink_preserve_distinct_edge_coverage_on_srgb_surfaces() {
+    let mut ui = UiTest::new()
+        .viewport(160, 80)
+        .rendered(crate::CompostComponents)
+        .content(|| {
+            material_theme().child(|| {
+                crate::column::column().children(|| {
+                    for (ink, background) in
+                        [(Color::WHITE, Color::BLACK), (Color::BLACK, Color::WHITE)]
+                    {
+                        boxed()
+                            .modifier(
+                                Modifier::new()
+                                    .size(Dp(160.0), Dp(40.0))
+                                    .background(background),
+                            )
+                            .children(move || {
+                                text("Tournament").color(ink);
+                            });
+                    }
+                });
+            });
+        });
+    ui.frames(1);
+    let pixels = ui.read_pixels();
+    let (light, dark) = pixels.split_at(160 * 40 * 4);
+    let light_ink: u32 = light.chunks_exact(4).map(|p| u32::from(p[0])).sum();
+    let dark_ink: u32 = dark.chunks_exact(4).map(|p| u32::from(255 - p[0])).sum();
+    assert!(dark_ink > 0 && light_ink > dark_ink);
+}
+
 #[compost]
 fn padded_text_fixture(probe: TestProbe<FixtureHandles>) {
     let direct = remember(|| false);

@@ -1,0 +1,281 @@
+//! Size-aware drawing effects for control backgrounds.
+
+use crate::pipelines::shape::command::{ShadowCutout, ShadowFalloff, ShapeCommand, SpotShadow};
+use compost_foundation::shape_def::Shape;
+use compost_ui::{
+    Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier, PxSize, RenderInput, modifier::ModifierCapabilityExt,
+};
+
+use super::visual::shape_background_command;
+
+#[derive(Clone)]
+struct Glow {
+    color: Color,
+    extent: Dp,
+    shape: Shape,
+}
+
+pub(crate) fn blur_sigma_px(radius: Dp) -> f32 {
+    compost_ui::render::blur_radius_to_sigma(radius.to_pixels_f32())
+}
+
+impl DrawModifierNode for Glow {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        {
+            let mut metadata = ctx.render_input.metadata_mut();
+            if let Some(size) = metadata.computed_data() {
+                let shape = self.shape.resolve_for_size(PxSize::from(size));
+                metadata
+                    .fragment_mut()
+                    .push_draw_command(ShapeCommand::Shadow {
+                        color: self.color,
+                        shape,
+                        smoothness: self.extent.to_pixels_f32(),
+                        cutout: None,
+                        srgb_composite: false,
+                        projection: None,
+                        falloff: None,
+                    });
+            }
+        }
+        content.draw(ctx.render_input);
+    }
+}
+
+#[derive(Clone)]
+struct ElevationShadow {
+    elevation: Dp,
+    shape: Shape,
+    ambient: Color,
+    spot: Color,
+    opaque_caster: bool,
+}
+
+impl DrawModifierNode for ElevationShadow {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        {
+            let mut metadata = ctx.render_input.metadata_mut();
+            if let Some(size) = metadata.computed_data() {
+                let size = PxSize::from(size);
+                if size.width.0 > 0 && size.height.0 > 0 {
+                    let caster = self.shape.resolve_for_size(size);
+                    let elevation = self.elevation.to_pixels_f32();
+                    let fragment = metadata.fragment_mut();
+                    if self.ambient.a > 0.0 {
+                        fragment.push_draw_command(ShapeCommand::Shadow {
+                            color: self.ambient,
+                            shape: caster,
+                            smoothness: (elevation * 0.5).min(150.0),
+                            cutout: self.opaque_caster.then_some(ShadowCutout {
+                                center: [0.0, 0.0],
+                                size,
+                                shape: caster,
+                            }),
+                            srgb_composite: true,
+                            projection: None,
+                            falloff: Some(ShadowFalloff::ambient(elevation)),
+                        });
+                    }
+                    if self.spot.a > 0.0 {
+                        fragment.push_draw_command(ShapeCommand::Shadow {
+                            color: self.spot,
+                            shape: caster,
+                            smoothness: 0.0,
+                            cutout: None,
+                            srgb_composite: true,
+                            projection: Some(SpotShadow {
+                                elevation,
+                                density: Dp(1.0).to_pixels_f32(),
+                                opaque_caster: self.opaque_caster,
+                            }),
+                            falloff: None,
+                        });
+                    }
+                }
+            }
+        }
+        content.draw(ctx.render_input);
+    }
+}
+
+/// Draws an elevation shadow beneath content. An opaque caster hides its interior shadow.
+pub fn elevation_shadow(
+    base: Modifier,
+    elevation: Dp,
+    shape: Shape,
+    ambient: Color,
+    spot: Color,
+    opaque_caster: bool,
+) -> Modifier {
+    if !elevation.0.is_finite() || elevation.0 <= 0.0 {
+        return base;
+    }
+    base.push_draw(ElevationShadow {
+        elevation,
+        shape,
+        ambient: elevation_paint(ambient, 0.039),
+        spot: elevation_paint(spot, 0.19),
+        opaque_caster,
+    })
+}
+
+fn elevation_paint(color: Color, strength: f32) -> Color {
+    let alpha = (color.a.clamp(0.0, 1.0) * 255.0).round();
+    color.with_alpha((alpha * strength).floor() / 255.0)
+}
+
+/// Draws a centered soft halo beneath content without changing its layout.
+pub fn glow(base: Modifier, color: Color, radius: Dp, shape: Shape) -> Modifier {
+    base.push_draw(Glow {
+        color,
+        extent: Dp(radius.0 * 1.75),
+        shape,
+    })
+}
+
+/// Draws a shape blurred on both axes with the given Gaussian standard deviation.
+pub fn blurred_shape(base: Modifier, color: Color, sigma: Dp, shape: Shape) -> Modifier {
+    base.push_draw(Glow {
+        color,
+        extent: Dp(sigma.0 * 3.0),
+        shape,
+    })
+}
+
+/// Draws an unbounded rounded-shape blur with the given radius.
+pub fn blurred_shape_radius(base: Modifier, color: Color, radius: Dp, shape: Shape) -> Modifier {
+    base.push_draw(BlurredShape { color, radius, shape })
+}
+
+#[derive(Clone, Copy)]
+struct BlurredShape {
+    color: Color,
+    radius: Dp,
+    shape: Shape,
+}
+
+struct ShapeFill(ShapeCommand);
+
+impl DrawModifierContent for ShapeFill {
+    fn draw(&mut self, input: &mut RenderInput<'_>) {
+        input.metadata_mut().fragment_mut().push_draw_command(self.0.clone());
+    }
+}
+
+impl DrawModifierNode for BlurredShape {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        let input = &mut *ctx.render_input;
+        if let Some(size) = input.metadata_mut().computed_data() {
+            let mut fill = ShapeFill(shape_background_command(self.color, self.shape, size.into()));
+            let sigma_px = blur_sigma_px(self.radius);
+            if sigma_px > 0.0 {
+                input.draw_layer(compost_ui::render::AlphaMask::Blur { sigma_px }, &mut fill);
+            } else {
+                fill.draw(input);
+            }
+        }
+        content.draw(input);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use compost_ui::{Dp, RuntimeSession, dp::set_scale_factor};
+
+    use super::blur_sigma_px;
+
+    #[test]
+    fn blur_radius_converts_after_density_scaling() {
+        RuntimeSession::new().run(|| {
+            set_scale_factor(1.5);
+            assert!((blur_sigma_px(Dp(8.0)) - 7.4282).abs() < 0.00001);
+            assert_eq!(blur_sigma_px(Dp::ZERO), 0.0);
+        });
+    }
+}
+
+/// A vertical tint fading between two opacities, drawn behind the content.
+#[derive(Clone, Copy, PartialEq)]
+pub struct TintGradient {
+    top: Color,
+    bottom: Color,
+    shape: Shape,
+}
+
+impl TintGradient {
+    /// Constructs a gradient from top and bottom opacity stops.
+    pub fn new(tint: Color, top: f32, bottom: f32) -> Self {
+        Self::between(tint.with_alpha(top), tint.with_alpha(bottom))
+    }
+
+    /// Constructs a gradient interpolated between two sRGB colors.
+    pub fn between(top: Color, bottom: Color) -> Self {
+        let stop =
+            |color: Color| color.with_alpha((color.a.clamp(0.0, 1.0) * 255.0).round() / 255.0);
+        Self {
+            top: stop(top),
+            bottom: stop(bottom),
+            shape: Shape::RECTANGLE,
+        }
+    }
+
+    /// Sets the outline of the gradient fill without clipping the content.
+    pub fn shape(mut self, shape: Shape) -> Self {
+        self.shape = shape;
+        self
+    }
+}
+
+impl DrawModifierNode for TintGradient {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        {
+            let mut metadata = ctx.render_input.metadata_mut();
+            if let Some(size) = metadata.computed_data() {
+                let shape = self.shape.resolve_for_size(PxSize::from(size));
+                metadata
+                    .fragment_mut()
+                    .push_draw_command(ShapeCommand::VerticalGradient {
+                        top: self.top,
+                        bottom: self.bottom,
+                        shape,
+                    });
+            }
+        }
+        content.draw(ctx.render_input);
+    }
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod gradient_tests {
+    use compost_foundation::modifier::ModifierExt as _;
+    use compost_ui::testing::UiTest;
+
+    use crate::{boxed::boxed, modifier::ModifierExt as _};
+
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a native GPU adapter for gradient readback"]
+    fn transparent_stop_does_not_tint_the_gradient_and_rounded_corners_leave_the_backdrop_visible() {
+        let mut ui = UiTest::new()
+            .viewport(101, 101)
+            .rendered(crate::CompostComponents)
+            .content(|| {
+                let gradient = TintGradient::between(Color::RED.with_alpha(0.0), Color::BLUE)
+                    .shape(Shape::rounded_rectangle(Dp(16.0)));
+                boxed().modifier(
+                    Modifier::new()
+                        .fill_max_size()
+                        .background(Color::BLACK)
+                        .push_draw(gradient),
+                );
+            });
+        ui.frames(1);
+        let pixels = ui.read_pixels();
+        assert_eq!(&pixels[..4], &[0, 0, 0, 255]);
+        let center = (50 * 101 + 50) * 4;
+        assert_eq!(&pixels[center..center + 2], &[0, 0]);
+        assert!((127..=128).contains(&pixels[center + 2]));
+        assert_eq!(pixels[center + 3], 255);
+    }
+}

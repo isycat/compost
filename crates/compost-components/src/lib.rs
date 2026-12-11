@@ -50,7 +50,9 @@
 #![recursion_limit = "512"]
 
 mod animation;
+pub mod animated_visibility;
 pub mod boxed;
+pub mod canvas;
 pub mod column;
 pub mod experiment;
 pub mod flow_column;
@@ -88,9 +90,13 @@ pub use compost_foundation::{alignment, shape_def};
 
 /// Render module for registering all Compost component pipelines.
 #[derive(Default, Clone, PartialEq, Copy)]
-struct CompostComponents;
+pub struct CompostComponents;
 
 impl RenderModule for CompostComponents {
+    fn supports_srgb_scene(&self) -> bool {
+        true
+    }
+
     fn register_pipelines(&self, context: &mut PipelineContext<'_>) {
         pipelines::register_pipelines(context);
     }

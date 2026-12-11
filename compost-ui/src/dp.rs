@@ -96,9 +96,9 @@ impl Dp {
         Dp((value as f64) / scale_factor)
     }
 
-    /// Scales to whole physical pixels, truncating the fractional part.
+    /// Rounds to the nearest physical pixel, with ties toward positive infinity.
     pub fn to_px(&self) -> Px {
-        Px::from_f32(self.to_pixels_f32())
+        Px::from_dp(*self)
     }
 }
 
@@ -153,6 +153,17 @@ mod set_scale_factor_tests {
     use std::panic::catch_unwind;
 
     use super::*;
+
+    #[test]
+    fn whole_pixel_layout_rounds_each_dimension_at_the_session_density() {
+        let session = crate::RuntimeSession::new();
+        let _scope = session.enter();
+        set_scale_factor(1.5);
+        for (dp, expected) in [(29.0, 44), (1.0, 2), (-1.0, -1), (-1.25, -2)] {
+            assert_eq!(Px::from(Dp(dp)), Px(expected));
+            assert_eq!(Dp(dp).to_px(), Px(expected));
+        }
+    }
 
     #[test]
     fn density_rejects_invalid_values_without_replacing_the_last_valid_scale() {

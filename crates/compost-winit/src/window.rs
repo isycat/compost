@@ -1890,6 +1890,8 @@ pub enum ImePurpose {
     Normal,
     /// The IME is used for password input.
     Password,
+    /// Prefer a numeric keyboard without restricting the editor's accepted characters.
+    Number,
     /// The IME is used to input into a terminal.
     ///
     /// For example, that could alter OSK on Wayland to show extra buttons.

@@ -54,26 +54,38 @@ fn frame_waits_resume_every_frame_without_allocating() {
                 counter.set(counter.get() + 1);
             }
         });
+        let input_frames = Rc::new(Cell::new(0_u32));
+        let counter = Rc::clone(&input_frames);
+        let input_task = super::spawn_local(async move {
+            loop {
+                super::with_input_frame_time(|_| ()).await;
+                counter.set(counter.get() + 1);
+            }
+        });
         let origin = Instant::now();
         let mut frame = 0_u64;
         let mut tick = || {
             frame += 1;
             crate::runtime::begin_frame_clock(origin + Duration::from_millis(frame * 16));
-            crate::runtime::tick_frame_clock();
+            crate::runtime::tick_frame_clock(false);
         };
         for _ in 0..4 {
             tick();
         }
         let warmed = frames.get();
+        let warmed_input = input_frames.get();
         assert!(warmed >= 2, "the task resumes once per frame");
+        assert_eq!(warmed_input, warmed);
         let allocations = count_allocations(|| {
             for _ in 0..100 {
                 tick();
             }
         });
         assert_eq!(frames.get(), warmed + 100);
+        assert_eq!(input_frames.get(), warmed_input + 100);
         assert_eq!(allocations, 0, "steady frame waits must not allocate");
         drop(task);
+        drop(input_task);
         tick();
         assert!(
             !super::has_frame_waiters(),

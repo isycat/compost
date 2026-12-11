@@ -105,7 +105,9 @@ impl GraphicsWorkDiagnostics {
 #[derive(Clone, Debug)]
 pub struct GraphicsDevice {
     device: wgpu::Device,
+    device_limits: Arc<wgpu::Limits>,
     queue: wgpu::Queue,
+    scene_blend_space: crate::render::SceneBlendSpace,
     work: Arc<Mutex<GraphicsWorkDiagnostics>>,
     frame_uploads: Arc<FrameUploads>,
     prelude: Arc<Mutex<Option<wgpu::CommandEncoder>>>,
@@ -117,13 +119,20 @@ pub struct GraphicsDevice {
 struct FrameUploads {
     bytes: AtomicU64,
     deferred: AtomicBool,
+    generation: AtomicU64,
 }
 
 impl GraphicsDevice {
-    pub(crate) fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+    pub(crate) fn new(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        scene_blend_space: crate::render::SceneBlendSpace,
+    ) -> Self {
         Self {
+            device_limits: Arc::new(device.limits()),
             device,
             queue,
+            scene_blend_space,
             work: Arc::new(Mutex::new(GraphicsWorkDiagnostics {
                 owner: uuid::Uuid::new_v4().as_u128(),
                 groups: FxHashMap::default(),
@@ -133,6 +142,11 @@ impl GraphicsDevice {
             scratch: Arc::default(),
             frame_resources: Arc::default(),
         }
+    }
+
+    /// Returns the encoding of renderer scene attachments and sampled scene pixels.
+    pub fn scene_blend_space(&self) -> crate::render::SceneBlendSpace {
+        self.scene_blend_space
     }
 
     /// Records GPU work that runs before the current frame's passes, in the
@@ -159,6 +173,11 @@ impl GraphicsDevice {
         &self.device
     }
 
+    /// Returns the limits granted when this graphics device was created.
+    pub fn device_limits(&self) -> &wgpu::Limits {
+        &self.device_limits
+    }
+
     /// Returns the upload queue used by this renderer.
     pub fn queue(&self) -> &wgpu::Queue {
         &self.queue
@@ -174,7 +193,12 @@ impl GraphicsDevice {
 
     /// Requests another frame to continue uploads deferred by the budget.
     pub fn defer_upload(&self) {
+        self.frame_uploads.generation.fetch_add(1, Ordering::Relaxed);
         self.frame_uploads.deferred.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn upload_generation(&self) -> u64 {
+        self.frame_uploads.generation.load(Ordering::Relaxed)
     }
 
     pub(crate) fn begin_frame(&self) {

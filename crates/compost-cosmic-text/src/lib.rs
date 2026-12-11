@@ -142,6 +142,16 @@ pub use self::swash::*;
 #[cfg(feature = "swash")]
 mod swash;
 
+#[cfg(all(feature = "std", feature = "swash", any(windows, target_family = "wasm", test)))]
+mod windows_smoothing;
+#[cfg(all(feature = "std", feature = "swash", any(target_family = "wasm", test)))]
+mod windows_mask;
+
+#[cfg(all(windows, feature = "std", feature = "swash"))]
+mod directwrite;
+#[cfg(all(windows, feature = "std", feature = "swash"))]
+pub use directwrite::system_text_rendering_parameters;
+
 mod math;
 
 type BuildHasher = core::hash::BuildHasherDefault<rustc_hash::FxHasher>;

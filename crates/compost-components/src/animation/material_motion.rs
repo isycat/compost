@@ -15,6 +15,12 @@ pub(crate) enum Spec {
     ButtonGroupPress,
     Effects,
     FastEffects,
+    VisibilitySpring { threshold: f64 },
+    Tween {
+        delay: Duration,
+        duration: Duration,
+        easing: TweenEasing,
+    },
     Removal,
 }
 
@@ -26,7 +32,29 @@ impl Spec {
             Self::ButtonGroupPress => (1400.0, 0.9),
             Self::Effects => (1600.0, 1.0),
             Self::FastEffects => (3800.0, 1.0),
-            Self::Removal => unreachable!(),
+            Self::VisibilitySpring { .. } => (400.0, 1.0),
+            Self::Tween { .. } | Self::Removal => unreachable!(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum TweenEasing {
+    Linear,
+    FastOutSlowIn,
+    LinearOutSlowIn,
+}
+
+impl TweenEasing {
+    fn transform(self, progress: f64) -> f64 {
+        match self {
+            Self::Linear => progress,
+            Self::FastOutSlowIn => f64::from(super::cubic_bezier_easing(
+                progress as f32, 0.4, 0.0, 0.2, 1.0,
+            )),
+            Self::LinearOutSlowIn => f64::from(super::cubic_bezier_easing(
+                progress as f32, 0.0, 0.0, 0.2, 1.0,
+            )),
         }
     }
 }
@@ -123,17 +151,23 @@ impl Scalar {
     }
 
     fn settling_duration(&self) -> Duration {
-        if self.spec == Spec::Removal {
-            return Duration::from_millis(100);
+        match self.spec {
+            Spec::Removal => return Duration::from_millis(100),
+            Spec::Tween { delay, duration, .. } => return delay + duration,
+            _ => {}
         }
         let displacement = self.origin - self.target;
+        let threshold = match self.spec {
+            Spec::VisibilitySpring { threshold } => threshold,
+            _ => 0.01,
+        };
         let (stiffness, damping) = self.spec.spring();
         let omega = stiffness.sqrt();
         let seconds = if damping != 1.0 {
             let decay = omega * damping;
             let frequency = omega * (1.0 - damping * damping).sqrt();
             let coefficient = (self.origin_velocity + decay * displacement) / frequency;
-            ((displacement.hypot(coefficient) / 0.01).ln() / decay).max(0.0)
+            ((displacement.hypot(coefficient) / threshold).ln() / decay).max(0.0)
         } else {
             let coefficient = self.origin_velocity + omega * displacement;
             let value = |time: f64| (displacement + coefficient * time) * (-omega * time).exp();
@@ -142,8 +176,8 @@ impl Scalar {
             } else {
                 0.0
             };
-            let mut left = if value(peak).abs() > 0.01 { peak } else { 0.0 };
-            if value(left).abs() <= 0.01 {
+            let mut left = if value(peak).abs() > threshold { peak } else { 0.0 };
+            if value(left).abs() <= threshold {
                 return Duration::ZERO;
             }
             let zero = -displacement / coefficient;
@@ -153,14 +187,14 @@ impl Scalar {
                 left + 1.0 / omega
             };
             for _ in 0..64 {
-                if value(right).abs() <= 0.01 {
+                if value(right).abs() <= threshold {
                     break;
                 }
                 right = right * 2.0 + 1.0 / omega;
             }
             for _ in 0..48 {
                 let middle = (left + right) * 0.5;
-                if value(middle).abs() > 0.01 {
+                if value(middle).abs() > threshold {
                     left = middle;
                 } else {
                     right = middle;
@@ -197,8 +231,24 @@ impl Scalar {
         if self.spec == Spec::Removal {
             return;
         }
+        if let Spec::Tween { delay, duration, easing } = self.spec {
+            if elapsed < delay {
+                self.value = self.origin;
+                self.velocity = 0.0;
+            } else {
+                let delta = self.target - self.origin;
+                let progress = (elapsed - delay).as_secs_f64() / duration.as_secs_f64();
+                self.value = self.origin + delta * easing.transform(progress);
+                self.velocity = delta / duration.as_secs_f64();
+            }
+            return;
+        }
         let (stiffness, damping) = self.spec.spring();
-        let seconds = elapsed.as_secs_f64();
+        let seconds = if matches!(self.spec, Spec::VisibilitySpring { .. }) {
+            elapsed.as_millis() as f64 / 1000.0
+        } else {
+            elapsed.as_secs_f64()
+        };
         let omega = stiffness.sqrt();
         let displacement = self.origin - self.target;
         let decay = omega * damping;

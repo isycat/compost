@@ -89,7 +89,8 @@ pub struct TextStyle {
     pub font_weight: u16,
     /// Extra spacing between letters in density-independent pixels.
     pub letter_spacing: Dp,
-    /// Optional named font family; `None` uses the default sans-serif family.
+    /// Optional name or generic family such as `"monospace"`.
+    /// `None` uses the default sans-serif family.
     pub font_family: Option<&'static str>,
 }
 
@@ -351,12 +352,25 @@ pub struct MaterialTheme {
 }
 
 impl MaterialTheme {
+    /// Builds the default Material theme using the system appearance.
+    pub fn following_system() -> Self {
+        Self::for_appearance(
+            compost_ui::renderer::system_theme() == Some(compost_ui::winit::window::Theme::Dark),
+        )
+    }
+
+    /// Builds the default Material color scheme in the requested appearance.
+    pub fn for_appearance(is_dark: bool) -> Self {
+        Self::from_seed(argb_to_color(DEFAULT_SEED_ARGB), is_dark)
+    }
+
     /// Create a theme from an explicit color scheme, using default typography
     /// and shapes.
     pub fn from_color_scheme(color_scheme: MaterialColorScheme) -> Self {
         Self {
             color_scheme,
-            ..Self::default()
+            typography: MaterialTypography::default(),
+            shapes: MaterialShapes::default(),
         }
     }
 
@@ -405,9 +419,12 @@ impl MaterialTheme {
 /// ```
 #[compost]
 pub fn material_theme(theme: Option<CallbackWith<(), MaterialTheme>>, child: Option<RenderSlot>) {
-    let theme = theme.unwrap_or_else(CallbackWith::default_value);
+    let theme = theme.map_or_else(MaterialTheme::following_system, |theme| theme.call(()));
     let child = child.unwrap_or_else(RenderSlot::empty);
-    provide_context(theme.call(()), move || child.render());
+    let style = theme.typography.body_large;
+    provide_context(theme, move || {
+        provide_context(style, move || child.render());
+    });
 }
 
 /// A Material Design color scheme, which can be light or dark,
@@ -526,6 +543,62 @@ pub struct MaterialColorScheme {
 }
 
 impl MaterialColorScheme {
+    /// Returns the standard Material 3 dark palette without dynamic color.
+    pub fn dark() -> Self {
+        Self {
+            is_dark: true,
+            primary: argb_to_color(0xffd0bcff),
+            on_primary: argb_to_color(0xff381e72),
+            primary_container: argb_to_color(0xff4f378b),
+            on_primary_container: argb_to_color(0xffeaddff),
+            secondary: argb_to_color(0xffccc2dc),
+            on_secondary: argb_to_color(0xff332d41),
+            secondary_container: argb_to_color(0xff4a4458),
+            on_secondary_container: argb_to_color(0xffe8def8),
+            tertiary: argb_to_color(0xffefb8c8),
+            on_tertiary: argb_to_color(0xff492532),
+            tertiary_container: argb_to_color(0xff633b48),
+            on_tertiary_container: argb_to_color(0xffffd8e4),
+            error: argb_to_color(0xfff2b8b5),
+            on_error: argb_to_color(0xff601410),
+            error_container: argb_to_color(0xff8c1d18),
+            on_error_container: argb_to_color(0xfff9dedc),
+            background: argb_to_color(0xff141218),
+            on_background: argb_to_color(0xffe6e0e9),
+            surface: argb_to_color(0xff141218),
+            on_surface: argb_to_color(0xffe6e0e9),
+            surface_variant: argb_to_color(0xff49454f),
+            on_surface_variant: argb_to_color(0xffcac4d0),
+            outline: argb_to_color(0xff938f99),
+            outline_variant: argb_to_color(0xff49454f),
+            shadow: Color::BLACK,
+            scrim: Color::BLACK,
+            surface_tint: argb_to_color(0xffd0bcff),
+            surface_bright: argb_to_color(0xff3b383e),
+            surface_dim: argb_to_color(0xff141218),
+            inverse_surface: argb_to_color(0xffe6e0e9),
+            inverse_on_surface: argb_to_color(0xff322f35),
+            inverse_primary: argb_to_color(0xff6750a4),
+            surface_container: argb_to_color(0xff211f26),
+            surface_container_high: argb_to_color(0xff2b2930),
+            surface_container_highest: argb_to_color(0xff36343b),
+            surface_container_low: argb_to_color(0xff1d1b20),
+            surface_container_lowest: argb_to_color(0xff0f0d13),
+            primary_fixed: argb_to_color(0xffeaddff),
+            primary_fixed_dim: argb_to_color(0xffd0bcff),
+            on_primary_fixed: argb_to_color(0xff21005d),
+            on_primary_fixed_variant: argb_to_color(0xff4f378b),
+            secondary_fixed: argb_to_color(0xffe8def8),
+            secondary_fixed_dim: argb_to_color(0xffccc2dc),
+            on_secondary_fixed: argb_to_color(0xff1d192b),
+            on_secondary_fixed_variant: argb_to_color(0xff4a4458),
+            tertiary_fixed: argb_to_color(0xffffd8e4),
+            tertiary_fixed_dim: argb_to_color(0xffefb8c8),
+            on_tertiary_fixed: argb_to_color(0xff31111d),
+            on_tertiary_fixed_variant: argb_to_color(0xff633b48),
+        }
+    }
+
     /// Generates a light color scheme derived from a linear sRGB seed color.
     pub fn light_from_seed(seed: Color) -> Self {
         scheme_from_seed(seed, false)
@@ -592,7 +665,9 @@ impl MaterialColorScheme {
             return self.surface;
         }
         let alpha = ((4.5 * (elevation.0 + 1.0).ln()) + 2.0) / 100.0;
-        self.surface.blend_over(self.surface_tint, alpha as f32)
+        self.surface_tint
+            .with_alpha(alpha as f32)
+            .composite_over_srgb(self.surface)
     }
 
     /// Returns `surface_color_at_elevation` for the scheme surface, otherwise
@@ -697,50 +772,72 @@ fn scheme_from_seed(seed: Color, is_dark: bool) -> MaterialColorScheme {
     }
 }
 
-fn linear_to_srgb_channel(v: f32) -> f32 {
-    let v = v.clamp(0.0, 1.0);
-    if v <= 0.003_130_8 {
-        v * 12.92
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-fn srgb_to_linear_channel(v: f32) -> f32 {
-    let v = v.clamp(0.0, 1.0);
-    if v <= 0.04045 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 fn color_to_argb(color: Color) -> u32 {
-    let r = (linear_to_srgb_channel(color.r) * 255.0 + 0.5) as u32;
-    let g = (linear_to_srgb_channel(color.g) * 255.0 + 0.5) as u32;
-    let b = (linear_to_srgb_channel(color.b) * 255.0 + 0.5) as u32;
-    let a = (color.a.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
-    (a << 24) | (r << 16) | (g << 8) | b
+    let [r, g, b, a] = color.to_srgba8();
+    u32::from_be_bytes([a, r, g, b])
 }
 
 fn argb_to_color(argb: u32) -> Color {
-    let a = ((argb >> 24) & 0xFF) as f32 / 255.0;
-    let r_srgb = ((argb >> 16) & 0xFF) as f32 / 255.0;
-    let g_srgb = ((argb >> 8) & 0xFF) as f32 / 255.0;
-    let b_srgb = (argb & 0xFF) as f32 / 255.0;
-    Color::new(
-        srgb_to_linear_channel(r_srgb),
-        srgb_to_linear_channel(g_srgb),
-        srgb_to_linear_channel(b_srgb),
-        a,
-    )
+    let [a, r, g, b] = argb.to_be_bytes();
+    Color::from_srgba8(r, g, b, a)
 }
 
 #[cfg(test)]
 mod tests {
-    use compost_ui::Color;
+    use compost_ui::{
+        Color, Dp, compost, provide_context,
+        testing::{TestProbe, UiTest},
+        use_context,
+    };
 
-    use super::MaterialColorScheme;
+    use super::{MaterialColorScheme, MaterialTheme, TextStyle, material_theme};
+
+    #[test]
+    fn tonal_elevation_applies_the_tint_at_the_elevation_opacity_in_srgb() {
+        let mut scheme = MaterialColorScheme::dark();
+        scheme.surface = Color::from_srgba8(0x14, 0x18, 0x29, 255);
+        scheme.surface_tint = Color::from_srgba8(0x8e, 0x7b, 0xf5, 76);
+        for (dp, rgb) in [
+            (0.0, [20, 24, 41]),
+            (1.0, [26, 29, 51]),
+            (3.0, [30, 32, 58]),
+            (6.0, [33, 34, 63]),
+        ] {
+            let [r, g, b, a] = scheme.surface_color_at_elevation(Dp(dp)).to_srgba8();
+            assert_eq!(([r, g, b], a), (rgb, 255));
+        }
+    }
+
+    #[compost]
+    fn nested_material_theme_fixture(probe: TestProbe<Option<Dp>>) {
+        provide_context(
+            TextStyle {
+                font_size: Dp(36.0),
+                ..TextStyle::default()
+            },
+            move || {
+                material_theme()
+                    .theme(|| {
+                        let mut theme =
+                            MaterialTheme::from_color_scheme(MaterialColorScheme::dark());
+                        theme.typography.body_large.font_size = Dp(19.0);
+                        theme
+                    })
+                    .child(move || {
+                        probe.set(use_context::<TextStyle>().map(|style| style.get().font_size));
+                    });
+            },
+        );
+    }
+
+    #[test]
+    fn nested_material_theme_provides_its_body_style() {
+        let seen = TestProbe::new(None);
+        let probe = seen.clone();
+        let mut ui = UiTest::new().content(move || nested_material_theme_fixture(probe.clone()));
+        ui.frame();
+        assert_eq!(seen.get(), Some(Dp(19.0)));
+    }
 
     fn assert_reference_roles(scheme: MaterialColorScheme, expected: [[f32; 3]; 12]) {
         let actual = [

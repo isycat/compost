@@ -58,6 +58,8 @@ impl<P: PopupPositionPolicy> ErasedPopupPosition for P {
 pub(crate) struct PopupConfig {
     pub(crate) position: Box<dyn ErasedPopupPosition>,
     pub(crate) modal: bool,
+    pub(crate) isolate_keyboard_input: bool,
+    pub(crate) preserve_focus_on_pointer_press: bool,
     pub(crate) dismiss_on_outside_press: bool,
     pub(crate) dismiss_on_escape: bool,
     pub(crate) dismiss_on_back: bool,
@@ -68,6 +70,10 @@ pub(crate) struct PopupConfig {
 }
 
 impl PopupConfig {
+    pub(crate) fn isolates_keyboard_input(&self) -> bool {
+        self.modal || self.isolate_keyboard_input
+    }
+
     pub(crate) fn dismisses_on_outside_press(&self) -> bool {
         self.dismiss_on_outside_press && self.on_dismiss_request.is_some()
     }
@@ -84,8 +90,9 @@ impl PopupConfig {
 /// Emits the current component's node as the root of a popup layer.
 ///
 /// The popup stays logically owned by its call site: contexts, remembered
-/// state, focus restoration, and keyboard bubbling follow the enclosing
-/// component. `position` places its content relative to the enclosing layout
+/// state and focus restoration follow the enclosing component. Non-modal
+/// popups also inherit keyboard routing unless they isolate keyboard input.
+/// `position` places its content relative to the enclosing layout
 /// node, which is the anchor. The
 /// popup ignores the anchor's ancestors' clipping, scaling, and opacity, draws
 /// above the main content, and receives pointer input first. A popup is hidden
@@ -148,6 +155,22 @@ impl PopupNode {
         self.configure(|config| config.modal = modal)
     }
 
+    /// Keeps ordinary keyboard input inside this popup while it owns focus.
+    ///
+    /// Use for non-modal popups that act as their own keyboard surface, such
+    /// as focus-taking menus. Modal popups always isolate keyboard input.
+    pub fn isolate_keyboard_input(self, isolate: bool) -> Self {
+        self.configure(|config| config.isolate_keyboard_input = isolate)
+    }
+
+    /// Keeps the current focus when pressing inside this non-modal popup, even
+    /// if the focused control normally clears focus on an outside press.
+    ///
+    /// A popup child can still request focus explicitly. Defaults to `false`.
+    pub fn preserve_focus_on_pointer_press(self, preserve: bool) -> Self {
+        self.configure(|config| config.preserve_focus_on_pointer_press = preserve)
+    }
+
     /// Requests dismissal when a press lands outside the popup and the popups
     /// it declares. Defaults to `true`. Modal popups consume that press; others
     /// let it reach the content beneath.
@@ -156,7 +179,8 @@ impl PopupNode {
     }
 
     /// Requests dismissal when Escape is not handled by the focused content.
-    /// The topmost dismissible popup receives it. Defaults to `true`.
+    /// The active isolated popup receives it. Otherwise the topmost
+    /// dismissible non-isolated popup receives it. Defaults to `true`.
     pub fn dismiss_on_escape(self, dismiss: bool) -> Self {
         self.configure(|config| config.dismiss_on_escape = dismiss)
     }

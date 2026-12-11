@@ -501,7 +501,7 @@ async fn async_window_drag_detector(mut scope: compost_ui::PointerInputScope) {
             event.block_cursor();
             let mut ended = false;
             for mut change in event.changes {
-                if change.pointer_id != down.change.pointer_id {
+                if change.pointer_id != down.change.pointer_id || change.content.is_navigation_button() {
                     continue;
                 }
                 match change.content {

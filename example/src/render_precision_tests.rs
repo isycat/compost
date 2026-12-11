@@ -303,6 +303,87 @@ fn check_linear_scrim(format: TextureFormat, sample_count: u32) {
     }
 }
 
+#[compost]
+fn nested_alpha_mask_fixture() {
+    use compost_ui::layout::{Stack, layout};
+
+    boxed()
+        .modifier(
+            Modifier::new()
+                .fill_max_size()
+                .background(Color::from_rgb(0.0, 0.0, 1.0)),
+        )
+        .children(|| {
+            layout(Stack)
+                .vertical_alpha_mask(0.2, 0.9)
+                .modifier(
+                    Modifier::new()
+                        .offset(Dp(8.0), Dp(8.0))
+                        .size(Dp(24.0), Dp(25.0))
+                        .clip_shape(Shape::rounded_rectangle(Dp(6.0))),
+                )
+                .child(|| {
+                    boxed()
+                        .modifier(Modifier::new().fill_max_size())
+                        .children(|| {
+                            spacer().modifier(
+                                Modifier::new()
+                                    .fill_max_size()
+                                    .background(Color::from_rgb(1.0, 0.0, 0.0)),
+                            );
+                            layout(Stack)
+                                .vertical_alpha_mask(0.0, 1.0)
+                                .modifier(
+                                    Modifier::new()
+                                        .offset(Dp(8.0), Dp::ZERO)
+                                        .size(Dp(16.0), Dp(25.0)),
+                                )
+                                .child(|| {
+                                    spacer().modifier(
+                                        Modifier::new()
+                                            .fill_max_size()
+                                            .background(Color::from_rgb(0.0, 1.0, 0.0)),
+                                    );
+                                });
+                        });
+                });
+            spacer().modifier(
+                Modifier::new()
+                    .offset(Dp(4.0), Dp(15.0))
+                    .size(Dp(8.0), Dp(4.0))
+                    .background(Color::WHITE),
+            );
+        });
+}
+
+fn check_nested_alpha_mask(format: TextureFormat, sample_count: u32) {
+    let mut renderer = render(nested_alpha_mask_fixture, 64, 64, format, sample_count);
+    for (width, height) in [(64, 64), (85, 81), (64, 64)] {
+        renderer.resize(width, height);
+        renderer.frames(2);
+        let pixels = renderer.read_pixels();
+        let stride = width as usize;
+        for (x, y, expected) in [
+            (7, 10, [0u8, 0, 255, 255]),
+            (8, 8, [0, 0, 255, 255]),
+            (10, 10, [188, 0, 188, 255]),
+            (20, 10, [0, 188, 188, 255]),
+            (20, 20, [0, 255, 0, 255]),
+            (20, 31, [0, 203, 170, 255]),
+            (20, 33, [0, 0, 255, 255]),
+            (5, 16, [255, 255, 255, 255]),
+            (10, 16, [255, 255, 255, 255]),
+        ] {
+            let offset = (y * stride + x) * 4;
+            let actual = &pixels[offset..offset + 4];
+            assert!(
+                actual.iter().zip(expected).all(|(&a, b)| a.abs_diff(b) <= 1),
+                "pixel ({x}, {y}) is {actual:?}, expected {expected:?}; {format:?}, MSAA {sample_count}"
+            );
+        }
+    }
+}
+
 macro_rules! precision_case {
     ($name:ident, $check:ident, $format:ident, $samples:literal) => {
         #[test]
@@ -312,6 +393,9 @@ macro_rules! precision_case {
         }
     };
 }
+
+precision_case!(nested_alpha_mask_srgb_msaa1, check_nested_alpha_mask, Rgba8UnormSrgb, 1);
+precision_case!(nested_alpha_mask_unorm_msaa4, check_nested_alpha_mask, Rgba8Unorm, 4);
 
 precision_case!(
     dark_surface_srgb_msaa1,

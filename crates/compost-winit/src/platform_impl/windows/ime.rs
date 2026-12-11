@@ -10,7 +10,7 @@ use windows_sys::Win32::UI::Input::Ime::{
     ATTR_TARGET_NOTCONVERTED, CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM, GCS_COMPATTR,
     GCS_COMPSTR, GCS_CURSORPOS, GCS_RESULTSTR, IACE_CHILDREN, IACE_DEFAULT,
 };
-use windows_sys::Win32::UI::TextServices::{InputScope, IS_DEFAULT, IS_PASSWORD, IS_PRIVATE};
+use windows_sys::Win32::UI::TextServices::{InputScope, IS_DEFAULT, IS_NUMBER, IS_PASSWORD, IS_PRIVATE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_IMMENABLED};
 
 #[cfg_attr(
@@ -154,6 +154,7 @@ impl ImeContext {
         let scope = match purpose {
             ImePurpose::Normal => IS_DEFAULT,
             ImePurpose::Password => IS_PASSWORD,
+            ImePurpose::Number => IS_NUMBER,
             ImePurpose::Terminal => IS_PRIVATE,
         };
         let result = unsafe { SetInputScope(hwnd, scope) };

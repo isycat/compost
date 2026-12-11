@@ -29,9 +29,9 @@ impl Px {
         Px(value)
     }
 
-    /// Scales density-independent units to whole physical pixels.
+    /// Rounds density-independent units to the nearest pixel, with ties toward positive infinity.
     pub fn from_dp(dp: Dp) -> Self {
-        Px(dp.to_pixels_f64() as i32)
+        Px((f64::from(dp.to_pixels_f32()) + 0.5).floor() as i32)
     }
 
     /// Converts to density-independent units using the active session's density.

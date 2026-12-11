@@ -15,21 +15,25 @@ encase.workspace = true
 etagere.workspace = true
 glam = { workspace = true, features = ["encase-013"] }
 glyphon.workspace = true
-image = { workspace = true, features = ["png", "jpeg"] }
+image = { workspace = true, features = ["png", "jpeg", "webp"] }
 lru.workspace = true
 lyon_geom.workspace = true
 lyon_path.workspace = true
 lyon_tessellation.workspace = true
 material-color-utilities.workspace = true
 parking_lot = { workspace = true, features = ["arc_lock"] }
+read-fonts.workspace = true
 smallvec.workspace = true
+sys-locale = { workspace = true, features = ["js"] }
 compost-foundation.workspace = true
 compost-i18n.workspace = true
 compost-platform.workspace = true
 compost-ui.workspace = true
 thiserror.workspace = true
+tiny-skia.workspace = true
 tracing.workspace = true
 unicode-linebreak.workspace = true
+unicode-script.workspace = true
 unicode-segmentation.workspace = true
 usvg.workspace = true
 wuff = { workspace = true, features = ["brotli"] }
@@ -38,7 +42,7 @@ wuff = { workspace = true, features = ["brotli"] }
 js-sys.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
-web-sys = { workspace = true, features = ["Response", "Window"] }
+web-sys = { workspace = true, features = ["Navigator", "Response", "Window"] }
 
 [build-dependencies]
 compost-build.workspace = true

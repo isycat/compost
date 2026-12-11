@@ -20,14 +20,14 @@ use compost_ui::{
     focus::FocusRevealRequest,
     launch_once,
     layout::{MeasureScope, Stack, layout},
-    modifier::{FocusModifierExt as _, ModifierCapabilityExt as _},
+    modifier::{FocusModifierExt as _, KeyboardInputModifierNode, ModifierCapabilityExt as _},
+    pointer_input::{DownRequirement, PointerWait},
     remember,
     time::Instant,
 };
 
 use crate::{
     alignment::Alignment,
-    animation::run_frames,
     boxed::boxed,
     nested_scroll::{NestedScrollConnection, ScrollDelta, ScrollVelocity},
     pos_misc::is_position_inside_bounds,
@@ -45,6 +45,64 @@ const SCROLL_VELOCITY_SAMPLE_WINDOW: Duration = Duration::from_millis(90);
 const SCROLL_VELOCITY_IDLE_CUTOFF: Duration = Duration::from_millis(65);
 
 pub(crate) const DEFAULT_SCROLL_SMOOTHING: f32 = 0.75;
+const WHEEL_INITIAL_DISTANCE_DP: f64 = 6.0;
+const WHEEL_MAX_DURATION_MS: f64 = 100.0;
+const WHEEL_MIN_VISIBLE_DELTA: f64 = 0.5;
+
+#[derive(Clone, Copy, PartialEq)]
+struct WheelMotion {
+    start: f64,
+    target: f64,
+    first_frame: Option<Instant>,
+    duration: Duration,
+    restart_at: Option<Instant>,
+    input_queued: bool,
+}
+
+impl WheelMotion {
+    fn begin(
+        origin: f64,
+        target: f64,
+        density: f64,
+        first_frame: Option<Instant>,
+    ) -> (f64, Option<Self>) {
+        let delta = target - origin;
+        let threshold = WHEEL_INITIAL_DISTANCE_DP * density;
+        if delta == 0.0 {
+            return (origin, None);
+        }
+        let start = if delta.abs() < WHEEL_MIN_VISIBLE_DELTA {
+            origin
+        } else {
+            origin + delta.signum() * delta.abs().min(threshold)
+        };
+        if start == target {
+            return (target, None);
+        }
+        let millis = ((target - start).abs() / density)
+            .round()
+            .min(WHEEL_MAX_DURATION_MS);
+        let motion = Self {
+            start,
+            target,
+            first_frame,
+            duration: Duration::from_millis(millis as u64),
+            restart_at: None,
+            input_queued: false,
+        };
+        (start, Some(motion))
+    }
+
+    fn advance(&mut self, now: Instant) -> (f64, bool) {
+        let start = *self.first_frame.get_or_insert(now);
+        let time = now.saturating_duration_since(start);
+        if time >= self.duration {
+            return (self.target, true);
+        }
+        let progress = time.as_secs_f64() / self.duration.as_secs_f64();
+        (self.start + (self.target - self.start) * progress, false)
+    }
+}
 
 fn clamp_scroll_coordinate(value: f32, boundary: f32, enabled: bool) -> f32 {
     if !enabled {
@@ -87,6 +145,7 @@ pub struct ScrollableController {
     density: f64,
     viewport_scale: f32,
     viewport_axes: Option<(bool, bool)>,
+    selection_viewport: Option<LayoutCoordinates>,
     /// The current position of the child component (for rendering)
     child_position: PxPosition,
     /// The target position of the child component (scrolling destination)
@@ -99,6 +158,7 @@ pub struct ScrollableController {
     // Preserve interpolation steps smaller than f32 precision in long
     // virtualized lists.
     animation_position: (f64, f64),
+    wheel_motion: [Option<WheelMotion>; 2],
     /// The child component size
     child_size: ComputedData,
     /// The visible area size
@@ -123,6 +183,7 @@ pub struct ScrollableController {
     /// viewport and a viewport scrolled back to the top both report a zero
     /// offset.
     positioned: bool,
+    scroll_revision: u64,
 }
 
 impl Default for ScrollableController {
@@ -138,11 +199,13 @@ impl ScrollableController {
             density: compost_ui::dp::scale_factor(),
             viewport_scale: 1.0,
             viewport_axes: None,
+            selection_viewport: None,
             child_position: PxPosition::ZERO,
             target_position: PxPosition::ZERO,
             target_position_f32: (0.0, 0.0),
             child_position_f32: (0.0, 0.0),
             animation_position: (0.0, 0.0),
+            wheel_motion: [None; 2],
             child_size: ComputedData::ZERO,
             visible_size: ComputedData::ZERO,
             override_child_size: None,
@@ -153,6 +216,7 @@ impl ScrollableController {
             active_inertia: None,
             inertia_last_tick: None,
             positioned: false,
+            scroll_revision: 0,
         }
     }
 
@@ -161,6 +225,44 @@ impl ScrollableController {
     /// Values are already clamped.
     pub fn child_position(&self) -> PxPosition {
         self.child_position
+    }
+
+    pub(crate) fn selection_scroll_target(&self, pointer: PxPosition) -> Option<PxPosition> {
+        let viewport = self.selection_viewport?;
+        let local = viewport.local_to_window.inverse_point(pointer);
+        let (vertical, horizontal) = self.viewport_axes?;
+        let axis = |position: f32, visible: Px, content: Px, offset: f32, enabled: bool| {
+            if !enabled {
+                return offset;
+            }
+            let visible = visible.to_f32();
+            let overhang = position - position.clamp(0.0, visible);
+            let extent = (content.to_f32() - visible).max(0.0);
+            (offset - overhang.clamp(-48.0, 48.0)).clamp(-extent, 0.0)
+        };
+        let target = PxPosition::from_f32_xy(
+            axis(
+                local.x,
+                self.visible_size.width,
+                self.child_size.width,
+                self.child_position.x,
+                horizontal,
+            ),
+            axis(
+                local.y,
+                self.visible_size.height,
+                self.child_size.height,
+                self.child_position.y,
+                vertical,
+            ),
+        );
+        (target != self.child_position).then_some(target)
+    }
+
+    fn update_viewport_coordinates(&mut self, coordinates: LayoutCoordinates, axes: (bool, bool)) {
+        self.viewport_scale = coordinates.local_to_window.scale();
+        self.viewport_axes = Some(axes);
+        self.selection_viewport = Some(coordinates);
     }
 
     /// Returns whether this viewport has been positioned by scrolling yet.
@@ -176,6 +278,34 @@ impl ScrollableController {
     /// Returns the currently visible viewport size of the scrollable container.
     pub fn visible_size(&self) -> ComputedData {
         self.visible_size
+    }
+
+    /// Returns how far the current content can scroll along each axis.
+    pub fn scroll_extent(&self) -> ComputedData {
+        ComputedData {
+            width: self
+                .child_size
+                .width
+                .saturating_sub(self.visible_size.width)
+                .max(Px::ZERO),
+            height: self
+                .child_size
+                .height
+                .saturating_sub(self.visible_size.height)
+                .max(Px::ZERO),
+        }
+    }
+
+    /// Animates to a content origin clamped to the viewport's scrollable bounds.
+    pub fn animate_scroll_to(&mut self, position: PxPosition) {
+        let extent = self.scroll_extent();
+        let target = PxPosition::from_f32_xy(
+            position.x.clamp(-extent.width.to_f32(), 0.0),
+            position.y.clamp(-extent.height.to_f32(), 0.0),
+        );
+        if target != self.target_position {
+            self.set_target_position(target);
+        }
     }
 
     #[cfg(test)]
@@ -201,8 +331,10 @@ impl ScrollableController {
     }
 
     pub(crate) fn set_target_position(&mut self, target: PxPosition) {
+        self.scroll_revision = self.scroll_revision.wrapping_add(1);
         self.update_density(compost_ui::dp::scale_factor());
         self.cancel_inertia();
+        self.cancel_wheel_motion();
         self.velocity_tracker = None;
         self.positioned = true;
         self.target_position = target;
@@ -214,8 +346,18 @@ impl ScrollableController {
     /// This is useful for restoring a saved scroll position when remounting
     /// a component.
     pub fn set_scroll_position(&mut self, position: PxPosition) {
+        self.scroll_revision = self.scroll_revision.wrapping_add(1);
+        self.set_motion_position(position);
+    }
+
+    pub(crate) fn scroll_revision(&self) -> u64 {
+        self.scroll_revision
+    }
+
+    pub(crate) fn set_motion_position(&mut self, position: PxPosition) {
         self.update_density(compost_ui::dp::scale_factor());
         self.cancel_inertia();
+        self.cancel_wheel_motion();
         self.velocity_tracker = None;
         self.last_frame = None;
         self.positioned = true;
@@ -237,6 +379,13 @@ impl ScrollableController {
         self.target_position_f32.1 += delta.y;
         self.animation_position.0 += f64::from(delta.x);
         self.animation_position.1 += f64::from(delta.y);
+        for (motion, offset) in self.wheel_motion.iter_mut().zip([delta.x, delta.y]) {
+            if let Some(motion) = motion {
+                let offset = f64::from(offset);
+                motion.start += offset;
+                motion.target += offset;
+            }
+        }
     }
 
     pub(crate) fn update_density(&mut self, density: f64) -> f64 {
@@ -247,6 +396,10 @@ impl ScrollableController {
         self.density = density;
         self.animation_position.0 *= ratio;
         self.animation_position.1 *= ratio;
+        for motion in self.wheel_motion.iter_mut().flatten() {
+            motion.start *= ratio;
+            motion.target *= ratio;
+        }
         self.child_position_f32 = (
             self.animation_position.0 as f32,
             self.animation_position.1 as f32,
@@ -329,6 +482,13 @@ impl ScrollableController {
         self.target_position_f32.1 = self.target_position_f32.1.clamp(minimum.y, 0.0);
         self.target_position =
             PxPosition::from_f32_xy(self.target_position_f32.0, self.target_position_f32.1);
+        for (motion, limit) in self.wheel_motion.iter_mut().zip([minimum.x, minimum.y]) {
+            if let Some(motion) = motion {
+                let limit = f64::from(limit);
+                motion.start = motion.start.clamp(limit, 0.0);
+                motion.target = motion.target.clamp(limit, 0.0);
+            }
+        }
         if let Some(inertia) = &mut self.active_inertia {
             inertia.position_x = inertia.position_x.clamp(minimum.x, 0.0);
             inertia.position_y = inertia.position_y.clamp(minimum.y, 0.0);
@@ -339,6 +499,11 @@ impl ScrollableController {
     }
 
     pub(crate) fn update_scroll_position(&mut self, now: Instant, smoothing: f32) -> bool {
+        if self.wheel_motion.iter().any(Option::is_some) {
+            let old = self.child_position;
+            self.advance_wheel_motion(now);
+            return old != self.child_position;
+        }
         let delta_time = self
             .last_frame
             .map(|last| now.saturating_duration_since(last).as_secs_f32())
@@ -390,6 +555,102 @@ impl ScrollableController {
         self.inertia_last_tick = None;
     }
 
+    fn cancel_wheel_motion(&mut self) {
+        if self.wheel_motion.iter().any(Option::is_some) {
+            self.wheel_motion = [None; 2];
+            self.last_frame = None;
+        }
+    }
+
+    fn publish_wheel_position(&mut self, position: [f64; 2]) {
+        self.animation_position = (position[0], position[1]);
+        self.child_position_f32 = (position[0] as f32, position[1] as f32);
+        self.child_position =
+            PxPosition::from_f32_xy(self.child_position_f32.0, self.child_position_f32.1);
+    }
+
+    fn begin_wheel_motion(&mut self, consumed: ScrollDelta, restart_at: [Option<Instant>; 2]) {
+        let mut position = [self.animation_position.0, self.animation_position.1];
+        for ((((motion, position), target), delta), restart_at) in self
+            .wheel_motion
+            .iter_mut()
+            .zip(position.iter_mut())
+            .zip([self.target_position_f32.0, self.target_position_f32.1])
+            .zip([consumed.x, consumed.y])
+            .zip(restart_at)
+        {
+            if delta == 0.0 {
+                continue;
+            }
+            if let Some(active) = motion.as_mut().filter(|_| restart_at.is_none()) {
+                active.input_queued = true;
+                continue;
+            }
+            (*position, *motion) =
+                WheelMotion::begin(*position, f64::from(target), self.density, restart_at);
+        }
+        self.publish_wheel_position(position);
+    }
+
+    fn resume_wheel_retargets(&mut self) -> [Option<Instant>; 2] {
+        let mut position = [self.animation_position.0, self.animation_position.1];
+        let mut restarted = [None; 2];
+        for (((motion, position), target), restarted) in self
+            .wheel_motion
+            .iter_mut()
+            .zip(position.iter_mut())
+            .zip([self.target_position_f32.0, self.target_position_f32.1])
+            .zip(restarted.iter_mut())
+        {
+            if let Some(at) = motion.and_then(|motion| motion.restart_at) {
+                *restarted = Some(at);
+                (*position, *motion) =
+                    WheelMotion::begin(*position, f64::from(target), self.density, Some(at));
+            }
+        }
+        if restarted.iter().any(Option::is_some) {
+            self.publish_wheel_position(position);
+        }
+        restarted
+    }
+
+    fn advance_wheel_motion(&mut self, now: Instant) {
+        // A shared controller can be observed by more than one layout task. A second tick of the
+        // same frame must leave a newly queued retarget for the next input/effect phase.
+        if self.last_frame == Some(now) {
+            return;
+        }
+        self.last_frame = Some(now);
+        self.resume_wheel_retargets();
+        let mut position = [self.animation_position.0, self.animation_position.1];
+        let mut targets = [self.target_position_f32.0, self.target_position_f32.1];
+        for ((motion, position), target) in self
+            .wheel_motion
+            .iter_mut()
+            .zip(position.iter_mut())
+            .zip(targets.iter_mut())
+        {
+            if let Some(current) = motion.as_mut() {
+                let (next, finished) = current.advance(now);
+                if (next - *position).abs() >= WHEEL_MIN_VISIBLE_DELTA {
+                    *position = next;
+                }
+                if current.input_queued {
+                    current.restart_at = Some(now);
+                } else if finished {
+                    *motion = None;
+                    *target = *position as f32;
+                }
+            }
+        }
+        self.target_position_f32 = (targets[0], targets[1]);
+        self.target_position = PxPosition::from_f32_xy(targets[0], targets[1]);
+        self.publish_wheel_position(position);
+        if !self.has_pending_animation_frame() {
+            self.last_frame = None;
+        }
+    }
+
     // Direct-manipulation input starts at the displayed floating-point
     // position, discarding any pending line-wheel animation rather than
     // jumping to it.
@@ -402,23 +663,32 @@ impl ScrollableController {
         vertical: bool,
         horizontal: bool,
     ) -> ScrollDelta {
+        if delta.x != 0.0 || delta.y != 0.0 {
+            self.scroll_revision = self.scroll_revision.wrapping_add(1);
+        }
         self.cancel_inertia();
         if source != ScrollEventSource::Touch {
             self.velocity_tracker = None;
         }
-        let immediate = !discrete;
-        if immediate {
+        let animate_wheel = source == ScrollEventSource::Wheel && discrete;
+        let restart_at = if animate_wheel {
+            self.resume_wheel_retargets()
+        } else {
+            [None; 2]
+        };
+        if !animate_wheel || self.wheel_motion.iter().all(Option::is_none) {
             self.target_position_f32 = self.child_position_f32;
             self.target_position = self.child_position;
         }
         let consumed = self.apply_scroll_delta(delta, container_size, vertical, horizontal);
-        if immediate {
-            self.child_position_f32 = self.target_position_f32;
-            self.child_position = self.target_position;
-            self.animation_position = (
-                self.child_position_f32.0 as f64,
-                self.child_position_f32.1 as f64,
-            );
+        if animate_wheel {
+            self.begin_wheel_motion(consumed, restart_at);
+        } else {
+            self.cancel_wheel_motion();
+            self.publish_wheel_position([
+                f64::from(self.target_position_f32.0),
+                f64::from(self.target_position_f32.1),
+            ]);
         }
         consumed
     }
@@ -490,7 +760,9 @@ impl ScrollableController {
     }
 
     fn has_pending_animation_frame(&self) -> bool {
-        self.child_position_f32 != self.target_position_f32 || self.active_inertia.is_some()
+        self.child_position_f32 != self.target_position_f32
+            || self.wheel_motion.iter().any(Option::is_some)
+            || self.active_inertia.is_some()
     }
 }
 
@@ -500,6 +772,29 @@ pub(crate) fn synchronize_scroll_density(controller: State<ScrollableController>
         controller.with_mut(|controller| {
             controller.update_density(density);
         });
+    }
+}
+
+async fn run_scroll_frames(controller: State<ScrollableController>, smoothing: f32) {
+    loop {
+        let advance = |now| {
+            controller.with_mut(|value| {
+                value.update_scroll_position(now, smoothing);
+                value.has_pending_animation_frame()
+            })
+        };
+        let running = if controller.with(|value| value.wheel_motion.iter().any(Option::is_some)) {
+            compost_ui::with_input_frame_time(advance).await
+        } else {
+            compost_ui::with_frame_time(|now| {
+                controller.with(|value| value.wheel_motion.iter().any(Option::is_some))
+                    || advance(now)
+            })
+            .await
+        };
+        if !running {
+            break;
+        }
     }
 }
 
@@ -571,19 +866,22 @@ struct ScrollLayoutModifierNode {
     vertical: bool,
     horizontal: bool,
     apply_child_offset: bool,
-    has_override: bool,
 }
 
 impl PartialEq for ScrollLayoutModifierNode {
     fn eq(&self, other: &Self) -> bool {
-        self.vertical == other.vertical
+        self.controller == other.controller
+            && self.vertical == other.vertical
             && self.horizontal == other.horizontal
             && self.apply_child_offset == other.apply_child_offset
-            && self.has_override == other.has_override
     }
 }
 
 impl LayoutModifier for ScrollLayoutModifierNode {
+    fn pointer_coordinates_in_child(&self) -> bool {
+        self.apply_child_offset
+    }
+
     fn measure(
         &self,
         input: &LayoutModifierInput<'_>,
@@ -591,17 +889,25 @@ impl LayoutModifier for ScrollLayoutModifierNode {
     ) -> Result<LayoutResult, MeasurementError> {
         let parent = input.layout_input.parent_constraint();
         let mut child_constraint = *parent.as_ref();
+        // Virtualized content lays out its own visible window and needs the real
+        // upper bound. The viewport itself owns the minimum on a scrolling axis.
+        let content_axis = |axis: AxisConstraint| {
+            if self.apply_child_offset { AxisConstraint::NONE } else { axis.without_min() }
+        };
         if self.vertical {
-            child_constraint.height = AxisConstraint::NONE;
+            child_constraint.height = content_axis(child_constraint.height);
         }
         if self.horizontal {
-            child_constraint.width = AxisConstraint::NONE;
+            child_constraint.width = content_axis(child_constraint.width);
         }
 
         let child_measurement = child.measure(&child_constraint)?;
         let width = parent.width().clamp(child_measurement.width);
         let height = parent.height().clamp(child_measurement.height);
         let computed_data = ComputedData { width, height };
+        if input.layout_input.is_intrinsic() {
+            return Ok(LayoutResult::new(computed_data));
+        }
         let current_child_position = input.placement(|| {
             let next_child_size = self
                 .controller
@@ -624,7 +930,8 @@ impl LayoutModifier for ScrollLayoutModifierNode {
                 });
             }
             if self.apply_child_offset {
-                self.controller.with(|c| c.child_position())
+                let position = self.controller.with(|c| c.child_position());
+                PxPosition::new(position.x_px(), position.y_px())
             } else {
                 PxPosition::ZERO
             }
@@ -670,12 +977,8 @@ impl BuildModifierNode for ScrollBuild {
         let scrollbar_state_v = ScrollBarController::viewport(controller, true);
         let scrollbar_state_h = ScrollBarController::viewport(controller, false);
         if controller.with(|c| c.has_pending_animation_frame()) {
-            context.launch(run_frames(controller, |c, now| {
-                c.update_scroll_position(now, DEFAULT_SCROLL_SMOOTHING);
-                c.has_pending_animation_frame()
-            }));
+            context.launch(run_scroll_frames(controller, DEFAULT_SCROLL_SMOOTHING));
         }
-        let has_override = controller.with(|c| c.override_child_size.is_some());
         let nested_scroll_connection = context.nested_scroll_parent();
         let modifier = apply_scrollable_viewport_input_modifier(ScrollableViewportInputArgs {
             base: Modifier::new(),
@@ -688,13 +991,12 @@ impl BuildModifierNode for ScrollBuild {
             nested_scroll_connection,
         });
         let modifier = modifier.on_layout_coordinates(move |coordinates: LayoutCoordinates| {
-            let scale = coordinates.local_to_window.scale();
-            if controller.with(|controller| (controller.viewport_scale, controller.viewport_axes))
-                != (scale, Some((vertical, horizontal)))
+            if controller
+                .with(|controller| (controller.selection_viewport, controller.viewport_axes))
+                != (Some(coordinates), Some((vertical, horizontal)))
             {
                 controller.with_mut(|controller| {
-                    controller.viewport_scale = scale;
-                    controller.viewport_axes = Some((vertical, horizontal));
+                    controller.update_viewport_coordinates(coordinates, (vertical, horizontal));
                 });
             }
         });
@@ -708,7 +1010,6 @@ impl BuildModifierNode for ScrollBuild {
                     vertical,
                     horizontal,
                     apply_child_offset: true,
-                    has_override,
                 }),
         )
     }
@@ -789,9 +1090,6 @@ fn scrollbar_v_bound(
     let controller = controller.expect("scrollbar_v_bound requires controller");
     let scrollbar_behavior = scrollbar_behavior.unwrap_or_default();
     scrollbar_v()
-        .total(controller.with(|c| c.child_size().height))
-        .visible(controller.with(|c| c.visible_size().height))
-        .offset(controller.with(|c| c.child_position().y_px()))
         .thickness_optional(thickness)
         .controller(controller)
         .scrollbar_behavior(scrollbar_behavior)
@@ -816,9 +1114,6 @@ fn scrollbar_h_bound(
     let controller = controller.expect("scrollbar_h_bound requires controller");
     let scrollbar_behavior = scrollbar_behavior.unwrap_or_default();
     scrollbar_h()
-        .total(controller.with(|c| c.child_size().width))
-        .visible(controller.with(|c| c.visible_size().width))
-        .offset(controller.with(|c| c.child_position().x_px()))
         .thickness_optional(thickness)
         .controller(controller)
         .scrollbar_behavior(scrollbar_behavior)
@@ -853,10 +1148,11 @@ fn scrollable_with_alongside_scrollbar(
     let child = child.unwrap_or_else(RenderSlot::empty);
     let scrollbar_v_state = ScrollBarController::viewport(controller, true);
     let scrollbar_h_state = ScrollBarController::viewport(controller, false);
+    let show_scrollbars = scrollbar_behavior != ScrollBarBehavior::Hidden;
 
     compost_ui::layout::layout(ScrollableAlongsideLayout {
-        vertical,
-        horizontal,
+        vertical: vertical && show_scrollbars,
+        horizontal: horizontal && show_scrollbars,
     })
     .child(move || {
         scrollable_viewport()
@@ -870,7 +1166,7 @@ fn scrollable_with_alongside_scrollbar(
             .scrollbar_state_h(scrollbar_h_state)
             .child_shared(child);
 
-        if vertical {
+        if vertical && show_scrollbars {
             scrollbar_v_bound()
                 .controller(controller)
                 .scrollbar_behavior(scrollbar_behavior.clone())
@@ -881,7 +1177,7 @@ fn scrollable_with_alongside_scrollbar(
                 .scrollbar_controller(scrollbar_v_state);
         }
 
-        if horizontal {
+        if horizontal && show_scrollbars {
             scrollbar_h_bound()
                 .controller(controller)
                 .scrollbar_behavior(scrollbar_behavior.clone())
@@ -914,6 +1210,7 @@ fn scrollable_with_overlay_scrollbar(
     let scrollbar_behavior = scrollbar_behavior.unwrap_or_default();
     let controller = controller.expect("scrollable_with_overlay_scrollbar requires controller");
     let child = child.unwrap_or_else(RenderSlot::empty);
+    let show_scrollbars = scrollbar_behavior != ScrollBarBehavior::Hidden;
 
     boxed()
         .modifier(Modifier::new().fill_max_size())
@@ -925,6 +1222,7 @@ fn scrollable_with_overlay_scrollbar(
                 let scrollbar_h_state = ScrollBarController::viewport(controller, false);
                 let scrollbar_behavior = scrollbar_behavior.clone();
                 scrollable_viewport()
+                    .modifier(Modifier::new().fill_max_size().align(Alignment::TopStart))
                     .vertical(vertical)
                     .horizontal(horizontal)
                     .scroll_smoothing(scroll_smoothing)
@@ -938,7 +1236,7 @@ fn scrollable_with_overlay_scrollbar(
             {
                 let scrollbar_v_state = ScrollBarController::viewport(controller, true);
                 let scrollbar_behavior = scrollbar_behavior.clone();
-                if vertical {
+                if vertical && show_scrollbars {
                     scrollbar_v_bound()
                         .controller(controller)
                         .scrollbar_behavior(scrollbar_behavior.clone())
@@ -952,7 +1250,7 @@ fn scrollable_with_overlay_scrollbar(
             {
                 let scrollbar_h_state = ScrollBarController::viewport(controller, false);
                 let scrollbar_behavior = scrollbar_behavior.clone();
-                if horizontal {
+                if horizontal && show_scrollbars {
                     scrollbar_h_bound()
                         .controller(controller)
                         .scrollbar_behavior(scrollbar_behavior.clone())
@@ -986,6 +1284,8 @@ impl ScrollInputTarget<'_> {
         event: &mut compost_ui::ScrollEventContent,
         discrete: bool,
     ) -> ScrollSampleConsumption {
+        (event.delta_x, event.delta_y) = event.viewport_delta(self.viewport.into());
+        event.unit = compost_ui::ScrollDeltaUnit::Pixel;
         let connection = self
             .connection
             .map(|connection| connection.in_space(self.transform));
@@ -995,14 +1295,21 @@ impl ScrollInputTarget<'_> {
             .map(|connection| connection.pre_scroll(available, event.source))
             .unwrap_or(ScrollDelta::ZERO);
         let child = self.controller.with_mut(|controller| {
-            controller.apply_input_delta(
+            let consumed = controller.apply_input_delta(
                 available - pre,
                 event.source,
                 discrete,
                 &self.viewport,
                 self.vertical,
                 self.horizontal,
-            )
+            );
+            if discrete && event.source == ScrollEventSource::Wheel {
+                let now = compost_ui::time::frame_time();
+                for motion in controller.wheel_motion.iter_mut().flatten() {
+                    motion.first_frame.get_or_insert(now);
+                }
+            }
+            consumed
         });
         let available_after_child = available - pre - child;
         let post = connection
@@ -1051,10 +1358,11 @@ impl ScrollbarWheelModifierNode {
                         .expect("Viewport scale is finite and positive"),
                 };
                 let discrete = change.is_discrete_scroll();
-                event.normalize_to_pixels();
                 let to_viewport = input.local_to_window.scale() / viewport_scale;
-                event.delta_x *= to_viewport;
-                event.delta_y *= to_viewport;
+                if event.unit == compost_ui::ScrollDeltaUnit::Pixel {
+                    event.delta_x *= to_viewport;
+                    event.delta_y *= to_viewport;
+                }
                 let consumption = target.apply(event, discrete);
                 event.delta_x /= to_viewport;
                 event.delta_y /= to_viewport;
@@ -1121,6 +1429,12 @@ fn apply_scrollable_viewport_input_modifier(args: ScrollableViewportInputArgs) -
         nested_scroll_connection,
     });
     let lifecycle = input.clone();
+    let base = middle_button_autoscroll(base, controller, vertical, horizontal)
+        .push_keyboard_input(ScrollNavigation {
+            controller,
+            vertical,
+            horizontal,
+        });
     base.pointer_input(key.clone(), move |mut scope| {
         let input = lifecycle.clone();
         async move {
@@ -1179,6 +1493,236 @@ fn apply_scrollable_viewport_input_modifier(args: ScrollableViewportInputArgs) -
             .await;
         }
     })
+}
+
+struct ScrollNavigation {
+    controller: State<ScrollableController>,
+    vertical: bool,
+    horizontal: bool,
+}
+
+impl KeyboardInputModifierNode for ScrollNavigation {
+    fn scroll_navigation_fallback(&self) -> bool {
+        true
+    }
+
+    fn on_keyboard_input(&self, mut input: compost_ui::KeyboardInput<'_>) {
+        use compost_ui::winit::keyboard::{Key, NamedKey};
+        if input.key_modifiers.alt_key() || input.key_modifiers.super_key() {
+            return;
+        }
+        let Some(event) = input
+            .keyboard_events
+            .last()
+            .filter(|event| event.state.is_pressed())
+        else {
+            return;
+        };
+        let next = self.controller.with(|scroll| {
+            let position = scroll.child_position();
+            let viewport = scroll.visible_size();
+            let child = scroll.child_size();
+            let vertical = self.vertical && child.height.0 > viewport.height.0;
+            let horizontal = self.horizontal && child.width.0 > viewport.width.0;
+            if !vertical && !horizontal {
+                return None;
+            }
+            let (current, extent, page) = if vertical {
+                (position.y, child.height.0, viewport.height.0)
+            } else {
+                (position.x, child.width.0, viewport.width.0)
+            };
+            let end = (page - extent) as f32;
+            let page = page as f32 * 0.9;
+            let offset = match event.logical_key {
+                Key::Named(NamedKey::PageUp) => current + page,
+                Key::Named(NamedKey::PageDown) => current - page,
+                Key::Named(NamedKey::Home) => 0.0,
+                Key::Named(NamedKey::End) => end,
+                _ => return None,
+            }
+            .clamp(end, 0.0);
+            (offset != current).then_some(if vertical {
+                PxPosition::from_f32_xy(position.x, offset)
+            } else {
+                PxPosition::from_f32_xy(offset, position.y)
+            })
+        });
+        if let Some(position) = next {
+            self.controller
+                .with_mut(|scroll| scroll.set_scroll_position(position));
+            input.block_keyboard();
+        }
+    }
+}
+
+fn autoscroll_speed(distance: f32, density: f32) -> f32 {
+    let travel = (distance.abs() / density - 4.0).max(0.0);
+    -distance.signum() * density * travel * (9.0 + travel * 0.09)
+}
+
+fn middle_button_autoscroll(
+    modifier: Modifier,
+    controller: State<ScrollableController>,
+    vertical: bool,
+    horizontal: bool,
+) -> Modifier {
+    use compost_ui::{
+        CursorEventContent, MOUSE_POINTER_ID, PointerEventPass, PressKeyEventType,
+        winit::window::CursorIcon,
+    };
+
+    modifier.pointer_input(
+        (controller, vertical, horizontal),
+        move |mut scope| async move {
+            let pass = PointerEventPass::Main;
+            while let Some(down) = scope
+                .await_first_down(
+                    pass,
+                    Some(PressKeyEventType::Middle),
+                    DownRequirement::Unconsumed,
+                )
+                .await
+            {
+                let Some(anchor) = down
+                    .position
+                    .filter(|_| down.change.pointer_id == MOUSE_POINTER_ID)
+                else {
+                    continue;
+                };
+                let scrollable = controller.with(|scroll| {
+                    let child = scroll.child_size();
+                    let viewport = scroll.visible_size();
+                    (
+                        vertical && child.height.0 > viewport.height.0,
+                        horizontal && child.width.0 > viewport.width.0,
+                    )
+                });
+                if scrollable == (false, false) {
+                    continue;
+                }
+                let Some(capture) = scope.capture_mouse(CursorIcon::AllScroll) else {
+                    continue;
+                };
+                down.block_cursor();
+                let mut cursor = anchor;
+                let mut held = true;
+                let mut dragged_while_held = false;
+                let mut previous_frame: Option<Instant> = None;
+                loop {
+                    if capture.is_cancelled() {
+                        break;
+                    }
+                    let density = Dp(1.0).to_pixels_f32();
+                    let x = if scrollable.1 {
+                        autoscroll_speed(cursor.x - anchor.x, density)
+                    } else {
+                        0.0
+                    };
+                    let y = if scrollable.0 {
+                        autoscroll_speed(cursor.y - anchor.y, density)
+                    } else {
+                        0.0
+                    };
+                    let icon = match (
+                        (i32::from(x > 0.0) - i32::from(x < 0.0)),
+                        (i32::from(y > 0.0) - i32::from(y < 0.0)),
+                    ) {
+                        (0, 0) => CursorIcon::AllScroll,
+                        (_, 1) if y.abs() >= x.abs() => CursorIcon::NResize,
+                        (_, -1) if y.abs() >= x.abs() => CursorIcon::SResize,
+                        (1, _) => CursorIcon::WResize,
+                        (-1, _) => CursorIcon::EResize,
+                        _ => CursorIcon::AllScroll,
+                    };
+                    capture.set_cursor(icon);
+                    let next = if x == 0.0 && y == 0.0 {
+                        previous_frame = None;
+                        PointerWait::Event(scope.await_pointer_event(pass).await)
+                    } else {
+                        scope.await_pointer_event_or_frame(pass).await
+                    };
+                    match next {
+                        PointerWait::Event(event) => {
+                            if event.is_cancelled() {
+                                return;
+                            }
+                            if capture.is_cancelled() {
+                                break;
+                            }
+                            if let Some(position) = event
+                                .changes
+                                .iter()
+                                .filter(|change| change.pointer_id == MOUSE_POINTER_ID)
+                                .find_map(|change| change.position())
+                                .or(event.window_cursor_position)
+                            {
+                                cursor = position;
+                            }
+                            let moved = (scrollable.1
+                                && autoscroll_speed(cursor.x - anchor.x, density) != 0.0)
+                                || (scrollable.0
+                                    && autoscroll_speed(cursor.y - anchor.y, density) != 0.0);
+                            dragged_while_held |= held && moved;
+                            if event.changes.iter().any(|change| {
+                                matches!(
+                                    change.content,
+                                    CursorEventContent::Released(PressKeyEventType::Middle)
+                                )
+                            }) {
+                                if dragged_while_held {
+                                    break;
+                                }
+                                held = false;
+                            }
+                            if event.changes.iter().any(|change| {
+                                matches!(change.content, CursorEventContent::Scroll(_))
+                            }) {
+                                break;
+                            }
+                            if event.changes.iter().any(|change| {
+                                !change.content.is_navigation_button()
+                                    && matches!(
+                                        change.content,
+                                        CursorEventContent::Pressed(_)
+                                            | CursorEventContent::Cancelled(_)
+                                    )
+                            }) {
+                                event.block_cursor();
+                                break;
+                            }
+                            if moved && previous_frame.is_none() {
+                                previous_frame =
+                                    event.changes.iter().map(|change| change.timestamp).max();
+                            }
+                        }
+                        PointerWait::Frame(now) => {
+                            let dt = previous_frame.replace(now).map_or(0.0, |previous| {
+                                now.saturating_duration_since(previous)
+                                    .as_secs_f32()
+                                    .min(0.05)
+                            });
+                            let delta = PxPosition::from_f32_xy(x * dt, y * dt);
+                            if delta != PxPosition::ZERO {
+                                let next = controller.with(|scroll| {
+                                    constrain_position(
+                                        scroll.child_position() + delta,
+                                        &scroll.child_size(),
+                                        &scroll.visible_size(),
+                                        vertical,
+                                        horizontal,
+                                    )
+                                });
+                                if next != controller.with(|scroll| scroll.child_position()) {
+                                    controller.with_mut(|scroll| scroll.set_scroll_position(next));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
 
 impl ScrollableViewportPointerModifierNode {
@@ -1316,7 +1860,6 @@ impl ScrollableViewportPointerModifierNode {
                     && let compost_ui::CursorEventContent::Scroll(scroll_event) =
                         &mut changes[0].content
                 {
-                    scroll_event.normalize_to_pixels();
                     let consumption = ScrollInputTarget {
                         controller: self.controller,
                         vertical: self.vertical,
@@ -1433,6 +1976,7 @@ impl ScrollableViewportPointerModifierNode {
 
 #[compost]
 fn scrollable_viewport(
+    modifier: Option<Modifier>,
     vertical: Option<bool>,
     horizontal: Option<bool>,
     scroll_smoothing: Option<f32>,
@@ -1449,23 +1993,15 @@ fn scrollable_viewport(
     let apply_child_offset = apply_child_offset.unwrap_or(true);
     let scrollbar_behavior = scrollbar_behavior.unwrap_or_default();
     let controller = controller.expect("scrollable_viewport requires controller");
-    synchronize_scroll_density(controller);
     let scrollbar_state_v =
         scrollbar_state_v.unwrap_or_else(|| ScrollBarController::viewport(controller, true));
     let scrollbar_state_h =
         scrollbar_state_h.unwrap_or_else(|| ScrollBarController::viewport(controller, false));
     let child = child.unwrap_or_else(RenderSlot::empty);
-    if controller.with(|c| c.has_pending_animation_frame()) {
-        let smoothing = scroll_smoothing;
-        launch_once(run_frames(controller, move |c, now| {
-            c.update_scroll_position(now, smoothing);
-            c.has_pending_animation_frame()
-        }));
-    }
-    let has_override = controller.with(|c| c.override_child_size.is_some());
+    scrollable_viewport_motion(controller, scroll_smoothing);
     let nested_scroll_connection = NestedScrollConnection::nearest();
     let modifier = apply_scrollable_viewport_input_modifier(ScrollableViewportInputArgs {
-        base: Modifier::new(),
+        base: modifier.unwrap_or_default(),
         controller,
         vertical,
         horizontal,
@@ -1475,13 +2011,11 @@ fn scrollable_viewport(
         nested_scroll_connection,
     });
     let modifier = modifier.on_layout_coordinates(move |coordinates: LayoutCoordinates| {
-        let scale = coordinates.local_to_window.scale();
-        if controller.with(|controller| (controller.viewport_scale, controller.viewport_axes))
-            != (scale, Some((vertical, horizontal)))
+        if controller.with(|controller| (controller.selection_viewport, controller.viewport_axes))
+            != (Some(coordinates), Some((vertical, horizontal)))
         {
             controller.with_mut(|controller| {
-                controller.viewport_scale = scale;
-                controller.viewport_axes = Some((vertical, horizontal));
+                controller.update_viewport_coordinates(coordinates, (vertical, horizontal));
             });
         }
     });
@@ -1497,11 +2031,18 @@ fn scrollable_viewport(
             vertical,
             horizontal,
             apply_child_offset,
-            has_override,
         });
     layout(Stack)
         .modifier(modifier)
         .child(move || child.render());
+}
+
+#[compost]
+fn scrollable_viewport_motion(controller: State<ScrollableController>, smoothing: f32) {
+    synchronize_scroll_density(controller);
+    if controller.with(|c| c.has_pending_animation_frame()) {
+        launch_once(run_scroll_frames(controller, smoothing));
+    }
 }
 
 fn apply_scrollable_focus_reveal_modifier(
@@ -1548,7 +2089,7 @@ fn apply_scrollable_focus_reveal_modifier(
             return false;
         }
 
-        controller.with_mut(|c| c.set_scroll_position(constrained_position));
+        controller.with_mut(|c| c.set_motion_position(constrained_position));
         true
     })
 }
@@ -1944,33 +2485,160 @@ mod scroll_tests {
             true,
             false,
         );
-        // A notch must not teleport: the position only moves once frames run.
-        assert_eq!(controller.child_position.y, 0.0);
+        assert_eq!(controller.child_position.y, -6.0);
         assert!(controller.has_pending_animation_frame());
 
-        let mut travelled = Vec::new();
-        for frame in 1..=4u64 {
-            controller
-                .update_scroll_position(test_instant(frame * 16_666_667), DEFAULT_SCROLL_SMOOTHING);
-            travelled.push(controller.child_position.y);
+        for (elapsed_ms, expected) in [
+            (0_u64, -6.0),
+            (25, -34.5),
+            (50, -63.0),
+            (75, -91.5),
+            (100, -120.0),
+        ] {
+            controller.update_scroll_position(
+                test_instant((elapsed_ms + 16) * 1_000_000),
+                DEFAULT_SCROLL_SMOOTHING,
+            );
+            assert_eq!(controller.child_position.y, expected, "{elapsed_ms} ms");
         }
-        // Each frame covers less than the whole step and moves forwards.
-        assert!(travelled[0] < 0.0 && travelled[0] > -120.0, "{travelled:?}");
-        assert!(
-            travelled.windows(2).all(|pair| pair[1] <= pair[0]),
-            "scroll must stay monotonic: {travelled:?}"
-        );
-        assert!(
-            travelled[3] < travelled[0],
-            "later frames must keep easing: {travelled:?}"
-        );
+        assert!(!controller.has_pending_animation_frame());
+    }
 
-        for frame in 5..=60u64 {
-            controller
-                .update_scroll_position(test_instant(frame * 16_666_667), DEFAULT_SCROLL_SMOOTHING);
+    #[test]
+    fn a_repeated_frame_tick_leaves_the_wheel_retarget_for_the_next_phase() {
+        let mut scroll = controller();
+        let viewport = scroll.visible_size;
+        let apply = |scroll: &mut ScrollableController| {
+            scroll.apply_input_delta(
+                ScrollDelta::new(0.0, -120.0),
+                ScrollEventSource::Wheel,
+                true,
+                &viewport,
+                true,
+                false,
+            );
+        };
+        apply(&mut scroll);
+        scroll.update_scroll_position(test_instant(16_000_000), DEFAULT_SCROLL_SMOOTHING);
+        apply(&mut scroll);
+        for _ in 0..2 {
+            scroll.update_scroll_position(test_instant(32_000_000), DEFAULT_SCROLL_SMOOTHING);
+            assert!((scroll.child_position().y + 24.24).abs() < 0.001);
         }
+        scroll.update_scroll_position(test_instant(48_000_000), DEFAULT_SCROLL_SMOOTHING);
+        assert!((scroll.child_position().y + 63.8016).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_fractional_anchor_translation_preserves_discrete_wheel_timing() {
+        let mut scroll = controller();
+        let viewport = scroll.visible_size;
+        scroll.apply_input_delta(
+            ScrollDelta::new(0.0, -120.3),
+            ScrollEventSource::Wheel,
+            true,
+            &viewport,
+            true,
+            false,
+        );
+        scroll.update_scroll_position(test_instant(16_000_000), DEFAULT_SCROLL_SMOOTHING);
+        scroll.translate_scroll_position(PxPosition::from_f32_xy(0.0, 0.3));
+        for (elapsed_ms, expected) in [(25_u64, -34.275), (50, -62.85)] {
+            scroll.update_scroll_position(
+                test_instant((elapsed_ms + 16) * 1_000_000),
+                DEFAULT_SCROLL_SMOOTHING,
+            );
+            assert!((scroll.child_position().y - expected).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn wheel_animation_accumulates_samples_and_restarts_from_the_current_frame() {
+        let mut controller = controller();
+        let viewport = controller.visible_size;
+        let apply = |controller: &mut ScrollableController, y| {
+            controller.apply_input_delta(
+                ScrollDelta::new(0.0, y),
+                ScrollEventSource::Wheel,
+                true,
+                &viewport,
+                true,
+                false,
+            )
+        };
+        let tick = |controller: &mut ScrollableController, millis: u64| {
+            controller
+                .update_scroll_position(test_instant(millis * 1_000_000), DEFAULT_SCROLL_SMOOTHING);
+            controller.resume_wheel_retargets();
+        };
+
+        assert_eq!(apply(&mut controller, -120.0).y, -120.0);
+        assert_eq!(apply(&mut controller, 40.0).y, 40.0);
+        assert_eq!(controller.child_position.y, -6.0);
+        tick(&mut controller, 16);
+        assert_eq!(controller.child_position.y, -12.0);
+        assert_eq!(apply(&mut controller, -40.0).y, -40.0);
+        assert_eq!(controller.child_position.y, -12.0);
+        tick(&mut controller, 36);
+        assert_eq!(controller.child_position.y, -38.0);
+        tick(&mut controller, 37);
+        assert_eq!(controller.child_position.y, -39.0);
+        tick(&mut controller, 124);
         assert_eq!(controller.child_position.y, -120.0);
         assert!(!controller.has_pending_animation_frame());
+    }
+
+    #[test]
+    fn successive_wheel_notches_keep_all_twelve_steps_in_a_scaled_lazy_viewport() {
+        use compost_ui::{MOUSE_POINTER_ID, ScrollDeltaUnit, ScrollEventContent, testing::UiTest};
+
+        use crate::{
+            md3::{lazy_list::lazy_column, theme::material_theme},
+            spacer::spacer,
+        };
+
+        let ui = UiTest::new().viewport(540, 868).scale_factor(1.5);
+        let viewport = ui.state(ScrollableController::new());
+        let mut ui = ui.content(|| {
+            material_theme().child(move || {
+                lazy_column()
+                    .modifier(Modifier::new().fill_max_size())
+                    .viewport_controller(viewport)
+                    .estimated_item_size(Dp(24.0))
+                    .scrollbar_behavior(ScrollBarBehavior::Hidden)
+                    .items(256, |_| {
+                        spacer().modifier(Modifier::new().fill_max_width().height(Dp(24.0)));
+                    });
+            });
+        });
+        ui.frames(24);
+        let point = PxPosition::from_f32_xy(220.0, 600.0);
+        ui.pointer_move(MOUSE_POINTER_ID, point);
+        ui.frames(24);
+        assert_eq!(ui.run(|| viewport.with(|v| v.visible_size().height)), Px(868));
+
+        let reference = [9, 34, 77, 102, 145, 170, 213, 238, 281, 306, 349, 375];
+        for direction in [-1.0, 1.0] {
+            for step in 1..=12 {
+                ui.pointer_scroll_event(MOUSE_POINTER_ID, point, ScrollEventContent {
+                    delta_x: 0.0,
+                    delta_y: direction,
+                    unit: ScrollDeltaUnit::Line,
+                    source: ScrollEventSource::Wheel,
+                });
+                ui.frames(1);
+                let expected = if direction < 0.0 { -43.4 * step as f32 } else { -43.4 * (12 - step) as f32 };
+                let actual = ui.run(|| viewport.with(|v| v.target_position().y));
+                assert!((actual - expected).abs() < 0.011, "notch {step}, direction {direction}: {actual} vs {expected}");
+                let position = ui.run(|| viewport.with(|v| v.child_position().y));
+                let displacement = if direction < 0.0 { -position } else { 520.8 + position };
+                assert_eq!(displacement.round() as i32, reference[step - 1], "displayed notch {step}, direction {direction}");
+            }
+            ui.frames(36);
+            let expected = if direction < 0.0 { -520.8 } else { 0.0 };
+            let actual = ui.run(|| viewport.with(|v| v.child_position().y));
+            assert!((actual - expected).abs() < 0.011, "settled direction {direction}: {actual} vs {expected}");
+        }
     }
 
     #[test]
@@ -2040,7 +2708,8 @@ mod scroll_tests {
 
         use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
         use compost_ui::{
-            Dp, Modifier, Px, PxPosition, State, compost, layout::layout, remember, testing::UiTest,
+            Dp, LayoutCoordinates, Modifier, Px, PxPosition, State, compost, layout::layout,
+            modifier::FocusModifierExt as _, remember, testing::UiTest,
         };
 
         use crate::{column::column, spacer::spacer};
@@ -2050,19 +2719,27 @@ mod scroll_tests {
         #[compost]
         fn scroll_modifier_case(
             output: compost_ui::testing::TestProbe<Option<State<ScrollableController>>>,
+            positioned_y: Option<compost_ui::testing::TestProbe<f32>>,
         ) {
             let controller = remember(ScrollableController::new);
             output.set(Some(controller));
             layout(compost_ui::layout::Stack)
                 .modifier(Modifier::new().vertical_scroll(controller))
                 .child(move || {
+                    let positioned_y = positioned_y.clone();
                     column().children(move || {
-                        spacer().modifier(Modifier::new().height(Dp(400.0)).semantics(
-                            SemanticsArgs {
-                                test_tag: Some("inner".to_string()),
-                                ..Default::default()
-                            },
-                        ));
+                        let modifier = Modifier::new().height(Dp(400.0)).semantics(SemanticsArgs {
+                            test_tag: Some("inner".to_string()),
+                            ..Default::default()
+                        });
+                        let modifier = if let Some(positioned_y) = positioned_y.clone() {
+                            modifier.on_layout_coordinates(move |coords: LayoutCoordinates| {
+                                positioned_y.set(coords.window_bounds().y);
+                            })
+                        } else {
+                            modifier
+                        };
+                        spacer().modifier(modifier);
                     });
                 });
         }
@@ -2111,6 +2788,31 @@ mod scroll_tests {
 
             let snapshot = session.frames(1);
             snapshot.node("inner").y(-40);
+        }
+
+        #[test]
+        fn vertical_scroll_places_whole_pixels_and_preserves_fractional_motion() {
+            let output = compost_ui::testing::TestProbe::default();
+            let positioned_y = compost_ui::testing::TestProbe::default();
+            let mut session = UiTest::new()
+                .content(|| scroll_modifier_case(output.clone()).positioned_y(positioned_y.clone()))
+                .viewport(100, 100);
+            session.frame();
+            let controller = output.get().expect("scroll controller");
+
+            for (position, displayed_y) in [(-0.4, 0.0), (-0.6, -1.0), (-1.6, -2.0)] {
+                session.run(|| {
+                    controller.with_mut(|controller| {
+                        controller.set_scroll_position(PxPosition::from_f32_xy(0.0, position));
+                    });
+                });
+                session.frame();
+                assert_eq!(positioned_y.get(), displayed_y);
+                assert_eq!(
+                    session.run(|| controller.with(|c| c.child_position().y)),
+                    position
+                );
+            }
         }
     }
 }

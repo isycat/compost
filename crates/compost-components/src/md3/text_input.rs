@@ -9,9 +9,10 @@ use compost_foundation::modifier::{
 use compost_ui::{
     AccessibilityActionHandler, AccessibilityNode, AxisConstraint, Callback, CallbackWith, Color,
     ComputedData, Constraint, CursorEventContent, Dp, ImeInput, ImeInputModifierNode, ImeRequest,
-    KeyboardInput, KeyboardInputModifierNode, LayoutResult, MeasurementError, Modifier,
-    PressKeyEventType, Px, PxPosition, PxSize, SemanticsModifierNode, State,
-    accesskit::{Action, Role},
+    KeyboardInput, KeyboardInputModifierNode, LayoutCoordinates, LayoutResult, MeasurementError,
+    Modifier, PressKeyEventType, Px, PxPosition, PxSize, RenderSlot, RenderSlotWith,
+    SemanticsModifierNode, State,
+    accesskit::{Action, HasPopup, Role},
     clipboard::{ClipboardAction, ClipboardInput, ClipboardInputModifierNode},
     compost,
     layout::{MeasureScope, Stack, layout},
@@ -27,6 +28,7 @@ use crate::{
         text_edit_core::{
             ClickType, ImeEditResult, PlannedImeEvent, RectDef, TextSelection, text_edit_core,
         },
+        text_field::TextFieldDropdownAnchor,
         theme::{
             MaterialColorScheme, MaterialShapes, MaterialTheme, TextSelectionColors, TextStyle,
         },
@@ -36,11 +38,28 @@ use crate::{
 };
 
 pub use crate::md3::text_edit_core::{
-    DisplayTransform, TextEditorController as TextInputController,
+    DisplayTransform, TextEditorController as TextInputController, TextInputValue,
     TransformedText as DisplayTransformText,
 };
 
 pub(crate) const DISABLED_CONTENT_ALPHA: f32 = 0.38;
+
+pub(crate) fn observing_value_change(
+    controller: State<TextInputController>,
+    notify: Option<CallbackWith<TextInputValue>>,
+    edit: impl FnOnce(),
+) {
+    let before = notify.map(|_| controller.with(TextInputController::value));
+    edit();
+    if let Some((notify, before)) = notify.zip(before)
+        && controller.is_alive()
+    {
+        let value = controller.with(TextInputController::value);
+        if value != before {
+            notify.call(value);
+        }
+    }
+}
 
 pub(crate) const DISABLED_OUTLINE_ALPHA: f32 = 0.12;
 
@@ -53,13 +72,28 @@ struct TextInputKeyboardModifierNode {
 
 impl KeyboardInputModifierNode for TextInputKeyboardModifierNode {
     fn on_keyboard_input(&self, mut input: KeyboardInput<'_>) {
-        handle_text_input_keyboard(
-            &mut input,
-            &self.args,
-            &self.controller,
-            &self.args.on_change,
-            &self.args.input_transform,
-        );
+        if let Some(anchor) = self.args.dropdown_anchor {
+            use winit::{event::ElementState, keyboard::{Key, NamedKey}};
+
+            if self.args.enabled && input.keyboard_events.iter().any(|event| {
+                event.state == ElementState::Released
+                    && (matches!(&event.logical_key, Key::Named(NamedKey::Enter | NamedKey::Space))
+                        || matches!(&event.logical_key, Key::Character(value) if value.as_str() == " "))
+            }) {
+                anchor.on_toggle.call();
+                input.block_keyboard();
+            }
+            return;
+        }
+        observing_value_change(self.controller, self.args.on_value_change, || {
+            handle_text_input_keyboard(
+                &mut input,
+                &self.args,
+                &self.controller,
+                &self.args.on_change,
+                &self.args.input_transform,
+            );
+        });
     }
 }
 
@@ -83,12 +117,14 @@ impl ClipboardInputModifierNode for TextInputClipboardModifierNode {
         match input.action {
             ClipboardAction::Paste(text) => {
                 if !self.args.read_only {
-                    controller.with_mut(|c| {
-                        c.replace_selected_text_with_pipeline(
-                            text,
-                            self.args.on_change,
-                            self.args.input_transform,
-                        );
+                    observing_value_change(controller, self.args.on_value_change, || {
+                        controller.with_mut(|c| {
+                            c.replace_selected_text_with_pipeline(
+                                text,
+                                self.args.on_change,
+                                self.args.input_transform,
+                            );
+                        });
                     });
                 }
             }
@@ -103,6 +139,7 @@ impl ClipboardInputModifierNode for TextInputClipboardModifierNode {
                     let (version, selection) =
                         controller.with(|c| (c.text_layout_version(), c.selection()));
                     let on_change = self.args.on_change;
+                    let on_value_change = self.args.on_value_change;
                     let input_transform = self.args.input_transform;
                     input.write_text(text, move || {
                         if controller.is_alive()
@@ -110,12 +147,14 @@ impl ClipboardInputModifierNode for TextInputClipboardModifierNode {
                                 c.text_layout_version() == version && c.selection() == selection
                             })
                         {
-                            controller.with_mut(|c| {
-                                c.replace_selected_text_with_pipeline(
-                                    "",
-                                    on_change,
-                                    input_transform,
-                                );
+                            observing_value_change(controller, on_value_change, || {
+                                controller.with_mut(|c| {
+                                    c.replace_selected_text_with_pipeline(
+                                        "",
+                                        on_change,
+                                        input_transform,
+                                    );
+                                });
                             });
                         }
                     });
@@ -144,18 +183,26 @@ fn apply_text_input_input_modifiers(
     args: TextInputProps,
     controller: State<TextInputController>,
 ) -> Modifier {
+    if args.dropdown_anchor.is_some() {
+        return base
+            .push_semantics(TextInputSemanticsModifierNode { args: args.clone(), controller })
+            .push_keyboard_input(TextInputKeyboardModifierNode { args, controller });
+    }
     let modifier = if args.enabled {
         base.hover_cursor_icon(winit::window::CursorIcon::Text)
     } else {
         base
     };
+    let on_value_change = args.on_value_change;
     modifier
         .on_focus_changed(move |focus: compost_ui::FocusState| {
             if !focus.is_focused()
                 && controller.is_alive()
                 && controller.with(|c| c.composition().is_some())
             {
-                controller.with_mut(|c| c.clear_composition());
+                observing_value_change(controller, on_value_change, || {
+                    controller.with_mut(|c| c.clear_composition());
+                });
             }
         })
         .push_semantics(TextInputSemanticsModifierNode {
@@ -177,6 +224,12 @@ fn apply_text_input_input_modifiers(
         .push_ime_input(TextInputImeModifierNode { args, controller })
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) struct EditorCoordinates {
+    outer: LayoutCoordinates,
+    inner: LayoutCoordinates,
+}
+
 #[derive(Clone, PartialEq)]
 pub(crate) struct TextInputProps {
     /// Whether the editor is enabled for user input.
@@ -187,11 +240,15 @@ pub(crate) struct TextInputProps {
     /// Whether the field is displaying an error state.
     pub is_error: bool,
     pub(crate) is_secure: bool,
+    pub(crate) ime_purpose: Option<winit::window::ImePurpose>,
+    pub(crate) dropdown_anchor: Option<TextFieldDropdownAnchor>,
+    pub(crate) decoration_coordinates: Option<State<EditorCoordinates>>,
     /// Optional modifier chain applied to the editor container.
     pub modifier: Modifier,
     /// Called when the text content changes. The closure receives the new text
     /// content and returns the updated content.
     pub on_change: CallbackWith<String, String>,
+    pub on_value_change: Option<CallbackWith<TextInputValue>>,
     /// Called when the user submits a single-line field with the Enter key.
     pub on_submit: Callback,
     pub min_width: Option<Dp>,
@@ -243,8 +300,12 @@ impl Default for TextInputProps {
             read_only: false,
             is_error: false,
             is_secure: false,
+            ime_purpose: None,
+            dropdown_anchor: None,
+            decoration_coordinates: None,
             modifier: Modifier::new(),
             on_change: CallbackWith::default_value(),
+            on_value_change: None,
             on_submit: Callback::noop(),
             min_width: Some(Dp(280.0)),
             min_height: Some(Dp(56.0)),
@@ -305,6 +366,7 @@ impl TextInputBuilder {
 /// - `read_only` — whether the editor is read-only.
 /// - `is_error` — whether the field is displaying an error state.
 /// - `modifier` — optional modifier chain applied to the editor container.
+/// - `on_value_change` — reports the applied text, selection, and IME composing range after user edits.
 /// - `on_change` — returns the text to keep after an edit. Return the proposed
 ///   text unchanged to accept it. Without a callback, edits produce empty text.
 /// - `on_submit` — called when the user submits a single-line field.
@@ -357,7 +419,10 @@ pub fn text_input(
     read_only: Option<bool>,
     is_error: Option<bool>,
     modifier: Option<Modifier>,
+    /// Places the editable content inside custom decoration. Render the supplied slot once.
+    decoration: Option<RenderSlotWith<RenderSlot>>,
     on_change: Option<CallbackWith<String, String>>,
+    on_value_change: Option<CallbackWith<TextInputValue>>,
     on_submit: Option<Callback>,
     min_width: Option<Dp>,
     min_height: Option<Dp>,
@@ -419,14 +484,23 @@ pub fn text_input(
     let font_size = font_size.unwrap_or(style.font_size);
     let line_height = line_height.or(style.line_height);
     let single_line = single_line.unwrap_or(false);
+    let coordinates = if decoration.is_some() {
+        Some(remember(EditorCoordinates::default))
+    } else {
+        None
+    };
     let args = TextInputProps {
         enabled,
         presentation_state,
         read_only,
         is_error,
         is_secure: false,
+        ime_purpose: None,
+        dropdown_anchor: None,
+        decoration_coordinates: coordinates,
         modifier,
         on_change: on_change.unwrap_or_else(CallbackWith::default_value),
+        on_value_change,
         on_submit: on_submit.unwrap_or_else(Callback::noop),
         min_width,
         min_height,
@@ -485,7 +559,8 @@ pub fn text_input(
             .focus_properties(
                 compost_ui::FocusProperties::new()
                     .can_focus(editor_args.enabled)
-                    .can_request_focus(editor_args.enabled),
+                    .can_request_focus(editor_args.enabled)
+                    .clear_on_pointer_outside(true),
             ),
         editor_args.clone(),
         controller,
@@ -496,11 +571,20 @@ pub fn text_input(
     if editor_args.with(|args| args != &current) {
         editor_args.set(current);
     }
-    layout(Stack)
-        .modifier(modifier.then(input_modifier))
-        .child(move || {
+    let mut modifier = modifier.then(input_modifier);
+    if let Some(coordinates) = coordinates {
+        modifier = modifier.on_layout_coordinates(move |outer| {
+            coordinates.with_mut(|geometry| geometry.outer = outer);
+        });
+    }
+    let inner = RenderSlot::new(move || {
             let args = editor_args.get();
-            let text_input_surface = create_surface_args(&args, &controller, &scheme);
+            let mut text_input_surface = create_surface_args(&args, &controller, &scheme);
+            if let Some(coordinates) = coordinates {
+                text_input_surface.modifier = text_input_surface.modifier.on_layout_coordinates(move |inner| {
+                    coordinates.with_mut(|geometry| geometry.inner = inner);
+                });
+            }
             surface()
                 .style(text_input_surface.style)
                 .shape(text_input_surface.shape)
@@ -511,7 +595,13 @@ pub fn text_input(
                         .props(editor_args)
                         .controller(controller);
                 });
-        });
+    });
+    let container = layout(Stack).modifier(modifier);
+    if let Some(decoration) = decoration {
+        container.child(move || decoration.render(inner));
+    } else {
+        container.child(inner);
+    }
 }
 
 #[compost]
@@ -534,7 +624,8 @@ fn text_input_editor(props: TextInputProps) {
                 .focus_properties(
                     compost_ui::FocusProperties::new()
                         .can_focus(editor_args.enabled)
-                        .can_request_focus(editor_args.enabled),
+                        .can_request_focus(editor_args.enabled)
+                        .clear_on_pointer_outside(true),
                 ),
         ),
         editor_args.clone(),
@@ -770,17 +861,21 @@ async fn async_text_input(
         if event.is_cancelled() {
             return;
         }
-        let cursor = event.cursor_position;
-        let mut pressed = false;
-        let inside = cursor.is_some_and(|position| {
-            is_position_inside_bounds(
-                ComputedData {
-                    width: event.size.width,
-                    height: event.size.height,
-                },
-                position,
-            )
+        let outer_size = ComputedData { width: event.size.width, height: event.size.height };
+        let inside = event.cursor_position.is_some_and(|position| {
+            is_position_inside_bounds(outer_size, position)
         });
+        let inner = args.decoration_coordinates.map(|coords| coords.get().inner);
+        let cursor = event.cursor_position.map(|position| {
+            inner.map_or(position, |inner| {
+                inner.local_to_window.inverse_point(event.local_to_window.map_point(position))
+            })
+        });
+        let size = inner.map_or(outer_size, |inner| ComputedData {
+            width: inner.local_size.width,
+            height: inner.local_size.height,
+        });
+        let mut pressed = false;
         for mut change in event.changes.iter().cloned() {
             match change.content {
                 CursorEventContent::Pressed(PressKeyEventType::Left)
@@ -794,17 +889,14 @@ async fn async_text_input(
                         cursor,
                         &args,
                         &controller,
-                        ComputedData {
-                            width: event.size.width,
-                            height: event.size.height,
-                        },
+                        size,
                     );
                     let window = change
                         .position()
-                        .unwrap_or_else(|| event.local_to_window.map_point(cursor));
+                        .unwrap_or_else(|| inner.map_or(event.local_to_window, |geometry| geometry.local_to_window).map_point(cursor));
                     let kind =
                         controller.with_mut(|s| s.handle_click(position, window, change.timestamp));
-                    match kind {
+                    observing_value_change(controller, args.on_value_change, || match kind {
                         ClickType::Single if event.key_modifiers.shift_key() => {
                             controller.with_mut(|s| s.extend_selection_to_point(position));
                         }
@@ -826,7 +918,7 @@ async fn async_text_input(
                                 y: position.y_px().0,
                             });
                         }),
-                    }
+                    });
                     controller.with_mut(|s| s.start_drag(kind));
                     pressed = true;
                     active = Some((change.pointer_id, position, kind, true));
@@ -836,17 +928,14 @@ async fn async_text_input(
                     if let (Some(cursor), Some((pointer, _, _, _))) = (cursor, active)
                         && pointer == change.pointer_id
                     {
-                        let size = ComputedData {
-                            width: event.size.width,
-                            height: event.size.height,
-                        };
                         held = Some((cursor, size));
                         drag_selection_to(cursor, &args, &controller, size);
                         change.consume();
                     }
                 }
                 CursorEventContent::Released(_) | CursorEventContent::Cancelled(_)
-                    if active.is_some_and(|(pointer, _, _, _)| pointer == change.pointer_id) =>
+                    if !change.content.is_navigation_button()
+                        && active.is_some_and(|(pointer, _, _, _)| pointer == change.pointer_id) =>
                 {
                     controller.with_mut(|s| s.stop_drag());
                     active = None;
@@ -854,7 +943,7 @@ async fn async_text_input(
                     change.consume();
                 }
                 CursorEventContent::Scroll(scroll) if inside && args.enabled => {
-                    let (dx, dy) = scroll.pixel_delta();
+                    let (dx, dy) = scroll.viewport_delta(size.into());
                     let mut remainder = scroll;
                     if controller.with(|s| s.single_line()) {
                         let requested = if dx.abs() > f32::EPSILON { dx } else { dy };
@@ -1014,12 +1103,14 @@ fn drag_selection_to(
 ) {
     let target = drag_selection_pointer_position(cursor, args, controller, size);
     if controller.with(|s| s.last_click_position()) != Some(target.position) {
-        controller.with_mut(|s| {
-            s.apply_pointer_action(GlyphonAction::Drag {
-                x: target.position.x_px().0,
-                y: target.position.y_px().0,
+        observing_value_change(*controller, args.on_value_change, || {
+            controller.with_mut(|s| {
+                s.apply_pointer_action(GlyphonAction::Drag {
+                    x: target.position.x_px().0,
+                    y: target.position.y_px().0,
+                });
+                s.update_last_click_position(target.position);
             });
-            s.update_last_click_position(target.position);
         });
     }
 }
@@ -1102,9 +1193,16 @@ fn handle_text_input_keyboard(
     let mut should_block_keyboard = false;
     for key_event in input.keyboard_events.iter().cloned() {
         if key_event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) {
-            should_block_keyboard |= controller.with_mut(|controller| {
-                handle_editor_escape(controller, key_event.state, *on_change, *input_transform)
-            });
+            if key_event.state.is_pressed() {
+                let composing = controller.with(|c| c.composition().is_some());
+                controller.with_mut(|c| {
+                    handle_editor_escape(c, key_event.state, *on_change, *input_transform);
+                });
+                if !composing {
+                    controller.with(|c| *c.focus_handler()).clear_focus();
+                }
+                should_block_keyboard = true;
+            }
             continue;
         }
         if let Some(behavior) =
@@ -1112,10 +1210,11 @@ fn handle_text_input_keyboard(
         {
             match behavior {
                 SingleLineKeyBehavior::Submit => {
-                    if args.on_submit != Callback::noop() {
+                    if !key_event.repeat && controller.with(|c| c.composition().is_none()) {
+                        controller.with(|c| *c.focus_handler()).clear_focus();
                         args.on_submit.call();
-                        should_block_keyboard = true;
                     }
+                    should_block_keyboard = true;
                 }
                 SingleLineKeyBehavior::Propagate => {}
             }
@@ -1270,21 +1369,25 @@ fn handle_text_input_ime(
         };
         match plan {
             PlannedImeEvent::Submit => {
-                controller.with_mut(|c| c.clear_composition());
-                if args.on_submit != Callback::noop() {
-                    args.on_submit.call();
-                }
+                observing_value_change(*controller, args.on_value_change, || {
+                    controller.with_mut(|c| c.clear_composition());
+                });
+                controller.with(|c| *c.focus_handler()).clear_focus();
+                args.on_submit.call();
+                break;
             }
             PlannedImeEvent::Edit(plan) => {
-                let result = replace_text_range_with_selection(
-                    controller,
-                    plan.replacement_range.clone(),
-                    &plan.replacement_text,
-                    plan.selection.clone(),
-                    *on_change,
-                    *input_transform,
-                );
-                controller.with_mut(|c| c.commit_ime_edit(&plan, &result));
+                observing_value_change(*controller, args.on_value_change, || {
+                    let result = replace_text_range_with_selection(
+                        controller,
+                        plan.replacement_range.clone(),
+                        &plan.replacement_text,
+                        plan.selection.clone(),
+                        *on_change,
+                        *input_transform,
+                    );
+                    controller.with_mut(|c| c.commit_ime_edit(&plan, &result));
+                });
             }
         }
     }
@@ -1311,14 +1414,27 @@ fn current_ime_request(
             },
         )
     });
-    build_ime_request(text_content_origin(args), computed_data, ime_rect)
-        .with_text_state(state)
+    let coordinates = args.decoration_coordinates.map(|coordinates| coordinates.get());
+    let size = coordinates.map_or(computed_data, |coordinates| ComputedData {
+        width: coordinates.inner.local_size.width,
+        height: coordinates.inner.local_size.height,
+    });
+    let mut request = build_ime_request(text_content_origin(args), size, ime_rect);
+    if let Some(transform) = coordinates.and_then(|coordinates| {
+        coordinates.inner.local_to_window.relative_to(coordinates.outer.local_to_window)
+    }) {
+        let rect = compost_ui::FloatRect::from_position_size(request.local_position, request.size);
+        let rect = transform.map_rect(rect);
+        request.local_position = PxPosition::from_f32_xy(rect.x, rect.y);
+        request.size = PxSize::new(Px::from_f32(rect.width), Px::from_f32(rect.height));
+    }
+    request.with_text_state(state)
         .with_options(winit::window::ImeOptions {
-            purpose: if args.is_secure {
+            purpose: args.ime_purpose.unwrap_or(if args.is_secure {
                 winit::window::ImePurpose::Password
             } else {
                 winit::window::ImePurpose::Normal
-            },
+            }),
             action: if args.single_line {
                 winit::event::ImeAction::Submit
             } else {
@@ -1498,10 +1614,19 @@ pub(crate) fn create_surface_args(
     };
 
     let mut modifier = args.modifier.clone();
-    if args.min_width.is_some() || args.min_height.is_some() {
+    let mut min_height = args.min_height;
+    if args.single_line && state.with(|c| c.text().is_empty()) {
+        let mut style = args.style.unwrap_or_default();
+        style.font_size = args.font_size;
+        style.line_height = args.line_height.or(style.line_height);
+        let format = crate::pipelines::text::pipeline::TextFormat::from(style);
+        let bottom = Px::from_f32(format.empty_line_bottom()) + args.padding.to_px() * 2;
+        min_height = Some(Dp(Dp::from(bottom).0.max(min_height.unwrap_or(Dp::ZERO).0)));
+    }
+    if args.min_width.is_some() || min_height.is_some() {
         modifier = modifier.default_min_size(
             args.min_width.unwrap_or(Dp::ZERO),
-            args.min_height.unwrap_or(Dp::ZERO),
+            min_height.unwrap_or(Dp::ZERO),
         );
     }
 
@@ -1659,6 +1784,27 @@ fn apply_text_input_semantics(
     state: &State<TextInputController>,
 ) {
     let focus = state.with(|c| *c.focus_handler());
+    if let Some(anchor) = args.dropdown_anchor.filter(|_| args.enabled) {
+        accessibility.role = Some(Role::ComboBox);
+        accessibility.label = args.accessibility_label.clone();
+        accessibility.description = args.accessibility_description.clone();
+        accessibility.value = Some(state.with(|c| c.text()));
+        accessibility.disabled = !args.enabled;
+        accessibility.focusable = args.enabled;
+        accessibility.expanded = Some(anchor.expanded);
+        accessibility.has_popup = Some(HasPopup::Menu);
+        accessibility.actions.push(Action::Click);
+        *action_handler = Some(Box::new(move |action| match action {
+            Action::Focus => focus.request_focus(),
+            Action::Blur => focus.clear_focus(),
+            Action::Click => {
+                focus.request_focus();
+                anchor.on_toggle.call();
+            }
+            _ => {}
+        }));
+        return;
+    }
     let submit_action_enabled = should_expose_submit_accessibility_action(
         args.single_line,
         focus.is_focused(),
@@ -2531,6 +2677,57 @@ mod tests {
         );
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    fn check_focused_caret() {
+        use std::time::Duration;
+
+        use compost_ui::{Color, accesskit::Action, testing::UiTest};
+
+        use crate::md3::{text_input::text_input, theme::material_theme};
+
+        let mut session = UiTest::new()
+            .viewport(240, 80)
+            .rendered(crate::CompostComponents)
+            .content(|| {
+                material_theme().child(|| {
+                    text_input()
+                        .accessibility_label("Editor")
+                        .cursor_color(Color::from_srgba8(255, 0, 255, 255));
+                });
+            });
+        let has_caret = |ui: &UiTest<'_>| {
+            ui.read_pixels().chunks_exact(4).any(|p| p == [255, 0, 255, 255])
+        };
+        session.frames(2);
+        let editor = session.accessibility_node("Editor").0;
+        assert!(session.accessibility_action(editor, Action::Focus));
+        for _ in 0..3 {
+            session.frame();
+        }
+        assert!(has_caret(&session));
+        session.advance(Duration::from_millis(450));
+        assert!(has_caret(&session));
+        assert_eq!(session.frame_clock_diagnostics().waiting_tasks, 0);
+        session.advance(Duration::from_millis(1100));
+        assert!(!has_caret(&session));
+        session.inject_text("A");
+        session.frame();
+        session.frame();
+        assert!(has_caret(&session));
+        session.advance(Duration::from_millis(550));
+        assert!(!has_caret(&session));
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    #[ignore = "requires a native GPU adapter for caret readback"]
+    fn focused_caret_idles_between_blinks_and_restarts_after_editing() {
+        crate::test_utils::run_isolated_test(
+            "md3::text_input::tests::focused_caret_idles_between_blinks_and_restarts_after_editing",
+            check_focused_caret,
+        );
+    }
+
     mod weighted_layout {
         use compost_foundation::modifier::ModifierExt as _;
         use compost_ui::{Modifier, compost, testing::UiTest};
@@ -2556,6 +2753,60 @@ mod tests {
                             .child(|| text("Search"));
                     });
             });
+        }
+
+        #[test]
+        fn text_input_reports_selection_and_composition_without_text_changes() {
+            use compost_ui::{
+                accesskit::Action, testing::TestProbe, winit::event::{Ime, ImeTextState},
+            };
+
+            use super::super::TextInputValue;
+
+            let changes = TestProbe::<Vec<TextInputValue>>::default();
+            let probe = changes.clone();
+            let mut session = UiTest::new().viewport(240, 100).content(move || {
+                let probe = probe.clone();
+                material_theme().child(move || {
+                    let probe = probe.clone();
+                    text_input()
+                        .initial_text("abcd")
+                        .accessibility_label("Edited text")
+                        .on_value_change(move |value| {
+                            let mut values = probe.get();
+                            values.push(value);
+                            probe.set(values);
+                        });
+                });
+            });
+            session.frames(2);
+            let editor = session.accessibility_node("Edited text").0;
+            assert!(session.accessibility_action(editor, Action::Focus));
+            session.frames(1);
+
+            let mut state = ImeTextState {
+                text: "abcd".into(),
+                selection: 4..2,
+                composition: None,
+            };
+            session.inject_ime_event(Ime::TextState(state.clone()));
+            session.frames(1);
+            state.composition = Some(1..3);
+            session.inject_ime_event(Ime::TextState(state.clone()));
+            session.frames(1);
+            session.inject_ime_event(Ime::TextState(state));
+            session.frames(1);
+            session.inject_ime_event(Ime::Commit("bc".into()));
+            session.frames(1);
+
+            let values = changes.get();
+            assert_eq!(values.len(), 3);
+            assert!(values.iter().all(|value| value.text == "abcd"));
+            assert_eq!((values[0].anchor, values[0].caret), (4, 2));
+            assert_eq!(values[0].composition, None);
+            assert_eq!(values[1].composition, Some(1..3));
+            assert_eq!(values[2].composition, None);
+            assert_eq!((values[2].anchor, values[2].caret), (3, 3));
         }
 
         #[test]

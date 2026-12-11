@@ -6,6 +6,7 @@
 use compost_foundation::modifier::{InteractionState, ModifierExt as _, Padding};
 use compost_ui::{
     Callback, Color, Dp, FocusRequester, LayoutResult, MeasurementError, Modifier, Px, PxPosition,
+    RenderSlot,
     accesskit::{Role, Toggled},
     compost, launch,
     layout::{MeasureScope, Stack, layout},
@@ -22,7 +23,7 @@ use crate::{
         material_icons::filled,
         surface::{SurfaceStyle, surface},
         text::text,
-        theme::{MaterialAlpha, MaterialColorScheme, MaterialTheme},
+        theme::{ContentColor, MaterialAlpha, MaterialColorScheme, MaterialTheme},
     },
     painter::Painter,
     row::row,
@@ -369,8 +370,10 @@ struct ChipResolvedArgs {
     style: ChipStyle,
     label: String,
     leading_icon: Option<Painter>,
+    leading_content: Option<RenderSlot>,
     avatar: Option<Painter>,
     trailing_icon: Option<Painter>,
+    trailing_content: Option<RenderSlot>,
     selected: bool,
     enabled: bool,
     modifier: Modifier,
@@ -410,32 +413,38 @@ impl ChipBuilder {
     /// Sets the leading icon content using any supported icon source.
     pub fn leading_icon(&self, icon: impl Into<Painter>) -> Self {
         let value = Some(icon.into());
-        self.props
-            .configure("leading_icon", move |props| props.leading_icon = value);
+        self.props.configure("leading_icon", move |props| {
+            props.leading_icon = value;
+            props.leading_content = None;
+        });
         Self { props: self.props }
     }
 
     /// Clears the leading icon content.
     pub fn clear_leading_icon(&self) -> Self {
-        let value = None;
-        self.props
-            .configure("leading_icon", move |props| props.leading_icon = value);
+        self.props.configure("leading_icon", |props| {
+            props.leading_icon = None;
+            props.leading_content = None;
+        });
         Self { props: self.props }
     }
 
     /// Sets the trailing icon content using any supported icon source.
     pub fn trailing_icon(&self, icon: impl Into<Painter>) -> Self {
         let value = Some(icon.into());
-        self.props
-            .configure("trailing_icon", move |props| props.trailing_icon = value);
+        self.props.configure("trailing_icon", move |props| {
+            props.trailing_icon = value;
+            props.trailing_content = None;
+        });
         Self { props: self.props }
     }
 
     /// Clears the trailing icon content.
     pub fn clear_trailing_icon(&self) -> Self {
-        let value = None;
-        self.props
-            .configure("trailing_icon", move |props| props.trailing_icon = value);
+        self.props.configure("trailing_icon", |props| {
+            props.trailing_icon = None;
+            props.trailing_content = None;
+        });
         Self { props: self.props }
     }
 }
@@ -455,7 +464,9 @@ impl ChipBuilder {
 /// - `style` — optional chip container style.
 /// - `label` — visible chip label text.
 /// - `leading_icon` — optional leading icon content.
+/// - `leading_content` — optional custom leading content with the chip's icon color.
 /// - `trailing_icon` — optional trailing icon content.
+/// - `trailing_content` — optional custom trailing content with the chip's icon color.
 /// - `avatar` — optional raster or vector input avatar; takes precedence over
 ///   the leading icon and is ignored by other variants.
 /// - `selected` — optional selected state used by selectable variants.
@@ -504,7 +515,9 @@ pub fn chip(
     style: Option<ChipStyle>,
     #[prop(into)] label: Option<String>,
     #[prop(skip_setter)] leading_icon: Option<Painter>,
+    leading_content: Option<RenderSlot>,
     #[prop(skip_setter)] trailing_icon: Option<Painter>,
+    trailing_content: Option<RenderSlot>,
     #[prop(into)] avatar: Option<Painter>,
     selected: Option<bool>,
     enabled: Option<bool>,
@@ -527,8 +540,10 @@ pub fn chip(
         style: style.unwrap_or_default(),
         label,
         leading_icon,
+        leading_content,
         avatar,
         trailing_icon,
+        trailing_content,
         selected: selected.unwrap_or(false),
         enabled: enabled.unwrap_or(true),
         modifier,
@@ -646,8 +661,8 @@ pub fn chip(
     let padding = chip_padding(
         variant,
         avatar.is_some(),
-        args.leading_icon.is_some(),
-        args.trailing_icon.is_some(),
+        args.leading_content.is_some() || args.leading_icon.is_some(),
+        args.trailing_content.is_some() || args.trailing_icon.is_some(),
     );
 
     let container_color = colors.container_color(args.enabled, selected);
@@ -699,7 +714,9 @@ pub fn chip(
         .minimum_interactive_component_size();
     let has_on_click = args.on_click.is_some();
     let leading_icon = args.leading_icon;
+    let leading_content = args.leading_content;
     let trailing_icon = args.trailing_icon;
+    let trailing_content = args.trailing_content;
     let has_label = !label.is_empty();
     let avatar_alpha = if args.enabled {
         1.0
@@ -763,6 +780,16 @@ pub fn chip(
                                     if let Some(avatar) = avatar.clone() {
                                         item_count += 1;
                                         chip_avatar().painter(avatar).alpha(avatar_alpha);
+                                    } else if let Some(content) = leading_content {
+                                        item_count += 1;
+                                        provide_context(
+                                            ContentColor {
+                                                current: leading_icon_color,
+                                            },
+                                            move || {
+                                                content.render();
+                                            },
+                                        );
                                     } else if let Some(icon_content) = leading_icon.clone() {
                                         item_count += 1;
                                         icon()
@@ -779,7 +806,21 @@ pub fn chip(
                                         text(label.clone());
                                     }
 
-                                    if let Some(icon_content) = trailing_icon.clone() {
+                                    if let Some(content) =
+                                        trailing_content.filter(|_| !separate_remove)
+                                    {
+                                        if item_count > 0 {
+                                            spacer().modifier(Modifier::new().width(spacing));
+                                        }
+                                        provide_context(
+                                            ContentColor {
+                                                current: trailing_icon_color,
+                                            },
+                                            move || {
+                                                content.render();
+                                            },
+                                        );
+                                    } else if let Some(icon_content) = trailing_icon.clone() {
                                         if item_count > 0 {
                                             spacer().modifier(Modifier::new().width(spacing));
                                         }
@@ -802,6 +843,7 @@ pub fn chip(
         if separate_remove {
             chip_remove_action(remove_label.clone(), on_remove.expect("input chip removal"))
                 .icon_optional(removal_icon.clone())
+                .content_optional(trailing_content)
                 .enabled(args.enabled)
                 .color(trailing_icon_color);
         }
@@ -843,6 +885,7 @@ impl compost_ui::LayoutPolicy for ChipRemovalLayout {
 #[compost]
 fn chip_remove_action(
     icon: Option<Painter>,
+    content: Option<RenderSlot>,
     enabled: Option<bool>,
     color: Option<Color>,
     label: String,
@@ -861,7 +904,16 @@ fn chip_remove_action(
         .ripple_color(color.unwrap_or(Color::BLACK))
         .on_click_shared(on_remove)
         .child(move || {
-            if let Some(icon) = icon.clone() {
+            if let Some(content) = content {
+                provide_context(
+                    ContentColor {
+                        current: color.unwrap_or(Color::BLACK),
+                    },
+                    move || {
+                        content.render();
+                    },
+                );
+            } else if let Some(icon) = icon.clone() {
                 crate::md3::icon::icon()
                     .painter(icon)
                     .size(ChipDefaults::ICON_SIZE)

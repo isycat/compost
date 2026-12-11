@@ -6,7 +6,7 @@ use smallvec::SmallVec;
 
 use crate::{
     Px, PxRect,
-    render::{Command, ComputeCommand, DrawCommand, DrawRegion, SampleRegion},
+    render::{Command, ComputeCommand, DrawCommand, DrawRegion, SampleRegion, SceneBlendSpace},
     render_graph::{DrawGeometry, RenderGraphOp},
 };
 
@@ -18,9 +18,10 @@ pub(crate) struct RenderPassGraph<'a> {
 }
 
 impl<'a> RenderPassGraph<'a> {
-    pub(crate) fn build(
-        ops: impl IntoIterator<Item = &'a RenderGraphOp>,
-        texture_size: wgpu::Extent3d,
+    pub(crate) fn build<C: std::borrow::Borrow<Command> + 'a>(
+        ops: impl IntoIterator<Item = &'a RenderGraphOp<C>>,
+        mut texture_size: wgpu::Extent3d,
+        blend_space: SceneBlendSpace,
         partial_damage: Option<PxRect>,
     ) -> Self {
         let ops = ops.into_iter();
@@ -30,6 +31,8 @@ impl<'a> RenderPassGraph<'a> {
         let mut draw_builder = DrawPassBuilder::default();
         let mut compute_start = 0usize;
 
+        let mut hidden_layer_depth = 0usize;
+        let mut target_sizes = SmallVec::<[wgpu::Extent3d; 4]>::new();
         for op in ops {
             let RenderGraphOp {
                 command,
@@ -37,12 +40,34 @@ impl<'a> RenderPassGraph<'a> {
                 type_id,
                 ..
             } = op;
+            let command = command.borrow();
             let (geometry, type_id) = (*geometry, *type_id);
+            let window_damage = partial_damage.filter(|_| target_sizes.is_empty());
+
+            if hidden_layer_depth > 0 {
+                match command {
+                    Command::AlphaMaskPush(_) => hidden_layer_depth += 1,
+                    Command::AlphaMaskPop => hidden_layer_depth -= 1,
+                    _ => {}
+                }
+                continue;
+            }
+            if let Command::AlphaMaskPush(mask) = command
+                && (matches!(mask, crate::render::AlphaMask::Uniform(value) if *value <= 0.0)
+                    || window_damage.is_some_and(|damage| {
+                        crate::render_graph::layer_output_bounds(*mask, geometry)
+                            .intersection(&damage)
+                            .is_none()
+                    }))
+            {
+                hidden_layer_depth = 1;
+                continue;
+            }
 
             match command {
                 Command::Draw(cmd) => {
                     let draw_rect = extract_draw_rect(cmd.draw_region(), geometry, texture_size);
-                    if partial_damage
+                    if window_damage
                         .is_some_and(|damage| draw_rect.intersection(&damage).is_none())
                     {
                         continue;
@@ -50,7 +75,7 @@ impl<'a> RenderPassGraph<'a> {
                     flush_compute_pass(&mut passes, &computes, &mut compute_start);
 
                     let sampling_rect = cmd
-                        .sample_region()
+                        .sample_region_in(blend_space)
                         .map(|region| extract_sampling_rect(Some(region), geometry, texture_size));
                     let reads_scene = sampling_rect.is_some();
                     if (draw_builder.reads_scene != reads_scene && draws.len() > draw_builder.start)
@@ -90,6 +115,24 @@ impl<'a> RenderPassGraph<'a> {
                     flush_compute_pass(&mut passes, &computes, &mut compute_start);
                     flush_draw_pass(&mut passes, &draws, &mut draw_builder);
                 }
+                Command::AlphaMaskPush(stops) => {
+                    flush_compute_pass(&mut passes, &computes, &mut compute_start);
+                    flush_draw_pass(&mut passes, &draws, &mut draw_builder);
+                    passes.push(RenderPassPlan::AlphaMaskPush(geometry, *stops));
+                    target_sizes.push(texture_size);
+                    if *stops == crate::render::AlphaMask::Transformed {
+                        texture_size.width = geometry.local_size.width.positive().max(1);
+                        texture_size.height = geometry.local_size.height.positive().max(1);
+                    }
+                }
+                Command::AlphaMaskPop => {
+                    flush_compute_pass(&mut passes, &computes, &mut compute_start);
+                    flush_draw_pass(&mut passes, &draws, &mut draw_builder);
+                    passes.push(RenderPassPlan::AlphaMaskPop);
+                    if let Some(parent) = target_sizes.pop() {
+                        texture_size = parent;
+                    }
+                }
                 Command::ClipPush(_) | Command::ShapeClipPush(_) | Command::ClipPop => {
                     flush_compute_pass(&mut passes, &computes, &mut compute_start);
                     let clip = match command {
@@ -97,8 +140,19 @@ impl<'a> RenderPassGraph<'a> {
                         Command::ShapeClipPush(region) => ClipOps::ShapePush {
                             region: *region,
                             index: 0,
+                            viewport: [texture_size.width as f32, texture_size.height as f32],
                         },
-                        Command::ClipPop => ClipOps::Pop,
+                        Command::ClipPop => {
+                            if matches!(
+                                draws[draw_builder.start..].last(),
+                                Some(DrawOrClip::Clip(ClipOps::Push(_) | ClipOps::ShapePush { .. }))
+                            ) {
+                                draws.pop();
+                                continue;
+                            }
+                            fold_circular_clip(&mut draws[draw_builder.start..]);
+                            ClipOps::Pop
+                        }
                         _ => unreachable!(),
                     };
                     draws.push(DrawOrClip::Clip(clip));
@@ -116,6 +170,7 @@ impl<'a> RenderPassGraph<'a> {
         }
     }
 
+    #[cfg(any(test, all(feature = "profiling", not(target_arch = "wasm32"))))]
     pub(crate) fn passes(&self) -> &[RenderPassPlan] {
         &self.passes
     }
@@ -139,6 +194,10 @@ impl<'a> RenderPassGraph<'a> {
                 reads_scene: *reads_scene,
             },
             RenderPassPlan::Compute(range) => RenderPassRef::Compute(&self.computes[range.clone()]),
+            RenderPassPlan::AlphaMaskPush(geometry, stops) => {
+                RenderPassRef::AlphaMaskPush(*geometry, *stops)
+            }
+            RenderPassPlan::AlphaMaskPop => RenderPassRef::AlphaMaskPop,
         })
     }
 
@@ -155,6 +214,8 @@ pub(crate) enum RenderPassRef<'p, 'a> {
         reads_scene: bool,
     },
     Compute(&'p [ComputePlanItem<'a>]),
+    AlphaMaskPush(DrawGeometry, crate::render::AlphaMask),
+    AlphaMaskPop,
 }
 
 pub(crate) enum RenderPassPlan {
@@ -165,6 +226,8 @@ pub(crate) enum RenderPassPlan {
     },
     /// Filters the scene for the draws that sample it next.
     Compute(Range<usize>),
+    AlphaMaskPush(DrawGeometry, crate::render::AlphaMask),
+    AlphaMaskPop,
 }
 
 #[derive(Default)]
@@ -196,11 +259,40 @@ pub(crate) enum DrawOrClip<'a> {
 
 pub(crate) enum ClipOps {
     Push(PxRect),
+    CircularPush(PxRect, crate::render::CircularClip),
     ShapePush {
         region: crate::render::ClipRegion,
         index: u32,
+        viewport: [f32; 2],
     },
     Pop,
+}
+
+fn fold_circular_clip(pass: &mut [DrawOrClip<'_>]) {
+    let mut rectangles = 0;
+    for (index, op) in pass.iter().enumerate().rev() {
+        match op {
+            DrawOrClip::Draw(_) => {}
+            DrawOrClip::Clip(ClipOps::Pop) => rectangles += 1,
+            DrawOrClip::Clip(ClipOps::Push(_)) if rectangles > 0 => rectangles -= 1,
+            DrawOrClip::Clip(ClipOps::ShapePush { region, .. }) if rectangles == 0 => {
+                let region = *region;
+                let children = &pass[index + 1..];
+                if let Some(clip) = region.circular_clip()
+                    && !children.is_empty()
+                    && children.iter().all(|op| match op {
+                        DrawOrClip::Draw(d) => d.command.supports_circular_clip()
+                            || clip.fully_covers(d.draw_rect),
+                        DrawOrClip::Clip(_) => true,
+                    })
+                {
+                    pass[index] = DrawOrClip::Clip(ClipOps::CircularPush(region.bounds(), clip));
+                }
+                return;
+            }
+            DrawOrClip::Clip(_) => return,
+        }
+    }
 }
 
 fn clamp_rect_to_texture(rect: PxRect, texture_size: wgpu::Extent3d) -> PxRect {
@@ -289,6 +381,35 @@ mod tests {
     }
 
     #[test]
+    fn alpha_mask_boundaries_split_otherwise_batchable_draws() {
+        let target = wgpu::Extent3d {
+            width: 100,
+            height: 100,
+            depth_or_array_layers: 1,
+        };
+        let ops = [
+            op(Command::Draw(Box::new(ProbeDraw(false))), 0, 0),
+            op(Command::AlphaMaskPush(crate::render::AlphaMask::Vertical([0.2, 0.9])), 1, 10),
+            op(Command::Draw(Box::new(ProbeDraw(false))), 2, 10),
+            op(Command::AlphaMaskPop, 3, 10),
+            op(Command::Draw(Box::new(ProbeDraw(false))), 4, 20),
+        ];
+        let plan = RenderPassGraph::build(&ops, target, SceneBlendSpace::Linear, None);
+        let passes = plan.passes();
+        let [
+            RenderPassPlan::Draw { draws: before, .. },
+            RenderPassPlan::AlphaMaskPush(geometry, stops),
+            RenderPassPlan::Draw { draws: inside, .. },
+            RenderPassPlan::AlphaMaskPop,
+            RenderPassPlan::Draw { draws: after, .. },
+        ] = passes else {
+            panic!("the masked subtree must have its own draw pass");
+        };
+        assert_eq!((*geometry, *stops), (ops[1].geometry, crate::render::AlphaMask::Vertical([0.2, 0.9])));
+        assert_eq!([before.len(), inside.len(), after.len()], [1, 1, 1]);
+    }
+
+    #[test]
     fn clip_state_preserves_sampled_draw_batching() {
         let _runtime_session = crate::RuntimeSession::new();
         let _runtime_scope = _runtime_session.enter();
@@ -304,10 +425,10 @@ mod tests {
                 1,
                 0,
             ),
-            op(Command::ClipPop, 2, 0),
-            op(Command::Draw(Box::new(ProbeDraw(true))), 3, 50),
+            op(Command::Draw(Box::new(ProbeDraw(true))), 2, 50),
+            op(Command::ClipPop, 3, 0),
         ];
-        let plan = RenderPassGraph::build(&ops, target, None);
+        let plan = RenderPassGraph::build(&ops, target, SceneBlendSpace::Linear, None);
         assert_eq!(
             plan.passes().len(),
             1,
@@ -320,6 +441,33 @@ mod tests {
     }
 
     #[test]
+    fn window_damage_keeps_the_complete_source_of_an_intersecting_rotated_layer() {
+        let target = wgpu::Extent3d {
+            width: 100,
+            height: 100,
+            depth_or_array_layers: 1,
+        };
+        let layer = || Command::AlphaMaskPush(crate::render::AlphaMask::Transformed);
+        let ops = [
+            op(layer(), 0, 10),
+            op(Command::Draw(Box::new(ProbeDraw(false))), 1, 0),
+            op(Command::AlphaMaskPop, 2, 10),
+            op(layer(), 3, 70),
+            op(Command::Draw(Box::new(ProbeDraw(false))), 4, 0),
+            op(Command::AlphaMaskPop, 5, 70),
+        ];
+        let damage = PxRect::new(Px(72), Px(0), Px(2), Px(10));
+        let plan = RenderPassGraph::build(&ops, target, SceneBlendSpace::Linear, Some(damage));
+        let [RenderPassPlan::AlphaMaskPush(geometry, _), RenderPassPlan::Draw { draws, .. }, RenderPassPlan::AlphaMaskPop] =
+            plan.passes()
+        else {
+            panic!("only the intersecting layer should be replayed");
+        };
+        assert_eq!(geometry.window_bounds().outward().x, Px(70));
+        assert!(matches!(plan.pass_draws(draws.clone()), [DrawOrClip::Draw(draw)] if draw.draw_rect.x == Px::ZERO));
+    }
+
+    #[test]
     fn partial_damage_keeps_clip_transitions_and_only_materializes_intersecting_draws() {
         let target = wgpu::Extent3d {
             width: 100,
@@ -327,13 +475,20 @@ mod tests {
             depth_or_array_layers: 1,
         };
         let damage = PxRect::new(Px(48), Px(0), Px(12), Px(10));
+        let ellipse = crate::render::ClipRegion {
+            position: PxPosition::new(Px::ZERO, Px::ZERO),
+            size: [10.0, 10.0],
+            shape: crate::render::ClipShape::Ellipse,
+        };
         let ops = [
-            op(Command::Draw(Box::new(ProbeDraw(false))), 0, 0),
-            op(Command::ClipPush(damage), 1, 0),
-            op(Command::Draw(Box::new(ProbeDraw(false))), 2, 50),
+            op(Command::ClipPush(damage), 0, 0),
+            op(Command::ShapeClipPush(ellipse), 1, 0),
+            op(Command::Draw(Box::new(ProbeDraw(false))), 2, 0),
             op(Command::ClipPop, 3, 0),
+            op(Command::Draw(Box::new(ProbeDraw(false))), 4, 50),
+            op(Command::ClipPop, 5, 0),
         ];
-        let plan = RenderPassGraph::build(&ops, target, Some(damage));
+        let plan = RenderPassGraph::build(&ops, target, SceneBlendSpace::Linear, Some(damage));
         let [RenderPassPlan::Draw { draws, .. }] = plan.passes() else {
             panic!("expected one draw pass");
         };
@@ -405,12 +560,13 @@ mod tests {
                 height: 200,
                 depth_or_array_layers: 1,
             },
+            SceneBlendSpace::Linear,
             None,
         );
         let draws = || {
             plan.passes().iter().flat_map(|pass| match pass {
                 RenderPassPlan::Draw { draws, .. } => plan.pass_draws(draws.clone()),
-                RenderPassPlan::Compute(_) => &[],
+                _ => &[],
             })
         };
         assert!(draws().any(|command| {

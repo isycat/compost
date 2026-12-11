@@ -1,7 +1,7 @@
 use compost_foundation::modifier::ModifierExt as _;
 use compost_ui::{
-    AxisConstraint, Color, Constraint, Dp, DrawModifierContent, DrawModifierContext,
-    DrawModifierNode, Modifier, Px, PxPosition, PxSize, compost,
+    AxisConstraint, Color, ComputedData, Constraint, Dp, DrawModifierContent, DrawModifierContext,
+    DrawModifierNode, FocusRequester, Modifier, Px, PxPosition, PxSize, compost,
     modifier::ModifierCapabilityExt as _, remember, use_context,
 };
 
@@ -12,9 +12,112 @@ use crate::{
 };
 
 use super::{
-    SliderColors, SliderLayout, SliderOrientation,
+    SliderColors, SliderConfig, SliderLayout, SliderOrientation, slider_layout_with_handle_width,
     indicator::{ValueIndicator, value_indicator},
 };
+
+#[derive(Clone, PartialEq)]
+pub(super) struct SingleSliderTrack {
+    pub args: SliderConfig,
+    pub colors: SliderColors,
+    pub preview_handle_width: Option<Px>,
+}
+
+impl DrawModifierNode for SingleSliderTrack {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        content.draw(ctx.render_input);
+        let mut metadata = ctx.render_input.metadata_mut();
+        let bounds = metadata.computed_data().expect("slider track bounds");
+        let axis = self.args.axis;
+        let width = axis.main_length(bounds);
+        let thumb = self
+            .preview_handle_width
+            .unwrap_or_else(|| self.args.handle_width());
+        let slot_width = SliderLayout::single_thumb_slot_width(thumb);
+        let layout = slider_layout_with_handle_width(&self.args, width + slot_width, thumb);
+        let fraction = self.args.current_value();
+        let (active_end, inactive_start) = layout.single_track_edges(fraction);
+        let height = layout.track_height;
+        let corner = layout.track_corner_radius.to_pixels_f32();
+        let inner = layout.inner_corner_radius.to_pixels_f32();
+        let length = width.to_f32();
+        let fragment = metadata.fragment_mut();
+        let mut segment = |start: f32, end: f32, left: f32, right: f32, color| {
+            let extent = end - start;
+            if extent <= corner {
+                return;
+            }
+            let allocated = Px(extent.ceil() as i32);
+            let size = ComputedData {
+                width: allocated,
+                height,
+            };
+            let size_px = axis.size(size);
+            let extent_px = match axis.orientation {
+                SliderOrientation::Horizontal => [extent, height.to_f32()],
+                SliderOrientation::Vertical => [height.to_f32(), extent],
+            };
+            let index = fragment.push_draw_command(ShapeCommand::FractionalRoundRect {
+                color,
+                corner_radii: axis.corners([left, right, right, left]),
+                extent: extent_px,
+            });
+            let op = &mut fragment.ops_mut()[index as usize];
+            op.position_override = Some(axis.position(
+                PxPosition::from_f32_xy(start - (allocated.to_f32() - extent) / 2.0, 0.0),
+                size,
+                width,
+            ));
+            op.size_override = Some(PxSize::new(size_px.width, size_px.height));
+        };
+        segment(
+            inactive_start,
+            length,
+            inner,
+            corner,
+            self.colors.inactive_track,
+        );
+        segment(0.0, active_end, corner, inner, self.colors.active_track);
+
+        let diameter = layout.stop_indicator_diameter;
+        let radius = diameter.to_f32() / 2.0;
+        let mut marker = |center: f32, color| {
+            let index = fragment.push_draw_command(ShapeCommand::Ellipse { color });
+            let op = &mut fragment.ops_mut()[index as usize];
+            op.position_override = Some(axis.position(
+                PxPosition::from_f32_xy(center - radius, height.to_f32() / 2.0 - radius),
+                ComputedData {
+                    width: diameter,
+                    height: diameter,
+                },
+                width,
+            ));
+            op.size_override = Some(PxSize::new(diameter, diameter));
+        };
+        if self.args.show_stop_indicator && length - inactive_start > corner {
+            marker(length - corner, self.colors.active_track);
+        }
+        if self.args.steps > 0 {
+            for i in 0..=self.args.steps + 1 {
+                if self.args.show_stop_indicator && i == self.args.steps + 1 {
+                    continue;
+                }
+                let tick = i as f32 / (self.args.steps + 1) as f32;
+                let center = corner + (length - corner * 2.0) * tick;
+                if center < active_end || center > inactive_start {
+                    marker(
+                        center,
+                        if tick <= fraction {
+                            self.colors.active_tick
+                        } else {
+                            self.colors.inactive_tick
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
 
 #[derive(Clone, PartialEq)]
 struct SliderFocusRing {
@@ -56,53 +159,25 @@ impl DrawModifierNode for SliderFocusRing {
 }
 
 #[compost]
-pub(super) fn active_segment(layout: Option<SliderLayout>, colors: Option<SliderColors>) {
-    let layout = layout.expect("active_segment requires layout");
-    let colors = colors.expect("active_segment requires colors");
-    surface()
-        .modifier(layout.axis.track_modifier(layout.track_height))
-        .style(colors.active_track.into())
-        .shape(layout.axis.shape(Shape::RoundedRectangle {
-            top_left: RoundedCorner::manual(layout.track_corner_radius, 3.0),
-            top_right: RoundedCorner::manual(layout.inner_corner_radius, 3.0),
-            bottom_right: RoundedCorner::manual(layout.inner_corner_radius, 3.0),
-            bottom_left: RoundedCorner::manual(layout.track_corner_radius, 3.0),
-        }))
-        .child(|| {});
-}
-
-#[compost]
-pub(super) fn inactive_segment(layout: Option<SliderLayout>, colors: Option<SliderColors>) {
-    let layout = layout.expect("inactive_segment requires layout");
-    let colors = colors.expect("inactive_segment requires colors");
-    surface()
-        .modifier(layout.axis.track_modifier(layout.track_height))
-        .style(colors.inactive_track.into())
-        .shape(layout.axis.shape(Shape::RoundedRectangle {
-            top_left: RoundedCorner::manual(layout.inner_corner_radius, 3.0),
-            top_right: RoundedCorner::manual(layout.track_corner_radius, 3.0),
-            bottom_right: RoundedCorner::manual(layout.track_corner_radius, 3.0),
-            bottom_left: RoundedCorner::manual(layout.inner_corner_radius, 3.0),
-        }))
-        .child(|| {});
-}
-
-#[compost]
 pub(super) fn slider_handle(
     layout: Option<SliderLayout>,
     width: Option<compost_ui::Px>,
     colors: Option<SliderColors>,
     indicator: Option<ValueIndicator>,
     focused: Option<bool>,
+    focus_requester: Option<FocusRequester>,
 ) {
     let layout = layout.expect("slider_handle requires layout");
-    let width = width.expect("slider_handle requires width");
     let colors = colors.expect("slider_handle requires colors");
-    let constraint = layout.axis.constraint(Constraint::new(
-        AxisConstraint::exact(width),
-        AxisConstraint::exact(layout.handle_height),
-    ));
-    let modifier = Modifier::new().constrain(Some(constraint.width), Some(constraint.height));
+    let modifier = if let Some(width) = width {
+        let constraint = layout.axis.constraint(Constraint::new(
+            AxisConstraint::exact(width),
+            AxisConstraint::exact(layout.handle_height),
+        ));
+        Modifier::new().constrain(Some(constraint.width), Some(constraint.height))
+    } else {
+        Modifier::new()
+    };
     let anchor_visible = remember(|| false);
     let modifier = if indicator.is_some() {
         modifier.on_visible_window_bounds(move |bounds: Option<compost_ui::FloatRect>| {
@@ -115,7 +190,8 @@ pub(super) fn slider_handle(
         .map(|theme| theme.get().color_scheme)
         .unwrap_or_else(|| MaterialTheme::default().color_scheme);
     let modifier = modifier.push_draw(SliderFocusRing {
-        focused: focused.unwrap_or(false),
+        focused: focused.unwrap_or(false)
+            || focus_requester.is_some_and(|requester| requester.is_focus_visible()),
         color: scheme.secondary,
         orientation: layout.axis.orientation,
     });
@@ -155,9 +231,7 @@ pub(super) fn stop_indicator(
 }
 
 #[compost]
-pub(super) fn slider_tick(diameter: Option<Px>, color: Option<Color>) {
-    let diameter = diameter.expect("slider_tick requires diameter");
-    let color = color.expect("slider_tick requires color");
+pub(super) fn slider_tick(diameter: Px, color: Color) {
     surface()
         .modifier(Modifier::new().constrain(
             Some(AxisConstraint::exact(diameter)),

@@ -5,8 +5,9 @@
 //! Use to display a tintable symbol in buttons, tabs, and status indicators.
 use std::sync::Arc;
 
+use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
 use compost_ui::{
-    AxisConstraint, Color, ComputedData, Dp, LayoutResult, MeasurementError, Px, compost,
+    AxisConstraint, Color, ComputedData, Dp, LayoutResult, MeasurementError, Modifier, Px, compost,
     layout::MeasureScope, use_context,
 };
 
@@ -14,6 +15,7 @@ use crate::{
     image::clamp_f32_to_px,
     image_vector::TintMode,
     md3::theme::{ContentColor, MaterialTheme},
+    modifier::blur_sigma_px,
     painter::Painter,
     pipelines::{
         image::command::{ImageCommand, ImageData},
@@ -58,6 +60,7 @@ struct IconLayout {
     tint: Color,
     tint_mode: TintMode,
     rotation: f32,
+    glow_radius: Dp,
 }
 
 impl compost_ui::LayoutPolicy for IconLayout {
@@ -108,13 +111,24 @@ impl compost_ui::DrawModifierNode for IconLayout {
                     tint: self.tint,
                     tint_mode: self.tint_mode,
                     rotation: self.rotation,
+                    blur_sigma: 0.0,
                 };
+                if self.glow_radius.0 > 0.0 {
+                    metadata
+                        .fragment_mut()
+                        .push_draw_command(ImageVectorCommand {
+                            blur_sigma: blur_sigma_px(self.glow_radius),
+                            ..command.clone()
+                        });
+                }
                 metadata.fragment_mut().push_draw_command(command);
             }
             Painter::Raster(data) => {
                 let command = ImageCommand {
                     data: data.clone(),
                     opacity: 1.0,
+                    filter_quality: crate::image::FilterQuality::Low,
+                    tint: Some((self.tint, self.tint_mode)),
                 };
                 metadata.fragment_mut().push_draw_command(command);
             }
@@ -125,7 +139,7 @@ impl compost_ui::DrawModifierNode for IconLayout {
 
 /// # icon
 ///
-/// Renders an icon with consistent sizing and optional tinting for vectors.
+/// Renders an icon with consistent sizing and tinting.
 ///
 /// ## Usage
 ///
@@ -135,11 +149,14 @@ impl compost_ui::DrawModifierNode for IconLayout {
 /// ## Parameters
 ///
 /// - `content` - optional painter payload for vector or raster imagery.
+/// - `content_description` - accessible image description. Omit for decorative icons.
+/// - `modifier` - layout, drawing and interaction modifiers.
 /// - `size` - optional preferred square size.
 /// - `width` / `height` - optional explicit layout dimensions.
-/// - `tint` - optional tint override for vector icons.
-/// - `tint_mode` - vector tint blending mode, defaulting to solid recoloring.
+/// - `tint` - optional tint override. Defaults to the current content color.
+/// - `tint_mode` - tint blending mode, defaulting to solid recoloring.
 /// - `rotation` - clockwise degrees, inheriting control motion when omitted.
+/// - `glow_radius` - Gaussian blur radius for a copy of the vector beneath the icon.
 ///
 /// ## Examples
 ///
@@ -159,12 +176,15 @@ impl compost_ui::DrawModifierNode for IconLayout {
 #[compost]
 pub fn icon(
     #[prop(skip_setter)] content: Option<Painter>,
+    #[prop(into)] content_description: Option<String>,
+    modifier: Option<Modifier>,
     size: Option<Dp>,
     width: Option<AxisConstraint>,
     height: Option<AxisConstraint>,
     tint: Option<Color>,
     tint_mode: Option<TintMode>,
     rotation: Option<f32>,
+    glow_radius: Option<Dp>,
 ) {
     let content = content
         .and_then(Painter::resolve)
@@ -195,8 +215,19 @@ pub fn icon(
         tint,
         tint_mode,
         rotation,
+        glow_radius: glow_radius.unwrap_or(Dp::ZERO),
     };
-    compost_ui::layout::layout(policy.clone()).draw(policy);
+    let mut modifier = modifier.unwrap_or_default();
+    if let Some(label) = content_description {
+        modifier = modifier.semantics(SemanticsArgs {
+            label: Some(label),
+            role: Some(compost_ui::accesskit::Role::Image),
+            ..Default::default()
+        });
+    }
+    compost_ui::layout::layout(policy.clone())
+        .draw(policy)
+        .modifier(modifier);
 }
 
 fn intrinsic_dimensions(content: &Painter) -> (Px, Px) {

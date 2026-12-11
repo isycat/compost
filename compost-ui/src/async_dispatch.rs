@@ -119,7 +119,7 @@ pub fn spawn(dispatcher: Dispatcher, future: impl Future<Output = ()> + Send + '
 /// polled after the current frame's work. Unlike [`crate::launch`], it is not
 /// tied to a component call.
 pub fn spawn_local(future: impl Future<Output = ()> + 'static) -> Task {
-    let session = crate::dispatcher::register_current();
+    let session = crate::dispatcher::current_session();
     let (abort, future) = abortable(future);
     let schedule = insert_task(Box::pin(future));
     let key = schedule.task;
@@ -207,12 +207,18 @@ struct UiTask {
 }
 
 #[derive(Default)]
+struct FrameWaiters {
+    tasks: RefCell<Vec<TaskKey>>,
+    resuming: RefCell<Vec<TaskKey>>,
+    generation: Cell<u64>,
+}
+
+#[derive(Default)]
 struct UiTasks {
     tasks: RefCell<slotmap::SlotMap<TaskKey, Option<UiTask>>>,
     ready: RefCell<Vec<TaskKey>>,
-    frame_waiters: RefCell<Vec<TaskKey>>,
-    resuming_frame: RefCell<Vec<TaskKey>>,
-    frames_resumed: Cell<u64>,
+    frame_waiters: FrameWaiters,
+    input_frame_waiters: FrameWaiters,
     resumed_last_frame: Cell<usize>,
 }
 
@@ -331,11 +337,21 @@ pub(crate) fn poll_now(task: &Task) {
 
 pub(crate) fn resume_frame_waiters() {
     let tasks = crate::local_runtime_resource::<UiTasks>();
-    tasks.frames_resumed.set(tasks.frames_resumed.get() + 1);
-    let resumed = poll_batch(&tasks, &tasks.resuming_frame, |keys| {
-        std::mem::swap(keys, &mut *tasks.frame_waiters.borrow_mut());
-    });
+    let resumed = resume_frame_waiters_from(&tasks, &tasks.frame_waiters);
     tasks.resumed_last_frame.set(resumed);
+}
+
+pub(crate) fn resume_input_frame_waiters() {
+    let tasks = crate::local_runtime_resource::<UiTasks>();
+    let resumed = resume_frame_waiters_from(&tasks, &tasks.input_frame_waiters);
+    tasks.resumed_last_frame.set(tasks.resumed_last_frame.get() + resumed);
+}
+
+fn resume_frame_waiters_from(tasks: &UiTasks, waiters: &FrameWaiters) -> usize {
+    waiters.generation.set(waiters.generation.get() + 1);
+    poll_batch(tasks, &waiters.resuming, |keys| {
+        std::mem::swap(keys, &mut *waiters.tasks.borrow_mut());
+    })
 }
 
 pub(crate) fn has_frame_waiters() -> bool {
@@ -345,10 +361,11 @@ pub(crate) fn has_frame_waiters() -> bool {
 pub(crate) fn frame_waiter_count() -> usize {
     let tasks = crate::local_runtime_resource::<UiTasks>();
     let slots = tasks.tasks.borrow();
-    tasks
-        .frame_waiters
-        .borrow()
+    let regular = tasks.frame_waiters.tasks.borrow();
+    let input = tasks.input_frame_waiters.tasks.borrow();
+    regular
         .iter()
+        .chain(input.iter())
         .filter(|key| slots.contains_key(**key))
         .count()
 }
@@ -366,14 +383,15 @@ pub(crate) fn frame_waiters_resumed_last_frame() -> usize {
 
 /// Waits for the next frame and runs `frame` with its time.
 ///
-/// This is the only way UI code observes time: builds, controllers, and input
-/// handlers do not read a clock. Await it in a UI task, such as one started by
+/// Await it in a UI task, such as one started by
 /// [`crate::launch`]. Each frame resumes waiting tasks after delivering queued
 /// results and before the build, so state written by `frame` appears in that
 /// frame. Every call waits for a new frame, and all tasks resumed by one frame
 /// receive the same time. Animate by awaiting it in a loop that records the
 /// first frame as the start time, writes state from each later frame, and
 /// breaks when the motion settles.
+/// Use [`crate::time::frame_time`] when an input callback needs the timestamp
+/// of the frame already in progress.
 ///
 /// # Panics
 ///
@@ -381,12 +399,35 @@ pub(crate) fn frame_waiters_resumed_last_frame() -> usize {
 pub fn with_frame_time<R>(
     frame: impl FnOnce(crate::time::Instant) -> R,
 ) -> impl Future<Output = R> {
-    let next = NextFrame { since: None };
+    let next = NextFrame {
+        since: None,
+        after_input: false,
+    };
+    async move { frame(next.await) }
+}
+
+/// Runs `frame` once queued pointer input has been dispatched for a frame.
+///
+/// With no queued pointer input, `frame` runs before composition. Use this for
+/// animations whose next value must incorporate input from the same frame.
+/// When awaited from an earlier phase of a frame, it can run later in that frame.
+///
+/// # Panics
+///
+/// Panics when polled outside a UI task.
+pub fn with_input_frame_time<R>(
+    frame: impl FnOnce(crate::time::Instant) -> R,
+) -> impl Future<Output = R> {
+    let next = NextFrame {
+        since: None,
+        after_input: true,
+    };
     async move { frame(next.await) }
 }
 
 struct NextFrame {
     since: Option<u64>,
+    after_input: bool,
 }
 
 impl Future for NextFrame {
@@ -394,7 +435,12 @@ impl Future for NextFrame {
 
     fn poll(mut self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<Self::Output> {
         let tasks = crate::local_runtime_resource::<UiTasks>();
-        let resumed = tasks.frames_resumed.get();
+        let queue = if self.after_input {
+            &tasks.input_frame_waiters
+        } else {
+            &tasks.frame_waiters
+        };
+        let resumed = queue.generation.get();
         match self.since {
             Some(since) if resumed > since => Poll::Ready(crate::runtime::frame_time()),
             Some(_) => Poll::Pending,
@@ -403,7 +449,7 @@ impl Future for NextFrame {
                     .with(Cell::get)
                     .expect("with_frame_time must be awaited in a UI task");
                 self.since = Some(resumed);
-                let mut waiters = tasks.frame_waiters.borrow_mut();
+                let mut waiters = queue.tasks.borrow_mut();
                 if waiters.is_empty() {
                     crate::runtime::schedule_runtime_redraw();
                 }

@@ -15,6 +15,23 @@ use compost_ui::{
 
 use crate::alignment::Alignment;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct MinIntrinsicHeightModifierNode;
+
+impl LayoutModifier for MinIntrinsicHeightModifierNode {
+    fn measure(
+        &self,
+        input: &LayoutModifierInput<'_>,
+        child: &mut dyn LayoutModifierChild,
+    ) -> Result<LayoutResult, MeasurementError> {
+        let parent = input.layout_input.parent_constraint();
+        let height = parent.height().clamp(child.min_intrinsic_height(parent.width().max)?);
+        let size = child.measure(&Constraint::new(parent.width(), height))?;
+        child.place(PxPosition::ZERO);
+        Ok(LayoutResult::new(size))
+    }
+}
+
 /// Controls whether minimum interactive size wrappers are enforced.
 #[derive(Clone, PartialEq, Copy, Debug)]
 pub struct MinimumInteractiveComponentEnforcement {
@@ -34,14 +51,18 @@ pub use compost_ui::Insets as Padding;
 fn resolve_axis_constraint(
     parent: AxisConstraint,
     override_axis: Option<AxisConstraint>,
-    fill_parent_max: bool,
+    fill_parent_max: Option<f32>,
     enforce_incoming: bool,
 ) -> AxisConstraint {
-    if fill_parent_max {
-        return match parent.max {
-            Some(max) => AxisConstraint::exact(max),
-            None => parent,
-        };
+    if let Some(fraction) = fill_parent_max {
+        return parent.max.map_or(parent, |max| {
+            let width = if fraction == 1.0 {
+                max
+            } else {
+                Px((max.0 as f32 * fraction).round() as i32)
+            };
+            AxisConstraint::exact(parent.clamp(width))
+        });
     }
 
     match override_axis {
@@ -101,11 +122,88 @@ impl PlacementModifierNode for OffsetModifierNode {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+pub(crate) struct WrapContentHeightModifierNode {
+    pub alignment: Alignment,
+    pub unbounded: bool,
+}
+
+impl LayoutModifier for WrapContentHeightModifierNode {
+    fn measure(
+        &self,
+        input: &LayoutModifierInput<'_>,
+        child: &mut dyn LayoutModifierChild,
+    ) -> Result<LayoutResult, MeasurementError> {
+        let parent = input.layout_input.parent_constraint();
+        let height = parent.height();
+        let child_height =
+            AxisConstraint::new(Px::ZERO, if self.unbounded { None } else { height.max });
+        let size = child.measure(&Constraint::new(parent.width(), child_height))?;
+        let available = height.clamp(size.height);
+        let extra = (available - size.height).0;
+        let y = match self.alignment {
+            Alignment::TopStart | Alignment::TopCenter | Alignment::TopEnd => 0,
+            Alignment::CenterStart | Alignment::Center | Alignment::CenterEnd => {
+                extra.div_euclid(2) + extra.rem_euclid(2)
+            }
+            Alignment::BottomStart | Alignment::BottomCenter | Alignment::BottomEnd => extra,
+        };
+        child.place(PxPosition::new(Px::ZERO, Px(y)));
+        Ok(LayoutResult::new(ComputedData {
+            width: size.width,
+            height: available,
+        }))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct AspectRatioModifierNode {
+    pub ratio: f32,
+}
+
+impl AspectRatioModifierNode {
+    fn constraints(self, width: AxisConstraint, height: AxisConstraint) -> Constraint {
+        let by_width = |w: Px| (w, Px((w.0 as f32 / self.ratio).round() as i32));
+        let by_height = |h: Px| (Px((h.0 as f32 * self.ratio).round() as i32), h);
+        let candidates = [
+            width.max.map(by_width),
+            height.max.map(by_height),
+            Some(by_width(width.min)),
+            Some(by_height(height.min)),
+        ];
+        let mut positive = candidates
+            .into_iter()
+            .flatten()
+            .filter(|&(w, h)| w > Px::ZERO && h > Px::ZERO);
+        let size = positive
+            .clone()
+            .find(|&(w, h)| width.clamp(w) == w && height.clamp(h) == h)
+            .or_else(|| positive.next());
+        match size {
+            Some((w, h)) => Constraint::new(w, h),
+            None => Constraint::new(width, height),
+        }
+    }
+}
+
+impl LayoutModifier for AspectRatioModifierNode {
+    fn measure(
+        &self,
+        input: &LayoutModifierInput<'_>,
+        child: &mut dyn LayoutModifierChild,
+    ) -> Result<LayoutResult, MeasurementError> {
+        let parent = input.layout_input.parent_constraint();
+        let size = child.measure(&self.constraints(parent.width(), parent.height()))?;
+        child.place(PxPosition::ZERO);
+        Ok(LayoutResult::new(size))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct ConstraintModifierNode {
     pub width_override: Option<AxisConstraint>,
     pub height_override: Option<AxisConstraint>,
-    pub fill_width: bool,
-    pub fill_height: bool,
+    pub fill_width: Option<f32>,
+    pub fill_height: Option<f32>,
     pub enforce_incoming: bool,
 }
 
@@ -131,9 +229,19 @@ impl LayoutModifier for ConstraintModifierNode {
                 self.enforce_incoming,
             ),
         );
-        let child_size = child.measure(&constraint)?;
-        child.place(PxPosition::ZERO);
-        Ok(LayoutResult::new(child_size))
+        let actual = child.measure(&constraint)?;
+        let mut size = actual;
+        if self.width_override.is_some() || self.fill_width.is_some() {
+            size.width = constraint.width.clamp(actual.width);
+        }
+        if self.height_override.is_some() || self.fill_height.is_some() {
+            size.height = constraint.height.clamp(actual.height);
+        }
+        child.place(PxPosition::new(
+            (size.width - actual.width) / 2,
+            (size.height - actual.height) / 2,
+        ));
+        Ok(LayoutResult::new(size))
     }
 }
 
@@ -215,12 +323,11 @@ impl LayoutModifier for MinimumInteractiveModifierNode {
             return Ok(LayoutResult::new(child_size));
         }
         let min_px: Px = MIN_SIZE.into();
-        let width = parent_constraint.width.clamp(child_size.width.max(min_px));
-        let height = parent_constraint
-            .height
-            .clamp(child_size.height.max(min_px));
-        let x = ((width - child_size.width) / 2).max(Px(0));
-        let y = ((height - child_size.height) / 2).max(Px(0));
+        let width = child_size.width.max(min_px).max(parent_constraint.width.min);
+        let height = child_size.height.max(min_px).max(parent_constraint.height.min);
+        let center = |extra: Px| extra - extra / 2;
+        let x = center(width - child_size.width);
+        let y = center(height - child_size.height);
         child.place(PxPosition::new(x, y));
         Ok(LayoutResult::new(ComputedData { width, height }))
     }
@@ -231,56 +338,32 @@ impl LayoutModifier for MinimumInteractiveModifierNode {
 pub struct WeightParentData {
     /// Relative weight used by weighted parent layouts.
     pub weight: f32,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) struct WeightParentDataModifierNode {
-    pub weight: f32,
-}
-
-impl ParentDataModifierNode for WeightParentDataModifierNode {
-    fn equivalent(&self, other: &dyn ParentDataModifierNode) -> bool {
-        (other as &dyn std::any::Any)
-            .downcast_ref::<Self>()
-            .is_some_and(|other| self == other)
-    }
-
-    fn apply_parent_data(&self, map: &mut ParentDataMap) {
-        map.insert(
-            TypeId::of::<WeightParentData>(),
-            Box::new(WeightParentData {
-                weight: self.weight,
-            }),
-        );
-    }
+    /// Whether the child must occupy its full share of the available space.
+    pub fill: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-/// Parent data carrying boxed-layout alignment overrides.
+/// A child's requested alignment in its parent.
 pub struct AlignmentParentData {
-    /// Alignment requested by the child for layered boxed layouts.
+    /// Rows and columns use the component perpendicular to their main axis.
     pub alignment: Alignment,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) struct AlignmentParentDataModifierNode {
-    pub alignment: Alignment,
-}
+/// Requests the final dimensions of the enclosing box during child measurement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct MatchParentSize;
 
-impl ParentDataModifierNode for AlignmentParentDataModifierNode {
+impl ParentDataModifierNode for MatchParentSize {
+    fn single_value(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+
     fn equivalent(&self, other: &dyn ParentDataModifierNode) -> bool {
-        (other as &dyn std::any::Any)
-            .downcast_ref::<Self>()
-            .is_some_and(|other| self == other)
+        (other as &dyn std::any::Any).is::<Self>()
     }
 
     fn apply_parent_data(&self, map: &mut ParentDataMap) {
-        map.insert(
-            TypeId::of::<AlignmentParentData>(),
-            Box::new(AlignmentParentData {
-                alignment: self.alignment,
-            }),
-        );
+        map.insert(TypeId::of::<Self>(), Box::new(*self));
     }
 }
 
@@ -288,7 +371,46 @@ impl ParentDataModifierNode for AlignmentParentDataModifierNode {
 mod tests {
     use compost_ui::{AxisConstraint, Px};
 
-    use super::constrain_axis_to_parent;
+    use super::{AspectRatioModifierNode, constrain_axis_to_parent, resolve_axis_constraint};
+
+    #[test]
+    fn fractional_fill_rounds_and_respects_parent_width() {
+        let parent = AxisConstraint::new(Px(24), Some(Px(101)));
+        assert_eq!(
+            resolve_axis_constraint(parent, None, Some(0.5), false),
+            AxisConstraint::exact(Px(51))
+        );
+        assert_eq!(
+            resolve_axis_constraint(parent, None, Some(0.1), false),
+            AxisConstraint::exact(Px(24))
+        );
+        let unbounded = AxisConstraint::new(Px(24), None);
+        assert_eq!(
+            resolve_axis_constraint(unbounded, None, Some(0.5), false),
+            unbounded
+        );
+    }
+
+    #[test]
+    fn aspect_ratio_rounds_at_device_resolution_and_respects_the_limiting_axis() {
+        let portrait = AspectRatioModifierNode {
+            ratio: 235.0 / 272.0,
+        };
+        for (width, height) in [(96, 111), (144, 167)] {
+            let result = portrait.constraints(Px(width).into(), AxisConstraint::NONE);
+            assert_eq!(result, compost_ui::Constraint::new(Px(width), Px(height)));
+        }
+        let landscape = AspectRatioModifierNode { ratio: 2.0 };
+        let size = landscape.constraints(
+            AxisConstraint::at_most(Px(90)),
+            AxisConstraint::at_most(Px(30)),
+        );
+        assert_eq!(size, compost_ui::Constraint::new(Px(60), Px(30)));
+        assert_eq!(
+            landscape.constraints(AxisConstraint::NONE, AxisConstraint::NONE),
+            compost_ui::Constraint::NONE
+        );
+    }
 
     #[test]
     fn constrain_clamps_target_into_tight_parent() {

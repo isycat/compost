@@ -4,7 +4,30 @@
 //!
 //! Define straight RGBA colors and convert encoded assets explicitly.
 
+use std::sync::LazyLock;
+
 use bytemuck::{Pod, Zeroable};
+
+static SRGB_TO_LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let value = i as f32 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
+
+fn linear_to_srgb8(value: f32) -> u8 {
+    let value = value.clamp(0.0, 1.0);
+    let encoded = if value <= 0.003_130_8 {
+        value * 12.92
+    } else {
+        1.055 * value.powf(1.0 / 2.4) - 0.055
+    };
+    (encoded * 255.0 + 0.5) as u8
+}
 
 /// Straight RGBA components in linear sRGB, normally in the range `[0, 1]`.
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -83,6 +106,45 @@ impl Color {
     #[must_use]
     pub const fn from_rgb_u8(r: u8, g: u8, b: u8) -> Self {
         Self::from_rgba_u8(r, g, b, 255)
+    }
+
+    /// Decodes a straight, eight-bit sRGB color into linear RGB with linear alpha.
+    #[must_use]
+    pub fn from_srgba8(r: u8, g: u8, b: u8, a: u8) -> Self {
+        let table = &*SRGB_TO_LINEAR;
+        Self::new(table[r as usize], table[g as usize], table[b as usize], f32::from(a) / 255.0)
+    }
+
+    /// Encodes this color as straight, eight-bit sRGB with linear alpha.
+    #[must_use]
+    pub fn to_srgba8(self) -> [u8; 4] {
+        [
+            linear_to_srgb8(self.r),
+            linear_to_srgb8(self.g),
+            linear_to_srgb8(self.b),
+            (self.a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
+        ]
+    }
+
+    /// Composites this foreground over a background in eight-bit sRGB.
+    #[must_use]
+    pub fn composite_over_srgb(self, background: Self) -> Self {
+        let [r, g, b, alpha] = self.to_srgba8();
+        if alpha == 255 {
+            return Self::from_srgba8(r, g, b, alpha);
+        }
+        let [br, bg, bb, ba] = background.to_srgba8();
+        let foreground_weight = u32::from(alpha) * 255;
+        let background_weight = u32::from(ba) * (255 - u32::from(alpha));
+        let total = foreground_weight + background_weight;
+        if total == 0 {
+            return Self::TRANSPARENT;
+        }
+        let channel = |fg, bg| {
+            ((u32::from(fg) * foreground_weight + u32::from(bg) * background_weight + total / 2)
+                / total) as u8
+        };
+        Self::from_srgba8(channel(r, br), channel(g, bg), channel(b, bb), ((total + 127) / 255) as u8)
     }
 
     /// Converts the color to an array of `[f32; 4]`.
@@ -199,6 +261,25 @@ impl From<[u8; 3]> for Color {
 #[cfg(test)]
 mod tests {
     use super::Color;
+
+    #[test]
+    fn srgb_compositing_matches_the_opaque_surface_reference() {
+        let surface = Color::from_srgba8(20, 24, 41, 255);
+        let content = Color::from_srgba8(233, 234, 244, 255).with_alpha(0.38);
+        assert_eq!(
+            content.composite_over_srgb(surface).to_srgba8(),
+            [101, 104, 118, 255]
+        );
+    }
+
+    #[test]
+    fn srgb_compositing_preserves_straight_channels_on_translucent_backgrounds() {
+        let foreground = Color::from_srgba8(0xdf, 0x37, 0x21, 0x80);
+        let background = Color::from_srgba8(0x41, 0x48, 0xb3, 0x60);
+        assert_eq!(foreground.composite_over_srgb(background).to_srgba8(), [0xb4, 0x3c, 0x49, 0xb0]);
+        assert_eq!(foreground.with_alpha(0.0).composite_over_srgb(background), background);
+        assert_eq!(foreground.with_alpha(0.0).composite_over_srgb(background.with_alpha(0.0)), Color::TRANSPARENT);
+    }
 
     fn assert_color(actual: Color, expected: Color) {
         for (actual, expected) in actual.to_array().into_iter().zip(expected.to_array()) {

@@ -59,6 +59,11 @@ impl WebPlatformViews {
         root.append_child(&canvas)
             .map_err(|error| format!("Failed to move Web canvas into scene root: {error:?}"))?;
         let canvas_style = canvas.style();
+        // The backing buffer already uses device pixels. A fractional CSS box
+        // must not filter those pixels again during browser compositing.
+        canvas_style
+            .set_property("image-rendering", "pixelated")
+            .map_err(js_error)?;
         canvas_style
             .set_property("position", "relative")
             .map_err(js_error)?;
@@ -113,6 +118,10 @@ impl WebPlatformViews {
             .map_err(|_| "Scene slice is not a canvas".to_owned())?;
         set_canvas_size(&canvas, size)?;
         set_layer_style(&canvas, 1)?;
+        canvas
+            .style()
+            .set_property("image-rendering", "pixelated")
+            .map_err(js_error)?;
         canvas
             .style()
             .set_property("width", "100%")

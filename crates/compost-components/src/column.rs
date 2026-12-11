@@ -3,16 +3,11 @@
 //! ## Usage
 //!
 //! Use to stack children vertically.
-use compost_ui::{
-    AxisConstraint, ComputedData, Constraint, LayoutResult, MeasurementError, Modifier, Px,
-    PxPosition, RenderSlot, compost,
-    layout::{LayoutChild, LayoutPlacementTarget, MeasureScope, PlacementResult, PlacementScope},
-};
-use smallvec::{SmallVec, smallvec};
+use compost_ui::{Dp, Modifier, RenderSlot, compost};
 
 use crate::{
     alignment::{CrossAxisAlignment, MainAxisAlignment},
-    layout_flex::{classify_children, cross_axis_child_constraint},
+    layout_flex::{FlexAxis, FlexLayout},
 };
 
 /// # column
@@ -29,6 +24,7 @@ use crate::{
 /// - `modifier` — modifier chain applied to the column container.
 /// - `main_axis_alignment` — alignment along the vertical axis.
 /// - `cross_axis_alignment` — alignment along the horizontal axis.
+/// - `item_spacing` — fixed space between adjacent children.
 /// - `children` — child slot rendered inside the column.
 ///
 /// ## Examples
@@ -53,335 +49,20 @@ pub fn column(
     modifier: Option<Modifier>,
     main_axis_alignment: Option<MainAxisAlignment>,
     cross_axis_alignment: Option<CrossAxisAlignment>,
+    item_spacing: Option<Dp>,
     children: Option<RenderSlot>,
 ) {
     let modifier = modifier.unwrap_or_default();
     let main_axis_alignment = main_axis_alignment.unwrap_or_default();
     let cross_axis_alignment = cross_axis_alignment.unwrap_or_default();
-    compost_ui::layout::layout(ColumnLayout {
+    compost_ui::layout::layout(FlexLayout {
+        axis: FlexAxis::Vertical,
         main_axis_alignment,
         cross_axis_alignment,
+        item_spacing: item_spacing.unwrap_or(Dp::ZERO),
     })
     .modifier(modifier)
     .child(children.unwrap_or_else(RenderSlot::empty));
-}
-
-#[derive(Clone, PartialEq)]
-struct ColumnLayout {
-    main_axis_alignment: MainAxisAlignment,
-    cross_axis_alignment: CrossAxisAlignment,
-}
-
-impl compost_ui::LayoutPolicy for ColumnLayout {
-    fn measure_eq(&self, other: &Self) -> bool {
-        (self.cross_axis_alignment == CrossAxisAlignment::Stretch)
-            == (other.cross_axis_alignment == CrossAxisAlignment::Stretch)
-    }
-
-    fn place(
-        &self,
-        scope: &PlacementScope<'_>,
-        _inner: &PlacementResult,
-    ) -> Option<PlacementResult> {
-        let children = scope.children();
-        let children_sizes: SmallVec<[Option<ComputedData>; 8]> =
-            children.iter().map(|child| Some(child.size())).collect();
-        let total_children_height = children
-            .iter()
-            .map(|child| child.size().height)
-            .fold(Px::ZERO, |total, size| total + size);
-        let mut result = LayoutResult::new(scope.size());
-        place_children_with_alignment(
-            &PlaceChildrenArgs {
-                children_sizes: &children_sizes,
-                children: &children,
-                final_column_width: scope.size().width,
-                final_column_height: scope.size().height,
-                total_children_height,
-                main_axis_alignment: self.main_axis_alignment,
-                cross_axis_alignment: self.cross_axis_alignment,
-                child_count: children.len(),
-            },
-            &mut result,
-        );
-        Some(result.into_placement_result())
-    }
-
-    fn measure(&self, input: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
-        let mut result = LayoutResult::default();
-        let children = input.children();
-        let child_weights = collect_child_weights(input, &children);
-        let n = child_weights.len();
-        assert_eq!(
-            children.len(),
-            n,
-            "Mismatch between children defined in scope and runtime children count"
-        );
-
-        let column_parent_constraint = *input.parent_constraint().as_ref();
-
-        let mut children_sizes: SmallVec<[Option<ComputedData>; 8]> = smallvec![None; n];
-        let mut max_child_width = Px(0);
-
-        let has_weighted_children = child_weights.iter().any(|&weight| weight > 0.0);
-        let should_use_weight_for_height =
-            has_weighted_children && column_parent_constraint.height.resolve_max().is_some();
-
-        let (final_column_width, final_column_height, total_measured_children_height) =
-            if should_use_weight_for_height {
-                measure_weighted_column(
-                    &children,
-                    input,
-                    &child_weights,
-                    &column_parent_constraint,
-                    &mut children_sizes,
-                    &mut max_child_width,
-                    self.cross_axis_alignment,
-                )?
-            } else {
-                measure_unweighted_column(
-                    &children,
-                    input,
-                    &column_parent_constraint,
-                    &mut children_sizes,
-                    &mut max_child_width,
-                    self.cross_axis_alignment,
-                )?
-            };
-
-        place_children_with_alignment(
-            &PlaceChildrenArgs {
-                children_sizes: &children_sizes,
-                children: &children,
-                final_column_width,
-                final_column_height,
-                total_children_height: total_measured_children_height,
-                main_axis_alignment: self.main_axis_alignment,
-                cross_axis_alignment: self.cross_axis_alignment,
-                child_count: n,
-            },
-            &mut result,
-        );
-
-        Ok(result.with_size(ComputedData {
-            width: final_column_width,
-            height: final_column_height,
-        }))
-    }
-}
-
-struct PlaceChildrenArgs<'a, T> {
-    children_sizes: &'a [Option<ComputedData>],
-    children: &'a [T],
-    final_column_width: Px,
-    final_column_height: Px,
-    total_children_height: Px,
-    main_axis_alignment: MainAxisAlignment,
-    cross_axis_alignment: CrossAxisAlignment,
-    child_count: usize,
-}
-
-fn measure_unweighted_children_for_column(
-    children: &[LayoutChild],
-    input: &mut MeasureScope<'_>,
-    indices: &[usize],
-    children_sizes: &mut [Option<ComputedData>],
-    max_child_width: &mut Px,
-    column_parent_constraint: &Constraint,
-    cross_axis_alignment: CrossAxisAlignment,
-) -> Result<Px, MeasurementError> {
-    let mut total = Px(0);
-
-    let parent_offered_constraint_for_child = Constraint::new(
-        cross_axis_child_constraint(column_parent_constraint.width, cross_axis_alignment),
-        column_parent_constraint.height.without_min(),
-    );
-
-    for &child_idx in indices {
-        let child_id = children[child_idx];
-        let child_result = child_id.measure(input, &parent_offered_constraint_for_child)?;
-        children_sizes[child_idx] = Some(child_result.size());
-        total += child_result.height;
-        *max_child_width = (*max_child_width).max(child_result.width);
-    }
-
-    Ok(total)
-}
-
-struct WeightedColumnMeasureContext<'a> {
-    children_sizes: &'a mut [Option<ComputedData>],
-    max_child_width: &'a mut Px,
-    column_parent_constraint: &'a Constraint,
-    child_weights: &'a [f32],
-    cross_axis_alignment: CrossAxisAlignment,
-}
-
-fn measure_weighted_children_for_column(
-    children: &[LayoutChild],
-    scope: &mut MeasureScope<'_>,
-    ctx: WeightedColumnMeasureContext<'_>,
-    weighted_indices: &[usize],
-    remaining_height: Px,
-    total_weight: f32,
-) -> Result<(), MeasurementError> {
-    if total_weight <= 0.0 {
-        return Ok(());
-    }
-
-    for &child_idx in weighted_indices {
-        let child_weight = ctx.child_weights[child_idx];
-        let allocated_height =
-            Px((remaining_height.0 as f32 * (child_weight / total_weight)) as i32);
-        let child_id = children[child_idx];
-        let parent_offered_constraint_for_child = Constraint::new(
-            cross_axis_child_constraint(
-                ctx.column_parent_constraint.width,
-                ctx.cross_axis_alignment,
-            ),
-            AxisConstraint::exact(allocated_height),
-        );
-        let child_result = child_id.measure(scope, &parent_offered_constraint_for_child)?;
-        ctx.children_sizes[child_idx] = Some(child_result.size());
-        *ctx.max_child_width = (*ctx.max_child_width).max(child_result.width);
-    }
-
-    Ok(())
-}
-
-fn measure_weighted_column(
-    children: &[LayoutChild],
-    input: &mut MeasureScope<'_>,
-    child_weights: &[f32],
-    column_parent_constraint: &Constraint,
-    children_sizes: &mut [Option<ComputedData>],
-    max_child_width: &mut Px,
-    cross_axis_alignment: CrossAxisAlignment,
-) -> Result<(Px, Px, Px), MeasurementError> {
-    let available_height_for_children = column_parent_constraint
-        .height
-        .resolve_max()
-        .expect("Column height Fill expected with finite max constraint");
-
-    let (weighted_children_indices, unweighted_children_indices, total_weight_sum) =
-        classify_children(child_weights);
-
-    let total_height_of_unweighted_children = measure_unweighted_children_for_column(
-        children,
-        input,
-        &unweighted_children_indices,
-        children_sizes,
-        max_child_width,
-        column_parent_constraint,
-        cross_axis_alignment,
-    )?;
-
-    let remaining_height_for_weighted_children =
-        (available_height_for_children - total_height_of_unweighted_children).max(Px(0));
-
-    measure_weighted_children_for_column(
-        children,
-        input,
-        WeightedColumnMeasureContext {
-            children_sizes,
-            max_child_width,
-            column_parent_constraint,
-            child_weights,
-            cross_axis_alignment,
-        },
-        &weighted_children_indices,
-        remaining_height_for_weighted_children,
-        total_weight_sum,
-    )?;
-
-    let total_measured_children_height: Px = children_sizes
-        .iter()
-        .filter_map(|s| s.as_ref().map(|s| s.height))
-        .fold(Px(0), |acc, h| acc + h);
-
-    let final_column_height = column_parent_constraint
-        .height
-        .clamp(total_measured_children_height);
-    let final_column_width = column_parent_constraint.width.clamp(*max_child_width);
-
-    Ok((
-        final_column_width,
-        final_column_height,
-        total_measured_children_height,
-    ))
-}
-
-fn collect_child_weights(input: &MeasureScope<'_>, children: &[LayoutChild]) -> SmallVec<[f32; 8]> {
-    children
-        .iter()
-        .map(|child_id| {
-            child_id
-                .parent_data::<compost_foundation::modifier::WeightParentData>(input)
-                .map(|data| data.weight)
-                .unwrap_or(0.0)
-        })
-        .collect()
-}
-
-fn measure_unweighted_column(
-    children: &[LayoutChild],
-    input: &mut MeasureScope<'_>,
-    column_parent_constraint: &Constraint,
-    children_sizes: &mut [Option<ComputedData>],
-    max_child_width: &mut Px,
-    cross_axis_alignment: CrossAxisAlignment,
-) -> Result<(Px, Px, Px), MeasurementError> {
-    let n = children_sizes.len();
-    let mut total_children_measured_height = Px(0);
-
-    let parent_offered_constraint_for_child = Constraint::new(
-        cross_axis_child_constraint(column_parent_constraint.width, cross_axis_alignment),
-        column_parent_constraint.height.without_min(),
-    );
-
-    for (i, child_id) in children.iter().enumerate().take(n) {
-        let child_result = child_id.measure(input, &parent_offered_constraint_for_child)?;
-        children_sizes[i] = Some(child_result.size());
-        total_children_measured_height += child_result.height;
-        *max_child_width = (*max_child_width).max(child_result.width);
-    }
-
-    let final_column_height = column_parent_constraint
-        .height
-        .clamp(total_children_measured_height);
-    let final_column_width = column_parent_constraint.width.clamp(*max_child_width);
-    Ok((
-        final_column_width,
-        final_column_height,
-        total_children_measured_height,
-    ))
-}
-
-fn place_children_with_alignment<T: LayoutPlacementTarget>(
-    args: &PlaceChildrenArgs<'_, T>,
-    result: &mut LayoutResult,
-) {
-    let (mut current_y, spacing_between_children) = crate::layout_flex::main_axis_offsets(
-        args.final_column_height,
-        args.total_children_height,
-        args.main_axis_alignment,
-        args.child_count,
-    );
-
-    for (i, child_size_opt) in args.children_sizes.iter().enumerate() {
-        if let Some(child_actual_size) = child_size_opt {
-            let child_id = args.children[i];
-            let x_offset = crate::layout_flex::cross_axis_offset(
-                child_actual_size.width,
-                args.final_column_width,
-                args.cross_axis_alignment,
-            );
-            result.place_child(child_id, PxPosition::from_f32_xy(x_offset, current_y));
-            current_y += child_actual_size.height.0 as f32;
-            if i < args.child_count - 1 {
-                current_y += spacing_between_children;
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -532,6 +213,27 @@ mod tests {
             .frame();
         layout.node("column_weighted_fixed").rect(0, 0, 20, 10);
         layout.node("column_weighted_fill").rect(0, 10, 15, 80);
+    }
+
+    #[test]
+    fn fill_max_height_uses_the_space_below_fixed_children() {
+        let layout = compost_ui::testing::UiTest::new()
+            .viewport(100, 94)
+            .content(|| {
+                column()
+                    .modifier(Modifier::new().fill_max_size())
+                    .item_spacing(Dp(4.0))
+                    .children(|| {
+                        sized_test_box()
+                            .tag("header".into())
+                            .width(Dp(30.0))
+                            .height(Dp(16.0));
+                        fill_height_test_box().tag("viewport".into()).width(30);
+                    });
+            })
+            .frame();
+        layout.node("header").rect(0, 0, 30, 16);
+        layout.node("viewport").rect(0, 20, 30, 74);
     }
 
     #[compost]

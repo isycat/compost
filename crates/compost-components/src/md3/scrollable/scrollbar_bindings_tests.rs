@@ -11,7 +11,6 @@ use compost_ui::{
     ScrollEventSource, State,
     accesskit::{Action, Node, NodeId, Role},
     compost, remember, scaled_box,
-    scroll::platform_scroll_config,
     testing::UiTest,
 };
 
@@ -213,7 +212,7 @@ fn controller_metrics_overrides_scaled_track_wheel_drag_and_focus_reveal() {
                         },
                         100.0
                     );
-                    assert!((bar.numeric_value().unwrap() - 0.025).abs() < 0.000001);
+                    assert!((bar.numeric_value().unwrap() - 25.0 / 900.0).abs() < 0.000001);
                 }
                 let observed = compost_ui::testing::TestProbe::default();
                 let mut renderer = renderer(false, horizontal, false, &observed);
@@ -264,8 +263,8 @@ fn controller_metrics_overrides_scaled_track_wheel_drag_and_focus_reveal() {
                 renderer.frames(2);
                 assert_eq!(offset(), -48.0);
                 let (_, bar) = control(&renderer, Role::ScrollBar, label);
-                assert!((bar.numeric_value().unwrap() - 0.08).abs() < 0.000001);
-                let wheel_ticks = (40.0 / platform_scroll_config().wheel_line_step.0) as f32;
+                assert!((bar.numeric_value().unwrap() - 48.0 / 400.0).abs() < 0.000001);
+                let wheel_ticks = 6.4;
                 renderer.inject_pointer(
                     PointerChange::new(
                         renderer.frame_origin() + renderer.frame_time(),
@@ -284,7 +283,7 @@ fn controller_metrics_overrides_scaled_track_wheel_drag_and_focus_reveal() {
                 assert_eq!(
                     offset(),
                     -112.0,
-                    "40 window pixels in wheel ticks become 64 viewport pixels"
+                    "6.4 wheel lines move 64 pixels in a 200-pixel viewport"
                 );
                 renderer.pointer_scroll(
                     MOUSE_POINTER_ID,

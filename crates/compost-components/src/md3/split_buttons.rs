@@ -41,6 +41,15 @@ pub enum SplitButtonSize {
 }
 
 impl SplitButtonSize {
+    /// The five Material 3 Expressive sizes, ordered from XS to XL.
+    pub const ALL: [Self; 5] = [
+        Self::ExtraSmall,
+        Self::Small,
+        Self::Medium,
+        Self::Large,
+        Self::ExtraLarge,
+    ];
+
     fn text_style(self, theme: &MaterialTheme) -> TextStyle {
         match self {
             Self::ExtraSmall | Self::Small => theme.typography.label_large,

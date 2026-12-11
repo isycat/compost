@@ -26,6 +26,7 @@ pub(crate) struct ExecutionContext {
     pub(crate) context_map: ContextMap,
     pub(crate) current_focus_owner_stack: Vec<NonNull<FocusOwner>>,
     pub(crate) pointer_state_reader: Option<u64>,
+    pub(crate) semantics_state_reader: Option<u64>,
 }
 
 #[derive(Clone, Default)]

@@ -1,10 +1,10 @@
 use bytemuck::{Pod, Zeroable};
 use compost_ui::{
-    render::{DrawContext, DrawablePipeline, FrameContext},
+    render::{DrawContext, DrawablePipeline},
     wgpu::{self, include_wgsl},
 };
 
-use crate::pipelines::instanced::{InstancePages, storage_quad_pipeline};
+use crate::pipelines::instanced::QuadPipeline;
 
 use super::command::CheckmarkCommand;
 
@@ -20,7 +20,7 @@ struct Instance {
 /// Pipeline for animated selection strokes.
 pub struct CheckmarkPipeline {
     pipeline: wgpu::RenderPipeline,
-    instances: InstancePages<Instance>,
+    staging: Vec<Instance>,
 }
 
 impl CheckmarkPipeline {
@@ -31,36 +31,41 @@ impl CheckmarkPipeline {
         config: &wgpu::SurfaceConfiguration,
         sample_count: u32,
     ) -> Self {
-        let (layout, pipeline) = storage_quad_pipeline(
-            device,
-            include_wgsl!("checkmark.wgsl"),
-            config.format,
+        let pipeline = QuadPipeline {
+            label: "Checkmark Pipeline",
+            layout_label: "Checkmark Pipeline Layout",
+            format: config.format,
             sample_count,
             cache,
-            "Checkmark Pipeline",
+        }
+        .create(
+            device,
+            &[],
+            include_wgsl!("checkmark.wgsl"),
+            Some(wgpu::Face::Back),
+            &[Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<Instance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4],
+            })],
         );
         Self {
             pipeline,
-            instances: InstancePages::new(
-                device,
-                layout,
-                "checkmark_instances",
-                "Checkmark Instance Page",
-            ),
+            staging: Vec::new(),
         }
     }
 }
 
 impl DrawablePipeline<CheckmarkCommand> for CheckmarkPipeline {
-    fn begin_frame(&mut self, _: &FrameContext<'_>) {
-        self.instances.begin_frame();
-    }
-
     fn draw(&mut self, context: &mut DrawContext<CheckmarkCommand>) {
-        for commands in context.commands.chunks(self.instances.max_instances) {
-            let (bind_group, instances) = self.instances.write(
-                context.graphics,
-                commands.iter().map(|(command, geometry)| {
+        let max_instances = (context.graphics.device_limits().max_buffer_size
+            / size_of::<Instance>() as u64)
+            .clamp(1, u64::from(u32::MAX)) as usize;
+        let target_size = context.target_size;
+        for commands in context.commands.chunks(max_instances) {
+            self.staging.clear();
+            self.staging
+                .extend(commands.iter().map(|(command, geometry)| {
                     let position = geometry.window_origin();
                     let [width, height] = geometry.window_size();
                     let scale = geometry.local_to_window.scale();
@@ -76,15 +81,18 @@ impl DrawablePipeline<CheckmarkCommand> for CheckmarkPipeline {
                         padding_screen: [
                             command.padding[0] * scale,
                             command.padding[1] * scale,
-                            context.target_size.width.to_f32(),
-                            context.target_size.height.to_f32(),
+                            target_size.width.to_f32(),
+                            target_size.height.to_f32(),
                         ],
                     }
-                }),
+                }));
+            let buffer = context.graphics.frame_buffer(
+                wgpu::BufferUsages::VERTEX,
+                bytemuck::cast_slice(&self.staging),
             );
             context.render_pass.set_pipeline(&self.pipeline);
-            context.render_pass.set_bind_group(0, bind_group, &[]);
-            context.render_pass.draw(0..6, instances);
+            context.render_pass.set_vertex_buffer(0, buffer.slice());
+            context.render_pass.draw(0..6, 0..commands.len() as u32);
         }
     }
 }

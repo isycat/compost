@@ -1,13 +1,16 @@
-use std::{io, path::PathBuf};
+use std::{env, io, path::PathBuf};
 
 fn get_cache_dir() -> Option<PathBuf> {
-    dirs::cache_dir()
+    env::var_os("COMPOST_PIPELINE_CACHE_DIR")
+        .filter(|directory| !directory.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Initialize a WGPU pipeline cache from disk if available.
 ///
-/// Returns `None` when the adapter does not support pipeline caches or when the
-/// cache directory cannot be created. A missing cache file is not a failure:
+/// Returns `None` when disk caching is disabled, the adapter does not support
+/// pipeline caches, or the configured cache directory cannot be created.
+/// A missing cache file is not a failure:
 /// the cache is still created from empty data with `fallback: true`.
 pub fn initialize_cache(
     device: &wgpu::Device,

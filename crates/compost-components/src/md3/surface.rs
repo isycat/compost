@@ -269,7 +269,7 @@ fn compute_content_offset(
     content_h: Px,
 ) -> (f32, f32) {
     fn center_axis(container: Px, content: Px) -> f32 {
-        ((container.0 - content.0).max(0)) as f32 / 2.0
+        crate::boxed::center_offset(container, content).to_f32().max(0.0)
     }
 
     match alignment {
@@ -322,13 +322,7 @@ fn apply_tonal_elevation_to_style(
 
 fn build_ripple_props(args: &SurfaceResolvedArgs, animation: RippleAnimation) -> RippleProps {
     if args.show_ripple {
-        return RippleProps {
-            center: [animation.center[0] - 0.5, animation.center[1] - 0.5],
-            bounded: args.ripple_bounded,
-            radius: animation.radius,
-            alpha: animation.alpha,
-            color: args.ripple_color.with_alpha(1.0),
-        };
+        return animation.props(args.ripple_color, args.ripple_bounded);
     }
     RippleProps::default()
 }
@@ -338,15 +332,16 @@ fn apply_state_layer_to_style(style: &SurfaceStyle, color: Color, alpha: f32) ->
         return style.clone();
     }
 
+    let overlay = color.with_alpha(color.a * alpha);
     match style {
         SurfaceStyle::Filled { color: fill_color } => SurfaceStyle::Filled {
-            color: fill_color.blend_over(color, alpha),
+            color: overlay.composite_over_srgb(*fill_color),
         },
         SurfaceStyle::Outlined {
             color: border_color,
             width,
         } => SurfaceStyle::FilledOutlined {
-            fill_color: Color::TRANSPARENT.blend_over(color, alpha),
+            fill_color: overlay,
             border_color: *border_color,
             border_width: *width,
         },
@@ -355,7 +350,7 @@ fn apply_state_layer_to_style(style: &SurfaceStyle, color: Color, alpha: f32) ->
             border_color,
             border_width,
         } => SurfaceStyle::FilledOutlined {
-            fill_color: fill_color.blend_over(color, alpha),
+            fill_color: overlay.composite_over_srgb(*fill_color),
             border_color: *border_color,
             border_width: *border_width,
         },
@@ -364,6 +359,7 @@ fn apply_state_layer_to_style(style: &SurfaceStyle, color: Color, alpha: f32) ->
 
 fn build_rounded_rectangle_command(
     style: &SurfaceStyle,
+    size: PxSize,
     ripple_props: RippleProps,
     corner_radii: [f32; 4],
     corner_g2: [f32; 4],
@@ -392,7 +388,7 @@ fn build_rounded_rectangle_command(
                     color: *color,
                     corner_radii,
                     corner_g2,
-                    border_width: width.to_pixels_f32(),
+                    border_width: crate::modifier::border_width_px(*width, size),
                     ripple: ripple_props,
                 }
             } else {
@@ -400,7 +396,7 @@ fn build_rounded_rectangle_command(
                     color: *color,
                     corner_radii,
                     corner_g2,
-                    border_width: width.to_pixels_f32(),
+                    border_width: crate::modifier::border_width_px(*width, size),
                 }
             }
         }
@@ -415,7 +411,7 @@ fn build_rounded_rectangle_command(
                     border_color: *border_color,
                     corner_radii,
                     corner_g2,
-                    border_width: border_width.to_pixels_f32(),
+                    border_width: crate::modifier::border_width_px(*border_width, size),
                     ripple: ripple_props,
                 }
             } else {
@@ -424,7 +420,7 @@ fn build_rounded_rectangle_command(
                     border_color: *border_color,
                     corner_radii,
                     corner_g2,
-                    border_width: border_width.to_pixels_f32(),
+                    border_width: crate::modifier::border_width_px(*border_width, size),
                 }
             }
         }
@@ -433,6 +429,7 @@ fn build_rounded_rectangle_command(
 
 fn build_ellipse_command(
     style: &SurfaceStyle,
+    size: PxSize,
     ripple_props: RippleProps,
     use_ripple: bool,
 ) -> ShapeCommand {
@@ -456,13 +453,13 @@ fn build_ellipse_command(
                     color: *color,
                     corner_radii: corner_marker,
                     corner_g2: [0.0; 4],
-                    border_width: width.to_pixels_f32(),
+                    border_width: crate::modifier::border_width_px(*width, size),
                     ripple: ripple_props,
                 }
             } else {
                 ShapeCommand::OutlinedEllipse {
                     color: *color,
-                    border_width: width.to_pixels_f32(),
+                    border_width: crate::modifier::border_width_px(*width, size),
                 }
             }
         }
@@ -475,7 +472,7 @@ fn build_ellipse_command(
             ShapeCommand::FilledOutlinedEllipse {
                 color: *fill_color,
                 border_color: *border_color,
-                border_width: border_width.to_pixels_f32(),
+                border_width: crate::modifier::border_width_px(*border_width, size),
             }
         }
     }
@@ -495,12 +492,13 @@ fn build_shape_command(
             corner_g2,
         } => build_rounded_rectangle_command(
             style,
+            size,
             ripple_props,
             corner_radii,
             corner_g2,
             use_ripple,
         ),
-        ResolvedShape::Ellipse => build_ellipse_command(style, ripple_props, use_ripple),
+        ResolvedShape::Ellipse => build_ellipse_command(style, size, ripple_props, use_ripple),
     }
 }
 

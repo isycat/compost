@@ -4,18 +4,25 @@
 //!
 //! Use to create layered UIs, overlays, or composite controls.
 use compost_ui::{
-    ComputedData, LayoutResult, MeasurementError, Modifier, Px, PxPosition, RenderSlot, compost,
+    ComputedData, Constraint, LayoutResult, MeasurementError, Modifier, Px, PxPosition, RenderSlot,
+    RenderSlotWith, State, compost,
     layout::{MeasureScope, PlacementResult, PlacementScope},
+    remember,
 };
 use smallvec::SmallVec;
 
 use crate::alignment::Alignment;
 
-fn center_axis(container: Px, child: Px) -> f32 {
-    (container.0 - child.0) as f32 / 2.0
+pub(crate) fn center_offset(container: Px, child: Px) -> Px {
+    let delta = container.0 - child.0;
+    Px(delta.div_euclid(2) + delta.rem_euclid(2))
 }
 
-fn compute_child_offset(
+fn center_axis(container: Px, child: Px) -> f32 {
+    center_offset(container, child).to_f32()
+}
+
+pub(crate) fn compute_child_offset(
     alignment: Alignment,
     container_w: Px,
     container_h: Px,
@@ -85,17 +92,48 @@ pub fn boxed(
     alignment: Option<Alignment>,
     modifier: Option<Modifier>,
     children: Option<RenderSlot>,
+    propagate_min_constraints: Option<bool>,
 ) {
     let alignment = alignment.unwrap_or_default();
     let modifier = modifier.unwrap_or_default();
-    compost_ui::layout::layout(BoxedLayout { alignment })
-        .modifier(modifier)
-        .child(children.unwrap_or_else(RenderSlot::empty));
+    compost_ui::layout::layout(BoxedLayout {
+        alignment,
+        propagate_min_constraints: propagate_min_constraints.unwrap_or(false),
+        constraints: None,
+    })
+    .modifier(modifier)
+    .child(children.unwrap_or_else(RenderSlot::empty));
+}
+
+/// Stacks and aligns children whose composition depends on the available width or height.
+/// The content receives the box's incoming constraints before child measurement.
+#[compost]
+pub fn box_with_constraints(
+    content: RenderSlotWith<Constraint>,
+    alignment: Option<Alignment>,
+    propagate_min_constraints: Option<bool>,
+    modifier: Option<Modifier>,
+) {
+    let constraints = remember(|| None::<Constraint>);
+    let current = constraints.get();
+    compost_ui::layout::layout(BoxedLayout {
+        alignment: alignment.unwrap_or_default(),
+        propagate_min_constraints: propagate_min_constraints.unwrap_or(false),
+        constraints: Some(constraints),
+    })
+    .modifier(modifier.unwrap_or_default())
+    .child(move || {
+        if let Some(current) = current {
+            content.render(current);
+        }
+    });
 }
 
 #[derive(Clone, PartialEq)]
 struct BoxedLayout {
     alignment: Alignment,
+    propagate_min_constraints: bool,
+    constraints: Option<State<Option<Constraint>>>,
 }
 
 impl compost_ui::LayoutPolicy for BoxedLayout {
@@ -124,79 +162,144 @@ impl compost_ui::LayoutPolicy for BoxedLayout {
     }
 
     fn measure(&self, input: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
-        let mut result = LayoutResult::default();
-        let children = input.children();
-        let child_alignments = collect_child_alignments(input, &children);
-        let n = child_alignments.len();
-        debug_assert_eq!(
-            children.len(),
-            n,
-            "Mismatch between children defined in scope and runtime children count"
-        );
-
-        let parent_constraint = *input.parent_constraint().as_ref();
-        let child_constraint = input.parent_constraint().without_min();
-
-        let mut max_child_width = Px(0);
-        let mut max_child_height = Px(0);
-        let mut children_sizes: SmallVec<[ComputedData; 8]> = SmallVec::with_capacity(n);
-
-        for child in children.iter().take(n) {
-            let child_result = child.measure(input, &child_constraint)?;
-            max_child_width = max_child_width.max(child_result.width);
-            max_child_height = max_child_height.max(child_result.height);
-            children_sizes.push(child_result.size());
+        if let Some(constraints) = self.constraints {
+            input.resolve_content_constraints(constraints);
         }
-
-        let final_width = parent_constraint.width.clamp(max_child_width);
-        let final_height = parent_constraint.height.clamp(max_child_height);
-
-        for (i, child_size) in children_sizes.iter().enumerate() {
-            let child_id = children[i];
-            let child_alignment = child_alignments[i].unwrap_or(self.alignment);
+        let parent = *input.parent_constraint().as_ref();
+        let ordinary = if self.propagate_min_constraints {
+            parent
+        } else {
+            input.parent_constraint().without_min()
+        };
+        let mut size = ComputedData::min_from_constraint(&parent);
+        let mut children = SmallVec::<[_; 8]>::new();
+        for child in input.children() {
+            let alignment = child
+                .parent_data::<compost_foundation::modifier::AlignmentParentData>(input)
+                .map_or(self.alignment, |data| data.alignment);
+            let measured = if child
+                .parent_data::<compost_foundation::modifier::MatchParentSize>(input)
+                .is_some()
+            {
+                None
+            } else {
+                let measured = child.measure(input, &ordinary)?.size();
+                size.width = size.width.max(measured.width);
+                size.height = size.height.max(measured.height);
+                Some(measured)
+            };
+            children.push((child, alignment, measured));
+        }
+        size.width = parent.width.clamp(size.width);
+        size.height = parent.height.clamp(size.height);
+        let exact = Constraint::exact(size.width, size.height);
+        let mut result = LayoutResult::new(size);
+        for (child, alignment, measured) in children {
+            let child_size = match measured {
+                Some(measured) => measured,
+                None => child.measure(input, &exact)?.size(),
+            };
             let (x, y) = compute_child_offset(
-                child_alignment,
-                final_width,
-                final_height,
+                alignment,
+                size.width,
+                size.height,
                 child_size.width,
                 child_size.height,
             );
-            result.place_child(child_id, PxPosition::from_f32_xy(x, y));
+            result.place_child(child, PxPosition::from_f32_xy(x, y));
         }
-
-        Ok(result.with_size(ComputedData {
-            width: final_width,
-            height: final_height,
-        }))
+        Ok(result)
     }
-}
-
-fn collect_child_alignments(
-    scope: &MeasureScope<'_>,
-    children: &[compost_ui::layout::LayoutChild],
-) -> SmallVec<[Option<Alignment>; 8]> {
-    children
-        .iter()
-        .map(|child| {
-            child
-                .parent_data::<compost_foundation::modifier::AlignmentParentData>(scope)
-                .map(|data| data.alignment)
-        })
-        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
     use compost_ui::{
-        AxisConstraint, ComputedData, LayoutResult, MeasurementError, Modifier, NoopDrawModifier,
-        Px, compost,
+        AxisConstraint, ComputedData, Dp, FloatRect, LayoutCoordinates, LayoutResult,
+        MeasurementError, Modifier, NoopDrawModifier, Px, compost,
         layout::{MeasureScope, layout},
+        modifier::FocusModifierExt as _,
+        testing::{TestProbe, UiTest},
     };
 
     use crate::alignment::Alignment;
 
     use super::boxed;
+
+    #[compost]
+    fn constrained_touch_targets(
+        layout_bounds: TestProbe<Vec<FloatRect>>,
+        actions: TestProbe<Vec<&'static str>>,
+    ) {
+        crate::md3::theme::material_theme().child(move || {
+            let layout_bounds = layout_bounds.clone();
+            let actions = actions.clone();
+            crate::column::column().children(move || {
+                let record = layout_bounds.clone();
+                let click = actions.clone();
+                boxed().modifier(Modifier::new().size(Dp(40.0), Dp(40.0)).clip_to_bounds())
+                    .children(move || {
+                        let record = record.clone();
+                        let click = click.clone();
+                        crate::md3::button::button()
+                            .modifier(Modifier::new().required_size(Dp(48.0), Dp(48.0))
+                                .on_layout_coordinates(move |coords: LayoutCoordinates| {
+                                    record.with_mut(|bounds| bounds.push(coords.window_bounds()));
+                                }))
+                            .accessibility_label("Required button")
+                            .on_click(move || click.with_mut(|actions| actions.push("button")))
+                            .child(|| {});
+                    });
+                let record = layout_bounds.clone();
+                let toggle = actions.clone();
+                boxed().modifier(Modifier::new().size(Dp(40.0), Dp(40.0)).clip_to_bounds())
+                    .children(move || {
+                        let record = record.clone();
+                        let toggle = toggle.clone();
+                        crate::md3::switch::switch(false)
+                            .modifier(Modifier::new().on_layout_coordinates(
+                                move |coords: LayoutCoordinates| {
+                                    record.with_mut(|bounds| bounds.push(coords.window_bounds()));
+                                },
+                            ))
+                            .accessibility_label("Constrained switch")
+                            .on_toggle(move |_| toggle.with_mut(|actions| actions.push("switch")));
+                    });
+                fixed_test_box()
+                    .width(12)
+                    .height(12)
+                    .tag("after_touch_targets".into());
+            });
+        });
+    }
+
+    #[test]
+    fn constrained_controls_center_actual_size_without_displacing_siblings() {
+        let layout_bounds = TestProbe::default();
+        let actions = TestProbe::default();
+        let mut ui = UiTest::new()
+            .viewport(100, 120)
+            .content(|| constrained_touch_targets(layout_bounds.clone(), actions.clone()));
+        ui.frames(2).node("after_touch_targets").position(0, 80);
+
+        let bounds = layout_bounds.get();
+        assert!(bounds.contains(&FloatRect { x: -4.0, y: -4.0, width: 48.0, height: 48.0 }));
+        assert!(bounds.iter().any(|bounds| {
+            bounds.y == 36.0 && bounds.height == 48.0 && bounds.x + bounds.width / 2.0 == 20.0
+        }), "{bounds:?}");
+
+        let (button, node) = ui.accessibility_node("Required button");
+        let button_bounds = node.bounds().unwrap();
+        assert_eq!((button_bounds.x0, button_bounds.y0, button_bounds.x1, button_bounds.y1), (0.0, 0.0, 40.0, 40.0));
+        assert!(ui.accessibility_action(button, compost_ui::accesskit::Action::Focus));
+        ui.frame();
+        assert!(actions.get().is_empty());
+
+        ui.click_at(compost_ui::PxPosition::from_f32_xy(20.0, 20.0));
+        ui.click_at(compost_ui::PxPosition::from_f32_xy(20.0, 60.0));
+        assert_eq!(actions.get(), ["button", "switch"]);
+    }
 
     #[derive(Clone, PartialEq)]
     struct FixedTestLayout {
@@ -272,8 +375,8 @@ mod tests {
         boxed()
             .alignment(Alignment::Center)
             .modifier(Modifier::new().constrain(
-                Some(AxisConstraint::exact(Px::new(100))),
-                Some(AxisConstraint::exact(Px::new(80))),
+                Some(AxisConstraint::exact(Px::new(101))),
+                Some(AxisConstraint::exact(Px::new(81))),
             ))
             .children(|| {
                 fixed_test_box()
@@ -301,6 +404,120 @@ mod tests {
     }
 
     #[test]
+    fn matching_layers_take_the_final_box_size_without_growing_its_content() {
+        use compost_ui::{Dp, testing::UiTest};
+        let tag = |name: &str| SemanticsArgs {
+            test_tag: Some(name.to_string()),
+            ..Default::default()
+        };
+        for (factor, width, height) in [(1.0, 43, 27), (1.5, 65, 41)] {
+            let ui = UiTest::new()
+                .viewport(320, 180)
+                .scale_factor(factor)
+                .content(move || {
+                    boxed().children(move || {
+                        boxed()
+                            .modifier(Modifier::new().semantics(tag("wrap")))
+                            .children(move || {
+                                boxed().modifier(
+                                    Modifier::new()
+                                        .match_parent_size()
+                                        .semantics(tag("behind"))
+                                        .size(Dp(150.0), Dp(90.0)),
+                                );
+                                boxed().modifier(Modifier::new().size(Dp(43.0), Dp(27.0)));
+                                boxed().modifier(
+                                    Modifier::new().match_parent_size().semantics(tag("front")),
+                                );
+                            });
+                    });
+                })
+                .frame();
+            for name in ["wrap", "behind", "front"] {
+                ui.node(name).rect(0, 0, width, height);
+            }
+        }
+    }
+
+    #[test]
+    fn constrained_box_and_weighted_row_place_children_at_fractional_density() {
+        use super::box_with_constraints;
+        use crate::{column::column, row::row};
+        use compost_ui::{Dp, testing::UiTest};
+
+        let tag = |name: &str| SemanticsArgs {
+            test_tag: Some(name.to_string()),
+            ..Default::default()
+        };
+        for (factor, panel, corner, cells) in [
+            (
+                1.0,
+                (27, 101, 31),
+                (74, 43, 27, 15),
+                [(0, 33), (34, 33), (68, 33)],
+            ),
+            (
+                1.5,
+                (41, 152, 47),
+                (111, 65, 41, 23),
+                [(0, 50), (52, 49), (103, 49)],
+            ),
+        ] {
+            let frame = UiTest::new()
+                .viewport(320, 180)
+                .scale_factor(factor)
+                .content(move || {
+                    boxed()
+                        .modifier(Modifier::new().fill_max_size())
+                        .children(move || {
+                            column().children(move || {
+                                boxed().modifier(Modifier::new().size(Dp(43.0), Dp(27.0)));
+                                box_with_constraints(move |_| {
+                                    boxed().modifier(
+                                        Modifier::new()
+                                            .align(Alignment::BottomEnd)
+                                            .size(Dp(27.0), Dp(15.0))
+                                            .semantics(tag("corner")),
+                                    );
+                                })
+                                .modifier(
+                                    Modifier::new()
+                                        .size(Dp(101.0), Dp(31.0))
+                                        .semantics(tag("fixed")),
+                                );
+                                row()
+                                    .modifier(Modifier::new().width(Dp(101.0)))
+                                    .item_spacing(Dp(1.0))
+                                    .children(move || {
+                                        for name in ["cell0", "cell1", "cell2"] {
+                                            boxed().modifier(
+                                                Modifier::new()
+                                                    .weight(1.0)
+                                                    .height(Dp(12.0))
+                                                    .semantics(tag(name)),
+                                            );
+                                        }
+                                    });
+                            });
+                        });
+                })
+                .frame();
+            frame.node("fixed").rect(0, panel.0, panel.1, panel.2);
+            frame
+                .node("corner")
+                .rect(corner.0, corner.1, corner.2, corner.3);
+            for (name, (left, width)) in ["cell0", "cell1", "cell2"].into_iter().zip(cells) {
+                frame.node(name).rect(
+                    left,
+                    panel.0 + panel.2,
+                    width,
+                    if factor == 1.0 { 12 } else { 18 },
+                );
+            }
+        }
+    }
+
+    #[test]
     fn boxed_honors_child_alignment_override() {
         let layout = compost_ui::testing::UiTest::new()
             .viewport(120, 100)
@@ -317,7 +534,7 @@ mod tests {
             .content(boxed_center_case)
             .frame()
             .node("boxed_center")
-            .rect(40, 35, 20, 10);
+            .rect(41, 36, 20, 10);
     }
 
     #[test]

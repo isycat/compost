@@ -15,7 +15,7 @@ gates, and platform support. Use `cargo doc --open` in the application workspace
 | Text editing | `compost_components::md3::{text, text_input, text_field}`; editor controllers and documented transforms |
 | Localization | `compost_i18n::{Catalog, I18n, FluentValue, LanguageIdentifier, langid}`; generated `res::{I18N, i18n}` |
 | Overlays and navigation | `compost_ui::popup::{popup, PopupPositionPolicy}`; `compost_components::md3::{dialog, menus, tooltip, bottom_sheet, side_sheet, snackbar, navigation_bar, navigation_rail, navigation_drawer}`; `compost_shard::{shard, router}` |
-| Tasks and animation | `compost_ui::{launch, launch_once, spawn, spawn_local, on, Task, Dispatcher, with_frame_time}` |
+| Tasks and animation | `compost_ui::{launch, launch_once, spawn, spawn_local, on, Task, Dispatcher, with_frame_time, with_input_frame_time}` |
 | Platform integration | `compost_platform::{PlatformPackage, clipboard, window}`; `compost_ui::{Plugin, PluginContext, with_plugin}`; native views via `compost_ui::platform_view::{platform_view, PlatformViewFactory}` |
 | Public extensions | `compost_ui::{modifier, Plugin}`; `compost_ui::render::{RenderModule, PipelineContext, DrawCommand, DrawablePipeline, ComputeCommand, ComputablePipeline}`; documented sampling, clipping, and resource contracts |
 | Build and verification | `cargo compost` commands; `compost_ui::{testing, headless, profiler}` with their feature gates |
