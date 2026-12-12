@@ -86,14 +86,39 @@ fn screenshot(ui: &mut UiTest<'_>, file: &str) {
     }
 }
 
+fn wait_for_team(ui: &mut UiTest<'_>, name: &str) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        ui.frame();
+        if ui.inspect_accessibility().is_some_and(|tree| {
+            tree.reading_order().any(|(_, node)| {
+                !node.is_hidden()
+                    && [node.label(), node.value()]
+                        .into_iter()
+                        .flatten()
+                        .any(|text| text.contains(name))
+            })
+        }) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "team results did not publish {name}"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn team_results_grow_and_reorder_without_moving_saved_state() {
     let mut ui = workflow_test(1700).content(team_results_state_fixture);
+    wait_for_team(&mut ui, "Save Team Birch");
     ui.on_node_with_label("Save Team Birch")
         .perform_click()
         .assert_toggled(Toggled::True);
     ui.on_node_with_label("Refresh team results")
         .perform_click();
+    wait_for_team(&mut ui, "Save Team Dogwood");
     ui.on_node_with_label("Save Team Dogwood")
         .assert_toggled(Toggled::False);
     ui.on_node_with_label("Save Team Birch")
@@ -122,6 +147,7 @@ fn team_results_grow_and_reorder_without_moving_saved_state() {
 #[test]
 fn tournament_results_display_teams_without_save_checkboxes() {
     let mut ui = workflow_test(1250).content(team_results);
+    wait_for_team(&mut ui, "Masahiro Taoka");
     ui.settle();
     let snapshot = ui.inspect_accessibility().expect("published tournament");
     let mut found_winner = false;
@@ -165,7 +191,7 @@ fn tournament_grid_adds_a_member_row_on_the_first_frame_after_resize() {
         })
     };
 
-    ui.frames(4);
+    wait_for_team(&mut ui, "Emilio Forbes");
     let [wide_first, wide_second] = header_tops(&ui);
     ui.resize(800, 1000);
     ui.frame();
