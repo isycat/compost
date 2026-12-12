@@ -268,9 +268,11 @@ fn spawn_main(session: u128, future: impl Future<Output = ()> + Send + 'static) 
     });
 }
 
-/// Polls one task; returns whether it was still live.
-fn poll_task(tasks: &UiTasks, key: TaskKey) -> bool {
-    let Some(mut task) = tasks.tasks.borrow_mut().get_mut(key).and_then(Option::take) else {
+fn poll_task(tasks: &UiTasks, key: TaskKey, frame_tick: bool) -> bool {
+    // An input pass may already have serviced the wake still in the ready queue.
+    let Some(mut task) = tasks.tasks.borrow_mut().get_mut(key).and_then(|slot| {
+        slot.take_if(|task| frame_tick || task.schedule.scheduled.load(Ordering::Acquire))
+    }) else {
         return false;
     };
     task.schedule.scheduled.store(false, Ordering::Release);
@@ -299,6 +301,7 @@ fn poll_task(tasks: &UiTasks, key: TaskKey) -> bool {
 fn poll_batch(
     tasks: &UiTasks,
     batch: &RefCell<Vec<TaskKey>>,
+    frame_tick: bool,
     fill: impl FnOnce(&mut Vec<TaskKey>),
 ) -> usize {
     let mut keys = std::mem::take(&mut *batch.borrow_mut());
@@ -309,7 +312,7 @@ fn poll_batch(
     let _runtime = (!keys.is_empty()).then(|| executor(Dispatcher::Default).enter());
     let mut polled = 0;
     for key in keys.drain(..) {
-        polled += usize::from(poll_task(tasks, key));
+        polled += usize::from(poll_task(tasks, key, frame_tick));
     }
     // Keep the drained buffer's capacity for the next batch.
     *batch.borrow_mut() = keys;
@@ -318,7 +321,7 @@ fn poll_batch(
 
 pub(crate) fn run_ready(queue: &crate::dispatcher::DispatchQueue) {
     let tasks = crate::local_runtime_resource::<UiTasks>();
-    poll_batch(&tasks, &tasks.ready, |keys| queue.take_ready(keys));
+    poll_batch(&tasks, &tasks.ready, false, |keys| queue.take_ready(keys));
 }
 
 // Detectors must consume live input before the next handler in the same pass.
@@ -332,7 +335,7 @@ pub(crate) fn poll_now(task: &Task) {
         "a pointer task must be polled on its owning UI session"
     );
     let tasks = crate::local_runtime_resource::<UiTasks>();
-    poll_task(&tasks, key);
+    poll_task(&tasks, key, false);
 }
 
 pub(crate) fn resume_frame_waiters() {
@@ -349,7 +352,7 @@ pub(crate) fn resume_input_frame_waiters() {
 
 fn resume_frame_waiters_from(tasks: &UiTasks, waiters: &FrameWaiters) -> usize {
     waiters.generation.set(waiters.generation.get() + 1);
-    poll_batch(tasks, &waiters.resuming, |keys| {
+    poll_batch(tasks, &waiters.resuming, true, |keys| {
         std::mem::swap(keys, &mut *waiters.tasks.borrow_mut());
     })
 }

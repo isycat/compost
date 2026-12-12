@@ -209,6 +209,7 @@ pub enum LongPressResult {
     Cancelled,
 }
 
+#[derive(Default)]
 pub(crate) struct PointerEventQueue {
     event: RefCell<Option<PointerEvent>>,
     pressed: RefCell<Vec<(PointerId, PressKeyEventType)>>,
@@ -360,7 +361,8 @@ impl PointerInputScope {
             queue: self.queue.clone(),
             pass,
         };
-        match select(Box::pin(event), next_frame()).await {
+        let frame = std::pin::pin!(crate::with_frame_time(|now| now));
+        match select(event, frame).await {
             Either::Left((event, _)) => PointerWait::Event(event),
             Either::Right((now, _)) => PointerWait::Frame(now),
         }
@@ -572,10 +574,6 @@ impl PointerInputScope {
     }
 }
 
-fn next_frame() -> Pin<Box<dyn Future<Output = crate::time::Instant>>> {
-    Box::pin(crate::with_frame_time(|now| now))
-}
-
 struct AwaitPointerEvent {
     queue: Rc<PointerEventQueue>,
     pass: PointerEventPass,
@@ -628,13 +626,7 @@ impl<K: PartialEq> PointerInputRuntime<K> {
     {
         self.queue.cancel();
         self.task.borrow_mut().take();
-        self.queue = Rc::new(PointerEventQueue {
-            event: RefCell::new(None),
-            pressed: RefCell::new(Vec::new()),
-            waiter: RefCell::new(None),
-            pass: Cell::new(None),
-            cancelled: Cell::new(false),
-        });
+        self.queue = Rc::default();
         self.key = key;
         self.task = Rc::new(RefCell::new(Some(crate::spawn_local(detector(
             PointerInputScope::new(self.queue.clone()),
@@ -666,13 +658,7 @@ where
         let key = self.key.clone();
         let detector = self.detector.clone();
         let state = context.state(|| {
-            let queue = Rc::new(PointerEventQueue {
-                event: RefCell::new(None),
-                pressed: RefCell::new(Vec::new()),
-                waiter: RefCell::new(None),
-                pass: Cell::new(None),
-                cancelled: Cell::new(false),
-            });
+            let queue = Rc::<PointerEventQueue>::default();
             let task = crate::spawn_local(detector(PointerInputScope::new(queue.clone())));
             PointerInputRuntime {
                 key: key.clone(),
