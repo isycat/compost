@@ -94,6 +94,67 @@ fn frame_waits_resume_every_frame_without_allocating() {
     });
 }
 
+#[test]
+fn gesture_waiting_for_input_resumes_on_each_frame_without_allocating() {
+    let session = crate::RuntimeSession::new();
+    session.run(|| {
+        let frames = Rc::new(Cell::new(0));
+        let observed = Rc::clone(&frames);
+        let mut scope = crate::pointer_input::PointerInputScope::new(Rc::default());
+        let _task = super::spawn_local(async move {
+            loop {
+                let next = scope
+                    .await_pointer_event_or_frame(crate::PointerEventPass::Main)
+                    .await;
+                assert!(matches!(next, crate::pointer_input::PointerWait::Frame(_)));
+                observed.set(observed.get() + 1);
+            }
+        });
+        crate::dispatcher::flush();
+        for _ in 0..4 {
+            super::resume_frame_waiters();
+        }
+        let warmed = frames.get();
+        let allocations = count_allocations(|| {
+            for _ in 0..100 {
+                super::resume_frame_waiters();
+            }
+        });
+        assert_eq!(frames.get(), warmed + 100);
+        assert_eq!(
+            allocations, 0,
+            "steady gesture frame waits must not allocate"
+        );
+    });
+}
+
+#[test]
+fn synchronous_input_poll_services_each_wake_once() {
+    crate::RuntimeSession::new().run(|| {
+        let polls = Rc::new(Cell::new(0));
+        let observed = Rc::clone(&polls);
+        let waker = Rc::new(std::cell::RefCell::new(None));
+        let slot = Rc::clone(&waker);
+        let task = super::spawn_local(std::future::poll_fn(move |cx| {
+            observed.set(observed.get() + 1);
+            *slot.borrow_mut() = Some(cx.waker().clone());
+            Poll::Pending
+        }));
+        super::poll_now(&task);
+        super::poll_now(&task);
+        crate::dispatcher::flush();
+        assert_eq!(polls.get(), 1);
+        waker
+            .borrow()
+            .as_ref()
+            .expect("registered waker")
+            .wake_by_ref();
+        super::poll_now(&task);
+        crate::dispatcher::flush();
+        assert_eq!(polls.get(), 2);
+    });
+}
+
 struct Ping {
     waker: Arc<Mutex<Option<Waker>>>,
     pending: bool,
