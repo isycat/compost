@@ -39,10 +39,10 @@ compost-build = { package = "compost-ui-build", path = "crates/compost-build", v
 compost-components = { package = "compost-ui-components", path = "crates/compost-components", version = "0.1.0" }
 compost-foundation = { package = "compost-ui-foundation", path = "crates/compost-foundation", version = "0.1.0" }
 compost-i18n = { package = "compost-ui-i18n", path = "crates/compost-i18n", version = "0.1.0" }
-compost-macros = { path = "crates/compost-macros", version = "1.0.1" }
+compost-macros = { path = "crates/compost-macros", version = "2.0.0" }
 compost-platform = { package = "compost-ui-platform", path = "crates/compost-platform", version = "0.1.0" }
 compost-shard = { path = "crates/compost-shard", version = "1.0.1" }
-compost-ui = { path = "compost-ui", version = "0.1.0" }
+compost-ui = { path = "compost-ui", version = "0.1.1" }
 accesskit = { path = "crates/compost-accesskit/accesskit", version = "0.25.2" }
 accesskit_winit = { package = "compost-accesskit-winit", path = "crates/compost-accesskit/adapters/winit", version = "0.34.3" }
 glyphon = { package = "compost-ui-glyphon", path = "crates/compost-glyphon", version = "0.1.0" }
