@@ -897,10 +897,6 @@ impl TextData {
         self.text.as_ref() == text && self.format == format
     }
 
-    pub(crate) fn relayout(&mut self, constraint: &TextConstraint) {
-        self.relayout_with_limit(constraint, TextLineLimit::default());
-    }
-
     pub(crate) fn relayout_with_limit(
         &mut self,
         constraint: &TextConstraint,
@@ -1446,7 +1442,7 @@ mod tests {
             max_width: Some(10.0),
             ..Default::default()
         };
-        resized.relayout(&narrow);
+        resized.relayout_with_limit(&narrow, TextLineLimit::default());
         let narrower = shape(Color::BLACK, Some(10.0));
         assert_eq!(resized.measure_info(), narrower.measure_info());
     }
@@ -1563,13 +1559,13 @@ mod tests {
             TextConstraint::default(),
         );
         let mut relaid = unconstrained.clone();
-        relaid.relayout(&narrow);
+        relaid.relayout_with_limit(&narrow, TextLineLimit::default());
         assert_eq!(
             relaid.measure_info(),
             phrase.measure_info(),
             "relayout must wrap like a fresh shape"
         );
-        relaid.relayout(&TextConstraint::default());
+        relaid.relayout_with_limit(&TextConstraint::default(), TextLineLimit::default());
         assert_eq!(relaid.measure_info(), unconstrained.measure_info());
         let long = TextData::shape(
             "supercalifragilisticexpialidocious".to_string(),
