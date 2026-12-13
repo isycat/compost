@@ -135,6 +135,8 @@ jobs:
         with:
           platforms: host,web
           tools: rust-script
+      - name: Install Binaryen
+        run: sudo apt-get install -y binaryen
       - name: Build and inspect the Web example
         run: |
           cargo compost web build --release -p example
@@ -150,6 +152,8 @@ jobs:
         with:
           platforms: host,web,ios
           tools: rust-script
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
       - name: Build and inspect the iOS Simulator example
         run: |
           cargo compost apple init -p example --force
@@ -179,6 +183,11 @@ jobs:
         with:
           platforms: host,web,android
           tools: rust-script
+      - name: Select the runner Android NDK
+        run: |
+          ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}"
+          test -f "$ndk/source.properties"
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
       - name: Build and inspect Android APKs
         run: |
           cargo compost android build --format apk -p example --arch arm64
