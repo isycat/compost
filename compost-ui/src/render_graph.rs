@@ -767,12 +767,12 @@ impl RenderGraph {
     }
 
     pub(crate) fn for_damage(&self, damage: PxRect) -> Option<Self> {
-        // The pass planner replays isolated sources in their own coordinate space.
-        // Pruning scene branches by window damage here would discard source pixels.
-        if !self.data.supports_partial_redraw() {
+        let scene = self.data.scene.as_ref()?;
+        // Intersecting filters need their complete sources in layer coordinates.
+        // Filters outside the damaged region can be left in the retained target.
+        if !scene.permits_damage(damage) {
             return None;
         }
-        let scene = self.data.scene.as_ref()?;
         let mut builder = RenderGraphBuilder::new();
         scene.emit(&mut builder, Some(damage));
         Some(builder.finish())
