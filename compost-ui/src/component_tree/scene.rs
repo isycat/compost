@@ -1,6 +1,6 @@
 use std::sync::{Arc, OnceLock};
 
-use im::OrdMap;
+use imbl::OrdMap;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::{
