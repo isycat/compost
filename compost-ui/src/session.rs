@@ -88,7 +88,19 @@ pub(crate) fn dispatch_queue(session: u128) -> Option<Arc<crate::dispatcher::Dis
 }
 
 pub(crate) fn with_inactive_session<R>(session: u128, access: impl FnOnce() -> R) -> Option<R> {
-    let (gate, state) = gate_entry(session)?;
+    let mut access = Some(access);
+    let mut result = None;
+    access_inactive_session(session, &mut || {
+        result = Some(access.take().expect("session access runs once")());
+    });
+    result
+}
+
+#[inline(never)]
+fn access_inactive_session(session: u128, access: &mut dyn FnMut()) {
+    let Some((gate, state)) = gate_entry(session) else {
+        return;
+    };
     if gate.owner == std::thread::current().id() {
         // SAFETY: the registered pointer stays valid until the owning thread
         // closes the session, and this is the owning thread.
@@ -96,7 +108,7 @@ pub(crate) fn with_inactive_session<R>(session: u128, access: impl FnOnce() -> R
             Rc::increment_strong_count(state.0);
             RuntimeSession(Rc::from_raw(state.0))
         };
-        return Some(session.run(access));
+        return session.run(access);
     }
     gate.waiting.fetch_add(1, Ordering::AcqRel);
     crate::dispatcher::dispatch_to_session(session, || {});
@@ -113,7 +125,7 @@ pub(crate) fn with_inactive_session<R>(session: u128, access: impl FnOnce() -> R
     }
     let _release = Release(&gate, Some(guard));
     if gate.closed.load(Ordering::Acquire) {
-        return None;
+        return;
     }
     // SAFETY: holding the open gate keeps the owner parked, so the session is
     // alive and its reference counts are not touched concurrently.
@@ -121,9 +133,8 @@ pub(crate) fn with_inactive_session<R>(session: u128, access: impl FnOnce() -> R
         Rc::increment_strong_count(state.0);
         RuntimeSession(Rc::from_raw(state.0))
     };
-    let output = session.run(access);
+    session.run(access);
     drop(session);
-    Some(output)
 }
 
 #[cfg(all(test, feature = "testing"))]

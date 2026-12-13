@@ -49,12 +49,17 @@ pub(crate) fn dispatch_to_session(session: u128, work: impl FnOnce() + Send + 's
     let Some(queue) = crate::session::dispatch_queue(session) else {
         return false;
     };
+    enqueue(&queue, Box::new(work))
+}
+
+#[inline(never)]
+fn enqueue(queue: &DispatchQueue, work: UiWork) -> bool {
     let wake = {
         let mut state = queue.0.lock();
         if !state.open {
             return false;
         }
-        state.pending.push_back(Box::new(work));
+        state.pending.push_back(work);
         state.wake.clone()
     };
     if let Some(wake) = wake {
