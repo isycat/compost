@@ -327,7 +327,7 @@ END
         );
         let rc = output.join("application.rc");
         fs::write(&rc, resource)?;
-        embed_resource::compile(&rc, embed_resource::NONE).manifest_required()?;
+        embed_resource::compile_for_everything(&rc, embed_resource::NONE).manifest_required()?;
     }
     Ok(quote! {
         /// Returns application defaults from `compost.toml`.
