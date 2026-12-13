@@ -89,23 +89,27 @@ pub(super) fn read(path: &str) -> io::Result<Bytes> {
     .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("Asset not found: {path}")))?;
 
     let length = unsafe { crate::ndk_sys::AAsset_getLength64(asset.as_ptr()) };
+    let len = match usize::try_from(length) {
+        Ok(len) if len <= isize::MAX as usize => len,
+        _ => {
+            unsafe { crate::ndk_sys::AAsset_close(asset.as_ptr()) };
+            return Err(io::Error::other(format!(
+                "invalid asset length for `{path}`"
+            )));
+        }
+    };
     let buffer = unsafe { crate::ndk_sys::AAsset_getBuffer(asset.as_ptr()) };
-    match (
-        usize::try_from(length),
-        NonNull::new(buffer.cast_mut().cast::<u8>()),
-    ) {
-        (Ok(len), Some(data)) => Ok(Bytes(BytesData::Android(Arc::new(AssetBuffer {
+    if let Some(data) = NonNull::new(buffer.cast_mut().cast::<u8>()) {
+        return Ok(Bytes(BytesData::Android(Arc::new(AssetBuffer {
             asset,
             data,
             len,
-        })))),
-        (Ok(0), None) => {
-            unsafe { crate::ndk_sys::AAsset_close(asset.as_ptr()) };
-            Ok(Vec::new().into())
-        }
-        _ => {
-            unsafe { crate::ndk_sys::AAsset_close(asset.as_ptr()) };
-            Err(io::Error::other(format!("cannot read asset `{path}`")))
-        }
+        }))));
+    }
+    unsafe { crate::ndk_sys::AAsset_close(asset.as_ptr()) };
+    if len == 0 {
+        Ok(Vec::new().into())
+    } else {
+        Err(io::Error::other(format!("cannot read asset `{path}`")))
     }
 }
