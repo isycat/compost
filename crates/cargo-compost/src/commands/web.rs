@@ -318,6 +318,7 @@ fn build_project(
         .web(true)
         .context("Failed to configure web bindgen target")?
         .debug(!release)
+        .remove_name_section(release)
         .typescript(true)
         .generate(&output_dir)
         .with_context(|| {

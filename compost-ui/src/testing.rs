@@ -3455,4 +3455,40 @@ mod tests {
             .node("required-unit-child")
             .size(9, 4);
     }
+
+    #[test]
+    fn parameterless_siblings_replay_the_body_that_owns_the_changed_state() {
+        #[compost]
+        fn resizable_leaf() {
+            let width = remember(|| 12);
+            crate::use_context::<super::TestProbe<Option<State<i32>>>>()
+                .unwrap()
+                .get()
+                .set(Some(width));
+            tagged_box()
+                .tag("resizable".to_owned())
+                .width(width.get())
+                .height(8);
+        }
+
+        #[compost]
+        fn siblings(probe: super::TestProbe<Option<State<i32>>>) {
+            crate::provide_context(probe, || {
+                resizable_leaf();
+                unit_slot_leaf();
+            });
+        }
+
+        let _runtime_session = crate::RuntimeSession::new();
+        let _runtime_scope = _runtime_session.enter();
+        let probe = super::TestProbe::<Option<State<i32>>>::default();
+        let mut session = UiTest::new().content(|| siblings(probe.clone()));
+        let first = session.frame();
+        first.node("resizable").size(12, 8);
+        first.node("required-unit-child").size(9, 4);
+        probe.get().unwrap().set(25);
+        let next = session.frames(1);
+        next.node("resizable").size(25, 8);
+        next.node("required-unit-child").size(9, 4);
+    }
 }
