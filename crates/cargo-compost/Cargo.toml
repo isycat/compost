@@ -64,7 +64,7 @@ salsa = "=0.28.5" # Keep aligned with rust-analyzer 0.0.358's tracked-query macr
 salsa-macro-rules = "=0.28.5"
 salsa-macros = "=0.28.5"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154", features = ["unbounded_depth"] }
+serde_json = { version = "1.0.157", features = ["unbounded_depth"] }
 sha2 = "0.11.1"
 tempfile = "3.27.0"
 compost-build = { package = "compost-ui-build", path = "../compost-build", version = "0.1.0" }

@@ -11,7 +11,7 @@ use std::{
     rc::Rc,
 };
 
-use im::HashMap as ImHashMap;
+use imbl::HashMap as ImHashMap;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::{

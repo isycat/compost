@@ -12,22 +12,25 @@ jobs:
       contents: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Extract package name and version from tag
         id: extract_info
         run: |
-          TAG=${{ github.ref_name }}
-          PACKAGE_NAME=${TAG%-*}
-          VERSION=$(echo $TAG | sed -n 's/.*-v\(.*\)/\1/p')
-          echo "package_name=$PACKAGE_NAME" >> $GITHUB_OUTPUT
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          if [[ ! "$GITHUB_REF_NAME" =~ ^([a-zA-Z0-9_-]+)-v([0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?)$ ]]; then
+            echo "Invalid release tag" >&2
+            exit 1
+          fi
+          printf 'package_name=%s\nversion=%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
 
       - name: Get release notes from CHANGELOG.md
         id: get_release_notes
+        env:
+          PACKAGE_NAME: ${{ steps.extract_info.outputs.package_name }}
+          VERSION: ${{ steps.extract_info.outputs.version }}
         run: |
-          PACKAGE_NAME=${{ steps.extract_info.outputs.package_name }}
-          VERSION=${{ steps.extract_info.outputs.version }}
           CHANGELOG_PATH="$PACKAGE_NAME/CHANGELOG.md"
           if [ ! -f "$CHANGELOG_PATH" ]; then
             CHANGELOG_PATH="crates/$CHANGELOG_PATH"
@@ -44,7 +47,7 @@ jobs:
           echo "$EOF" >> $GITHUB_OUTPUT
 
       - name: Create Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ steps.extract_info.outputs.package_name }} v${{ steps.extract_info.outputs.version }}
