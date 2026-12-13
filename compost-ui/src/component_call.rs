@@ -475,6 +475,28 @@ pub fn register_component_call<P: Prop>(
     component_type_id: u64,
     props: P,
 ) -> ComponentCall<P> {
+    let mut props = Some(props);
+    let (session, id) = register_call(name, component_type_id, &mut |slabs| PropsSlot {
+        index: slabs
+            .slab::<P>()
+            .insert(props.take().expect("props inserted once")),
+        execute: execute_pending::<P>,
+        discard: discard_pending::<P>,
+    });
+    ComponentCall {
+        session,
+        id,
+        marker: PhantomData,
+    }
+}
+
+#[track_caller]
+#[inline(never)]
+fn register_call(
+    name: &'static str,
+    component_type_id: u64,
+    store: &mut dyn FnMut(&mut PropSlabs) -> PropsSlot,
+) -> (RuntimeSessionId, PendingToken) {
     let session = RuntimeSession::current().expect("a runtime session must be active");
     let declaration = declare_call(&session, name, component_type_id);
     let mut pending = session
@@ -482,20 +504,8 @@ pub fn register_component_call<P: Prop>(
         .component_calls
         .pending
         .borrow_mut();
-    let index = pending.props.slab::<P>().insert(props);
-    let id = pending.push(
-        declaration,
-        PropsSlot {
-            index,
-            execute: execute_pending::<P>,
-            discard: discard_pending::<P>,
-        },
-    );
-    ComponentCall {
-        session: session.identity(),
-        id,
-        marker: PhantomData,
-    }
+    let slot = store(&mut pending.props);
+    (session.identity(), pending.push(declaration, slot))
 }
 
 #[track_caller]
@@ -537,6 +547,7 @@ struct ScopeGuard {
 }
 
 impl Drop for ScopeGuard {
+    #[inline(never)]
     fn drop(&mut self) {
         let abandoned = with_pending_calls(|calls| {
             let mut calls = calls.borrow_mut();
@@ -567,6 +578,7 @@ pub fn with_pending_scope<R>(build: impl FnOnce() -> R) -> R {
     result
 }
 
+#[inline(never)]
 fn begin_pending_scope() -> ScopeGuard {
     let root_order_frame = with_execution_context_mut(|context| {
         if context.order_frame_stack.is_empty() {
@@ -584,6 +596,7 @@ fn begin_pending_scope() -> ScopeGuard {
     ScopeGuard { root_order_frame }
 }
 
+#[inline(never)]
 pub(crate) fn commit_pending() {
     with_pending_calls(|calls| {
         while let Some((_, call)) = take_next_call(calls) {

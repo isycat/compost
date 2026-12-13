@@ -724,22 +724,6 @@ fn generate_builder_methods(
     Ok(methods)
 }
 
-fn component_type_id_tokens(
-    fn_name: &syn::Ident,
-    prop_type: &syn::Type,
-) -> proc_macro2::TokenStream {
-    quote! {
-        {
-            use std::{any::TypeId, hash::{Hash, Hasher}};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            module_path!().hash(&mut hasher);
-            stringify!(#fn_name).hash(&mut hasher);
-            TypeId::of::<#prop_type>().hash(&mut hasher);
-            hasher.finish()
-        }
-    }
-}
-
 struct ControlFlowInstrumenter {
     counter: u64,
 }
@@ -945,21 +929,28 @@ pub fn compost(attr: TokenStream, item: TokenStream) -> TokenStream {
         let (const_marker_defs, marker_field_def) = generic_marker_tokens(fn_name, generics);
         let has_generic_marker = marker_field_def.is_some();
         let prop_type: syn::Type = syn::parse_quote!(#props_ident #ty_generics);
-        let uncached_type_id = component_type_id_tokens(fn_name, &prop_type);
+        let identity =
+            quote!(module_path!(), stringify!(#fn_name), ::std::any::TypeId::of::<#prop_type>());
         let (metadata, component_type_id_tokens) = if generics.params.is_empty() {
             (
                 quote! {
                     impl #props_ident {
                         fn __compost_type_id() -> u64 {
                             static TYPE_ID: ::std::sync::OnceLock<u64> = ::std::sync::OnceLock::new();
-                            *TYPE_ID.get_or_init(|| #uncached_type_id)
+                            match TYPE_ID.get() {
+                                Some(id) => *id,
+                                None => #crate_path::__private::init_component_type_id(&TYPE_ID, #identity),
+                            }
                         }
                     }
                 },
                 quote! { #props_ident::__compost_type_id() },
             )
         } else {
-            (quote! {}, uncached_type_id)
+            (
+                quote! {},
+                quote!(#crate_path::__private::component_type_id(#identity)),
+            )
         };
         let field_idents: Vec<_> = fields.iter().map(|field| field.ident.clone()).collect();
         let required_fields: Vec<_> = fields
@@ -1076,22 +1067,38 @@ pub fn compost(attr: TokenStream, item: TokenStream) -> TokenStream {
                 }
             })
             .collect();
-        let prop_impl_tokens =
-            generate_prop_like_impls(&props_ident, &impl_ident, generics, fields, &crate_path);
         let builder_methods = match generate_builder_methods(fields, &crate_path) {
             Ok(methods) => methods,
             Err(err) => return err.to_compile_error().into(),
         };
-        let prop_assert_tokens = prop_assert_tokens(&crate_path, &prop_type);
         let marker_field_def = marker_field_def
             .map(|field| quote!(#field,))
             .unwrap_or_default();
-        let props_clone_default_impls = generate_props_clone_default_impls(
-            &props_ident,
-            generics,
-            &field_idents,
-            has_generic_marker,
-        );
+        let (stored_props, initial_props, prop_impl_tokens): (syn::Type, _, _) = if fields
+            .is_empty()
+            && generics.params.is_empty()
+        {
+            let descriptor = quote!(#crate_path::__private::StaticComponent);
+            (
+                syn::parse_quote!(&'static #descriptor),
+                quote!({
+                    static COMPONENT: #descriptor = #descriptor(#impl_ident);
+                    &COMPONENT
+                }),
+                quote!(),
+            )
+        } else {
+            let clone_default = generate_props_clone_default_impls(
+                &props_ident,
+                generics,
+                &field_idents,
+                has_generic_marker,
+            );
+            let prop =
+                generate_prop_like_impls(&props_ident, &impl_ident, generics, fields, &crate_path);
+            (prop_type, initial_props, quote!(#clone_default #prop))
+        };
+        let prop_assert_tokens = prop_assert_tokens(&crate_path, &stored_props);
 
         quote! {
             #(#const_marker_defs)*
@@ -1101,13 +1108,12 @@ pub fn compost(attr: TokenStream, item: TokenStream) -> TokenStream {
                 #marker_field_def
             }
 
-            #props_clone_default_impls
             #prop_impl_tokens
             #metadata
 
             #[doc = concat!("Configuration handle returned by [`", stringify!(#fn_name), "`].")]
             #fn_vis struct #builder_ident #item_generics #where_clause {
-                props: #crate_path::__private::ComponentCall<#props_ident #ty_generics>,
+                props: #crate_path::__private::ComponentCall<#stored_props>,
             }
 
             impl #impl_generics #builder_ident #ty_generics #where_clause {
@@ -1127,7 +1133,7 @@ pub fn compost(attr: TokenStream, item: TokenStream) -> TokenStream {
                 #builder_ident { props: __compost_call }
             }
 
-            fn #impl_ident #item_generics(__compost_props: #crate_path::__private::ComponentProps<#props_ident #ty_generics>) #where_clause {
+            fn #impl_ident #item_generics(__compost_props: #crate_path::__private::ComponentProps<#stored_props>) #where_clause {
                 #prop_assert_tokens
                 let (__compost_scope, __compost_props) = #begin_scope(
                     stringify!(#fn_name),

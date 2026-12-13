@@ -32,9 +32,22 @@ The first acquisition slice is the browser fallback. Inventory Compost compute-d
 
 ## Windows executable size baseline
 
-The Windows x64 gallery built with `cargo build --release --locked -p example --bin example` weighs **85.73 MiB** (89,894,912 bytes). Byte matching against `example/assets` identifies 11.46 MiB of unique embedded reference assets, including 89 PNGs and six fonts. The required handoff is Cargo's executable. The reference asset source and license notices remain in the checkout.
+The December 13 Windows x64 gallery measured **76,552,704 bytes** with Rust 1.99.1 and `cargo build --release --locked -p example --bin example`. The table gives on-disk bytes for the same gallery before and after the component registration, session dispatch and macro changes. The final build also includes gallery layout corrections.
+
+| Artifact or PE section | Before (bytes) | After (bytes) |
+| --- | ---: | ---: |
+| Windows executable | 87,614,464 | 76,552,704 |
+| Machine code (`.text`) | 55,192,064 | 47,262,720 |
+| Read-only data (`.rdata`) | 29,131,264 | 26,677,760 |
+| Function table (`.pdata`) | 2,842,112 | 2,176,000 |
+
+The linker emits separate copies of generic Rust functions when their concrete types differ. Compost now shares the registration and dispatch paths and emits one runtime representation for parameterless components. Each component retains its own identity and replay function. An earlier gallery asset inventory identified 11.46 MiB of unique embedded reference assets, including 89 PNGs and six fonts.
+
+The standalone Material gallery HTML decreased from 37,692,330 to 30,029,487 bytes. Its decoded WebAssembly module decreased from 83,607,740 to 49,467,272 bytes, including a code section reduction from 34,751,457 to 23,447,067 bytes. The release drops the Wasm name section, applies Binaryen 132 with `-Oz`, and embeds a Brotli-compressed module with an offline fallback decoder. Scanning the module's initialized linear memory recovered the same 91 PNGs totaling 11,883,453 bytes, with an identical concatenated SHA-256 digest.
 
 An empty desktop window linked against the preceding release build's resolved `compost-ui` libraries weighed **11.02 MiB** (11,558,400 bytes). The probe called `EntryPoint::new(|| ()).run_desktop()` and used `rustc -Copt-level=3 -Clto=thin -Ccodegen-units=16 -Cstrip=symbols` against those artifacts. It measured linked size only and excluded gallery controls and assets.
+
+The generated Hello Compost starter linked against the before and after workspace libraries with the same compiler, flags, source and component package measured 17,228,288 and 17,017,856 bytes respectively. Its smaller component count yielded a 1.22% reduction, compared with 12.63% for the gallery.
 
 The target is a 5 MB executable with all live gallery controls. Track the release gallery, gallery reference assets, and empty-window baseline independently. Compare equivalent workloads and total distributable sizes with Compose Multiplatform. Test renderer feature changes with the same Windows GPU and fallback coverage before selecting a size optimization.
 
