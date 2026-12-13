@@ -286,6 +286,16 @@ impl<P: Prop> ComponentCall<P> {
     #[doc(hidden)]
     #[track_caller]
     pub fn configure_value<T>(&self, property: &'static str, update: impl FnOnce(&mut P) -> T) {
+        let mut update = Some(update);
+        let mut previous = None;
+        self.apply_value(property, &mut |props| {
+            previous = Some(update.take().expect("property update runs once")(props));
+        });
+    }
+
+    #[inline(never)]
+    #[track_caller]
+    fn apply_value(&self, property: &'static str, update: &mut dyn FnMut(&mut P)) {
         let session = self.owning_session();
         let calls = &session.runtime_globals().component_calls.pending;
         let mut pending = calls.borrow_mut();
@@ -301,14 +311,10 @@ impl<P: Prop> ComponentCall<P> {
             .any(|entry| entry.0 == property)
         {
             drop(pending);
-            let mut previous = None;
-            self.configure(property, |props| previous = Some(update(props)));
-            drop(previous);
+            self.configure(property, update);
             return;
         }
-        let previous = update(props.slab::<P>().get_mut(configuration.props.index));
-        drop(pending);
-        drop(previous);
+        update(props.slab::<P>().get_mut(configuration.props.index));
     }
 
     /// Materialize a property in this call's declaration scope before execution.
