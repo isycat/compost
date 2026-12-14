@@ -37,7 +37,7 @@ use crate::{
     modifier::{Modifier, ModifierChanges},
     prop::{CallbackWith, ComponentProps, ErasedComponent, Prop},
     read_dependencies::ReadDependencies,
-    session::{try_with_runtime_globals, with_runtime_globals},
+    session::with_runtime_globals,
     time::Instant,
 };
 
@@ -1640,7 +1640,8 @@ pub(crate) fn take_layout_structure_changes() -> StructureReconcileResult {
 /// The same methods work on every thread. When `T: Send` the handle is `Send`
 /// and `Sync`; another thread's access waits for the owning UI session's next
 /// frame boundary, so a frame never observes a write midway. Access rejects
-/// stale handles and handles of a closed session.
+/// stale handles and handles of a closed session. A background state callback
+/// runs in the caller's session. UI invalidations are delivered to the owner.
 pub struct State<T> {
     session: u128,
     slot: SlotHandle,
@@ -1704,18 +1705,18 @@ where
         crate::runtime::model::create_model_state(value)
     }
 
-    /// Runs `access` with this state's session active, waiting for the
-    /// session's next frame boundary when called from another thread.
-    fn in_session<R>(&self, access: impl FnOnce() -> R) -> Option<R> {
+    fn in_session<R>(&self, access: impl FnOnce(StateAccess<'_>) -> R) -> Option<R> {
         if crate::session::current_session_identity() == Some(self.session) {
-            Some(access())
+            Some(with_runtime_globals(|globals| access(StateAccess { globals, foreign: false })))
         } else {
-            crate::session::with_inactive_session(self.session, access)
+            crate::session::with_inactive_state_globals(self.session, |globals, foreign| {
+                access(StateAccess { globals, foreign })
+            })
         }
     }
 
     #[track_caller]
-    fn in_live_session<R>(&self, access: impl FnOnce() -> R) -> R {
+    fn in_live_session<R>(&self, access: impl FnOnce(StateAccess<'_>) -> R) -> R {
         self.in_session(access)
             .unwrap_or_else(|| panic!("state belongs to a closed runtime session"))
     }
@@ -1725,31 +1726,24 @@ where
     /// Remembered state expires when its component leaves the tree; model
     /// state expires when its model closes.
     pub fn is_alive(&self) -> bool {
-        self.in_session(|| {
-            try_with_runtime_globals(|globals| {
-                let table = globals.slot_table.borrow();
-                let Some(entry) = table.entries.get(self.slot) else {
-                    return false;
-                };
-
-                entry.alive
-                    && entry.generation == self.generation
-                    && entry.key.type_id == TypeId::of::<T>()
+        self.in_session(|access| {
+            let table = access.globals.slot_table.borrow();
+            table.entries.get(self.slot).is_some_and(|entry| {
+                entry.alive && entry.generation == self.generation && entry.key.type_id == TypeId::of::<T>()
             })
-            .unwrap_or(false)
         })
         .unwrap_or(false)
     }
 
     #[track_caller]
     pub(crate) fn read_untracked<R>(&self, read: impl FnOnce(&T) -> R) -> R {
-        self.in_live_session(|| self.with_untracked(read))
+        self.in_live_session(|access| self.with_untracked(access, read))
     }
 
     #[track_caller]
     pub(crate) fn write_untracked<R>(&self, update: impl FnOnce(&mut T) -> R) -> R {
-        self.in_live_session(|| {
-            let (mut value, guard) = borrow_state::<T>(self, true);
+        self.in_live_session(|access| {
+            let (mut value, guard) = borrow_state::<T>(access, self, true);
             // SAFETY: as in `with_mut`; this path publishes no invalidation.
             let result = unsafe { update(value.as_mut()) };
             guard.release();
@@ -1757,8 +1751,8 @@ where
         })
     }
 
-    fn with_untracked<R>(&self, read: impl FnOnce(&T) -> R) -> R {
-        let (value, guard) = borrow_state::<T>(self, false);
+    fn with_untracked<R>(&self, access: StateAccess<'_>, read: impl FnOnce(&T) -> R) -> R {
+        let (value, guard) = borrow_state::<T>(access, self, false);
         // SAFETY: the guard reserves a shared access to this stable value and
         // defers destruction until the callback exits. This path deliberately
         // does not register a dependency.
@@ -1781,9 +1775,11 @@ where
         {
             track_state_read_dependency(key);
         }
-        self.in_live_session(|| {
-            track_state_read_dependency(key);
-            let (value, guard) = borrow_state::<T>(self, false);
+        self.in_live_session(|access| {
+            if !access.foreign {
+                track_state_read_dependency(key);
+            }
+            let (value, guard) = borrow_state::<T>(access, self, false);
             // SAFETY: the guard holds a shared borrow count on this stable boxed
             // value. Removal marks the slot dead but defers its destruction until
             // this guard exits; mutable access is rejected while readers exist.
@@ -1796,14 +1792,14 @@ where
     /// Execute a closure with a mutable reference to the stored value.
     #[track_caller]
     pub fn with_mut<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        self.in_live_session(|| {
-            let (mut value, guard) = borrow_state::<T>(self, true);
+        self.in_live_session(|access| {
+            let (mut value, guard) = borrow_state::<T>(access, self, true);
             // SAFETY: the guard exclusively reserves this stable value, releases
             // the table borrow before user code, and defers removal until it exits.
             let result = unsafe { f(value.as_mut()) };
             let alive = guard.release();
             if alive {
-                publish_state_write(self.slot, self.generation);
+                access.publish(self.session, self.slot, self.generation);
             }
             result
         })
@@ -1826,14 +1822,14 @@ where
     where
         T: PartialEq,
     {
-        self.in_live_session(|| self.set_if_changed_in_session(value))
+        self.in_live_session(|access| self.set_if_changed_in_session(access, value))
     }
 
-    fn set_if_changed_in_session(&self, value: T) -> bool
+    fn set_if_changed_in_session(&self, access: StateAccess<'_>, value: T) -> bool
     where
         T: PartialEq,
     {
-        let (mut stored, guard) = borrow_state::<T>(self, true);
+        let (mut stored, guard) = borrow_state::<T>(access, self, true);
         // SAFETY: this guard exclusively reserves the stable value. PartialEq
         // may re-enter the runtime, so it runs without the table borrow held.
         let changed = unsafe { stored.as_ref() != &value };
@@ -1844,7 +1840,7 @@ where
         };
         let alive = guard.release();
         if changed && alive {
-            publish_state_write(self.slot, self.generation);
+            access.publish(self.session, self.slot, self.generation);
         }
         drop(discarded);
         changed
@@ -1853,12 +1849,12 @@ where
     /// Replace the stored value.
     #[track_caller]
     pub fn set(&self, value: T) {
-        self.in_live_session(|| self.set_in_session(value));
+        self.in_live_session(|access| self.set_in_session(access, value));
     }
 
     #[track_caller]
-    fn set_in_session(&self, value: T) {
-        let (discarded, alive) = with_slot_table_mut(|table| {
+    fn set_in_session(&self, access: StateAccess<'_>, value: T) {
+        let (discarded, alive) = access.with_table(|table| {
             let entry = table
                 .entries
                 .get_mut(self.slot)
@@ -1885,7 +1881,7 @@ where
             (std::mem::replace(stored, value), true)
         });
         if alive {
-            publish_state_write(self.slot, self.generation);
+            access.publish(self.session, self.slot, self.generation);
         }
         drop(discarded);
     }
@@ -1902,19 +1898,18 @@ where
             return;
         };
         let first = *first;
-        first.in_live_session(|| Self::set_many_in_session(updates));
+        first.in_live_session(|access| Self::set_many_in_session(access, first.session, updates));
     }
 
     #[track_caller]
-    fn set_many_in_session(updates: Vec<(Self, T)>) {
-        let session = crate::session::current_session_identity();
+    fn set_many_in_session(access: StateAccess<'_>, session: u128, updates: Vec<(Self, T)>) {
         let mut keys = Vec::with_capacity(updates.len());
         let mut discarded = Vec::with_capacity(updates.len());
-        with_slot_table_mut(|table| {
+        access.with_table(|table| {
             for (state, _) in &updates {
                 assert_eq!(
                     session,
-                    Some(state.session),
+                    state.session,
                     "state belongs to a different runtime session"
                 );
                 let entry = table
@@ -1962,7 +1957,11 @@ where
             }
         });
 
-        publish_state_writes(&keys);
+        if access.foreign {
+            crate::dispatcher::dispatch_to_session(session, move || publish_state_writes(&keys));
+        } else {
+            publish_state_writes(&keys);
+        }
         drop(discarded);
     }
 }
@@ -3077,31 +3076,51 @@ fn current_group_path_hash() -> u64 {
     with_execution_context(|context| context.group_path.digest())
 }
 
-struct StateBorrowGuard {
-    session: u128,
+#[derive(Clone, Copy)]
+struct StateAccess<'a> {
+    globals: &'a RuntimeGlobals,
+    foreign: bool,
+}
+
+impl StateAccess<'_> {
+    fn with_table<R>(self, f: impl FnOnce(&mut SlotTable) -> R) -> R {
+        f(&mut self.globals.slot_table.borrow_mut())
+    }
+
+    fn publish(self, session: u128, slot: SlotHandle, generation: u64) {
+        if self.foreign {
+            crate::dispatcher::dispatch_to_session(session, move || publish_state_write(slot, generation));
+        } else {
+            publish_state_write(slot, generation);
+        }
+    }
+}
+
+struct StateBorrowGuard<'a> {
+    access: StateAccess<'a>,
     slot: SlotHandle,
     generation: u64,
     mutable: bool,
     active: bool,
 }
 
-impl StateBorrowGuard {
+impl StateBorrowGuard<'_> {
     fn release(mut self) -> bool {
         self.active = false;
-        release_state_borrow(self.session, self.slot, self.generation, self.mutable)
+        release_state_borrow(self.access, self.slot, self.generation, self.mutable)
     }
 }
 
-impl Drop for StateBorrowGuard {
+impl Drop for StateBorrowGuard<'_> {
     fn drop(&mut self) {
         if self.active {
-            let _ = release_state_borrow(self.session, self.slot, self.generation, self.mutable);
+            let _ = release_state_borrow(self.access, self.slot, self.generation, self.mutable);
         }
     }
 }
 
-fn borrow_state<T: 'static>(state: &State<T>, mutable: bool) -> (NonNull<T>, StateBorrowGuard) {
-    let pointer = with_slot_table_mut(|table| {
+fn borrow_state<'a, T: 'static>(access: StateAccess<'a>, state: &State<T>, mutable: bool) -> (NonNull<T>, StateBorrowGuard<'a>) {
+    let pointer = access.with_table(|table| {
         let entry = table
             .entries
             .get_mut(state.slot)
@@ -3157,7 +3176,7 @@ fn borrow_state<T: 'static>(state: &State<T>, mutable: bool) -> (NonNull<T>, Sta
     (
         pointer,
         StateBorrowGuard {
-            session: state.session,
+            access,
             slot: state.slot,
             generation: state.generation,
             mutable,
@@ -3166,11 +3185,8 @@ fn borrow_state<T: 'static>(state: &State<T>, mutable: bool) -> (NonNull<T>, Sta
     )
 }
 
-fn release_state_borrow(session: u128, slot: SlotHandle, generation: u64, mutable: bool) -> bool {
-    if crate::session::current_session_identity() != Some(session) {
-        return false;
-    }
-    let (alive, removed) = with_slot_table_mut(|table| {
+fn release_state_borrow(access: StateAccess<'_>, slot: SlotHandle, generation: u64, mutable: bool) -> bool {
+    let (alive, removed) = access.with_table(|table| {
         let Some(entry) = table.entries.get_mut(slot) else {
             return (false, None);
         };
@@ -3832,7 +3848,7 @@ where
 {
     let running = remember(|| None::<(K, crate::Task)>);
     if running
-        .with_untracked(|running| running.as_ref().is_some_and(|(current, _)| *current == key))
+        .read_untracked(|running| running.as_ref().is_some_and(|(current, _)| *current == key))
     {
         return;
     }
@@ -4360,6 +4376,32 @@ mod tests {
             flush_until(|| worker.is_finished());
             assert_eq!(worker.join().expect("worker"), 2);
             assert_eq!(state.get(), 2);
+        });
+    }
+
+    #[test]
+    fn background_state_access_preserves_the_callers_session_across_nested_reads() {
+        let owner = crate::RuntimeSession::new();
+        owner.run(|| {
+            let (left, right) = with_test_component_scope(827, || {
+                (remember(|| 3_u32), remember(|| 4_u32))
+            });
+            let worker = std::thread::spawn(move || {
+                let ambient = crate::RuntimeSession::new();
+                ambient.run(|| {
+                    left.with_mut(|value| {
+                        assert_eq!(crate::RuntimeSession::current().unwrap().identity(), ambient.identity());
+                        *value += right.get();
+                    });
+                });
+                left.with(|value| {
+                    assert!(crate::RuntimeSession::current().is_none());
+                    *value
+                })
+            });
+            flush_until(|| worker.is_finished());
+            assert_eq!(worker.join().unwrap(), 7);
+            assert_eq!(left.get(), 7);
         });
     }
 

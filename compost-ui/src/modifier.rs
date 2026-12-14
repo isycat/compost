@@ -2078,21 +2078,11 @@ fn hash_focus_op<H: Hasher>(op: &FocusModifierOp, state: &mut H) {
         }
         FocusModifierOp::TraversalPolicy(value) => value.hash(state),
         FocusModifierOp::PreferredTabStop(value) => value.hash(state),
-        FocusModifierOp::ChangedHandler(value) => hash_callback_bits(value, state),
-        FocusModifierOp::EventHandler(value) => hash_callback_bits(value, state),
-        FocusModifierOp::BeyondBoundsHandler(value) => hash_callback_bits(value, state),
-        FocusModifierOp::RevealHandler(value) => hash_callback_bits(value, state),
+        FocusModifierOp::ChangedHandler(value) => value.hash(state),
+        FocusModifierOp::EventHandler(value) => value.hash(state),
+        FocusModifierOp::BeyondBoundsHandler(value) => value.hash(state),
+        FocusModifierOp::RevealHandler(value) => value.hash(state),
     }
-}
-
-fn hash_callback_bits<T, R, H: Hasher>(callback: &CallbackWith<T, R>, state: &mut H) {
-    let bytes = unsafe {
-        std::slice::from_raw_parts(
-            (callback as *const CallbackWith<T, R>).cast::<u8>(),
-            std::mem::size_of::<CallbackWith<T, R>>(),
-        )
-    };
-    bytes.hash(state);
 }
 
 impl PartialEq for Modifier {

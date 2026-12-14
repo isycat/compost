@@ -88,27 +88,52 @@ pub(crate) fn dispatch_queue(session: u128) -> Option<Arc<crate::dispatcher::Dis
 }
 
 pub(crate) fn with_inactive_session<R>(session: u128, access: impl FnOnce() -> R) -> Option<R> {
+    let (gate, state) = gate_entry(session)?;
+    if gate.owner != std::thread::current().id() {
+        return None;
+    }
+    // SAFETY: this is the owner and the session is registered.
+    let session = unsafe {
+        Rc::increment_strong_count(state.0);
+        RuntimeSession(Rc::from_raw(state.0))
+    };
+    Some(session.run(access))
+}
+
+thread_local! {
+    static BORROWED_GATES: RefCell<Vec<(u128, SessionPtr)>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn with_inactive_state_globals<R>(
+    session: u128,
+    access: impl FnOnce(&RuntimeGlobals, bool) -> R,
+) -> Option<R> {
     let mut access = Some(access);
     let mut result = None;
-    access_inactive_session(session, &mut || {
-        result = Some(access.take().expect("session access runs once")());
+    visit_inactive_state_globals(session, &mut |globals, foreign| {
+        result = Some(access.take().expect("state access runs once")(globals, foreign));
     });
     result
 }
 
 #[inline(never)]
-fn access_inactive_session(session: u128, access: &mut dyn FnMut()) {
+fn visit_inactive_state_globals(session: u128, access: &mut dyn FnMut(&RuntimeGlobals, bool)) {
+    let held = BORROWED_GATES.with_borrow(|held| {
+        held.iter().rev().find(|(id, _)| *id == session).map(|(_, ptr)| *ptr)
+    });
+    if let Some(state) = held {
+        // SAFETY: this thread still holds the gate in an enclosing call.
+        if let Some(globals) = unsafe { &*state.0 }.runtime_globals.get() {
+            access(globals, true);
+        }
+        return;
+    }
     let Some((gate, state)) = gate_entry(session) else {
         return;
     };
     if gate.owner == std::thread::current().id() {
-        // SAFETY: the registered pointer stays valid until the owning thread
-        // closes the session, and this is the owning thread.
-        let session = unsafe {
-            Rc::increment_strong_count(state.0);
-            RuntimeSession(Rc::from_raw(state.0))
-        };
-        return session.run(access);
+        with_inactive_session(session, || with_runtime_globals(|globals| access(globals, false)));
+        return;
     }
     gate.waiting.fetch_add(1, Ordering::AcqRel);
     crate::dispatcher::dispatch_to_session(session, || {});
@@ -127,14 +152,19 @@ fn access_inactive_session(session: u128, access: &mut dyn FnMut()) {
     if gate.closed.load(Ordering::Acquire) {
         return;
     }
-    // SAFETY: holding the open gate keeps the owner parked, so the session is
-    // alive and its reference counts are not touched concurrently.
-    let session = unsafe {
-        Rc::increment_strong_count(state.0);
-        RuntimeSession(Rc::from_raw(state.0))
-    };
-    session.run(access);
-    drop(session);
+    struct PopBorrowedGate;
+    impl Drop for PopBorrowedGate {
+        fn drop(&mut self) {
+            BORROWED_GATES.with_borrow_mut(|held| { held.pop(); });
+        }
+    }
+    // SAFETY: the owner is parked until this gate is released. Access is confined
+    // to the transferred state slot. Never select the owner's UI session here.
+    if let Some(globals) = unsafe { &*state.0 }.runtime_globals.get() {
+        BORROWED_GATES.with_borrow_mut(|held| held.push((session, state)));
+        let _pop = PopBorrowedGate;
+        access(globals, true);
+    }
 }
 
 #[cfg(all(test, feature = "testing"))]

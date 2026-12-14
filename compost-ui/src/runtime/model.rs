@@ -269,7 +269,7 @@ pub(crate) fn inject_model<T: ModelInit>(slot: u64) -> Model<T> {
     // The slot caches the resolved model, so stable frames skip the store
     // lookup and only compare the provided scope.
     let resolved = super::remember(|| None::<ResolvedModel<T>>);
-    if let Some(model) = resolved.with_untracked(|resolved| {
+    if let Some(model) = resolved.read_untracked(|resolved| {
         resolved
             .as_ref()
             .filter(|resolved| resolved.scope == scope && resolved.model.is_alive())
