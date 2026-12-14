@@ -1,6 +1,12 @@
 //! Callback and render-slot handles for component props.
 
-use std::{any::Any, marker::PhantomData, ptr, rc::Rc};
+use std::{
+    any::Any,
+    hash::{Hash, Hasher},
+    marker::PhantomData,
+    ptr,
+    rc::Rc,
+};
 
 use crate::{
     compost,
@@ -156,6 +162,16 @@ impl<T, R> PartialEq for CallbackWith<T, R> {
                 ptr::fn_addr_eq(lhs, rhs)
             }
             _ => false,
+        }
+    }
+}
+
+impl<T, R> Hash for CallbackWith<T, R> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(&self.repr).hash(state);
+        match self.repr {
+            CallbackWithRepr::Handle(handle) => handle.hash(state),
+            CallbackWithRepr::Static(handler) => handler.hash(state),
         }
     }
 }
