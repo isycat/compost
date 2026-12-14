@@ -70,18 +70,40 @@ struct PendingConfiguration {
 /// Declared props stored in the per-type slab until execution.
 #[derive(Clone, Copy)]
 struct PropsSlot {
-    index: u32,
-    execute: fn(PendingDeclaration, PropUpdates, u32),
-    discard: fn(u32),
+    index: PropIndex,
+    execute: fn(PendingDeclaration, PropUpdates, PropIndex),
+    discard: fn(PropIndex),
 }
 
-fn execute_pending<P: Prop>(declaration: PendingDeclaration, updates: PropUpdates, index: u32) {
-    let props = with_pending_calls(|calls| calls.borrow_mut().props.slab::<P>().take(index));
+#[derive(Clone, Copy)]
+struct PropIndex {
+    slab: u32,
+    value: u32,
+}
+
+fn execute_pending<P: Prop>(
+    declaration: PendingDeclaration,
+    updates: PropUpdates,
+    index: PropIndex,
+) {
+    let props = with_pending_calls(|calls| {
+        calls
+            .borrow_mut()
+            .props
+            .slab::<P>(index.slab)
+            .take(index.value)
+    });
     execute_call(declaration, updates, &mut Some(props));
 }
 
-fn discard_pending<P: Prop>(index: u32) {
-    let props = with_pending_calls(|calls| calls.borrow_mut().props.slab::<P>().take(index));
+fn discard_pending<P: Prop>(index: PropIndex) {
+    let props = with_pending_calls(|calls| {
+        calls
+            .borrow_mut()
+            .props
+            .slab::<P>(index.slab)
+            .take(index.value)
+    });
     drop(props);
 }
 
@@ -131,24 +153,37 @@ impl<P> PropSlab<P> {
 /// Pending props are stored by value so a declaration that is skipped as
 /// unchanged never allocates.
 #[derive(Default)]
-struct PropSlabs(FxHashMap<TypeId, Box<dyn Any>>);
+struct PropSlabs {
+    by_type: FxHashMap<TypeId, u32>,
+    storage: Vec<Box<dyn Any>>,
+}
 
 impl PropSlabs {
-    fn slab<P: Prop>(&mut self) -> &mut PropSlab<P> {
+    fn insert<P: Prop>(&mut self, props: P) -> PropIndex {
         fn create<P: 'static>() -> Box<dyn Any> {
             Box::new(PropSlab::<P> {
                 values: Vec::new(),
                 free: Vec::new(),
             })
         }
-        self.erased(TypeId::of::<P>(), create::<P>)
+        let slab = self.index_for(TypeId::of::<P>(), create::<P>);
+        let value = self.slab::<P>(slab).insert(props);
+        PropIndex { slab, value }
+    }
+
+    fn slab<P: Prop>(&mut self, index: u32) -> &mut PropSlab<P> {
+        self.storage[index as usize]
             .downcast_mut()
             .expect("prop slab type")
     }
 
     #[inline(never)]
-    fn erased(&mut self, type_id: TypeId, create: fn() -> Box<dyn Any>) -> &mut dyn Any {
-        self.0.entry(type_id).or_insert_with(create).as_mut()
+    fn index_for(&mut self, type_id: TypeId, create: fn() -> Box<dyn Any>) -> u32 {
+        *self.by_type.entry(type_id).or_insert_with(|| {
+            let index = u32::try_from(self.storage.len()).expect("prop slab capacity exhausted");
+            self.storage.push(create());
+            index
+        })
     }
 }
 
@@ -314,7 +349,8 @@ impl<P: Prop> ComponentCall<P> {
             self.configure(property, update);
             return;
         }
-        update(props.slab::<P>().get_mut(configuration.props.index));
+        let index = configuration.props.index;
+        update(props.slab::<P>(index.slab).get_mut(index.value));
     }
 
     /// Materialize a property in this call's declaration scope before execution.
@@ -433,7 +469,8 @@ impl<'a, P: Prop> ConfigurationGuard<'a, P> {
         let configuration = pending_entry(entries, id)
             .and_then(|entry| entry.configuration.take())
             .unwrap_or_else(|| panic!("component call {} is no longer Pending", id.serial));
-        let props = props.slab::<P>().lend(configuration.props.index);
+        let index = configuration.props.index;
+        let props = props.slab::<P>(index.slab).lend(index.value);
         Self {
             calls,
             id,
@@ -457,12 +494,13 @@ impl<P: Prop> Drop for ConfigurationGuard<'_, P> {
         let index = configuration.props.index;
         if let Some(entry) = pending_entry(entries, self.id) {
             entry.configuration = Some(configuration);
-            props
-                .slab::<P>()
-                .restore(index, self.props.take().expect("active configuration"));
+            props.slab::<P>(index.slab).restore(
+                index.value,
+                self.props.take().expect("active configuration"),
+            );
         } else if *epoch == self.epoch {
             // The call was committed or abandoned while detached.
-            props.slab::<P>().release(index);
+            props.slab::<P>(index.slab).release(index.value);
         }
         drop(pending);
     }
@@ -477,9 +515,7 @@ pub fn register_component_call<P: Prop>(
 ) -> ComponentCall<P> {
     let mut props = Some(props);
     let (session, id) = register_call(name, component_type_id, &mut |slabs| PropsSlot {
-        index: slabs
-            .slab::<P>()
-            .insert(props.take().expect("props inserted once")),
+        index: slabs.insert(props.take().expect("props inserted once")),
         execute: execute_pending::<P>,
         discard: discard_pending::<P>,
     });
