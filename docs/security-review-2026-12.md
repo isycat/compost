@@ -41,6 +41,10 @@ The CLI checks covered 19 distinct cases across the profiler, worker lifetime an
 
 ## Dependency evidence
 
+The vendored Glyphon review traced both raw byte uploads in `viewport.rs` and `text_render.rs`. The current C-layout viewport consists of four initialized 32-bit words. Its glyph instance contains 28 bytes of four-byte-aligned scalars and arrays with no gaps. This inspection covers the current upload layouts only.
+
+The vendored Cosmic Text fork calls `fontdb::Database::make_shared_face_data` for file-backed fonts. This retains a mapping beyond the loading call. Embedded fonts already backed by owned bytes take a separate path. The file-backed path relies on the underlying file staying stable while mapped. Follow-up review should distinguish system-owned font files from application-provided writable files and check sharing across faces and weights before changing storage. No file mutation test was performed. [fontdb 0.24 safety contract](https://docs.rs/fontdb/0.24.0/fontdb/struct.Database.html#method.make_shared_face_data)
+
 The OSV batch query used each registry package’s exact name and version on 14 December 2026. The release workspace contained 891 registry package/version pairs, the core archive 402, and the macro archive five. Across all three lockfiles there were 903 distinct pairs and 17 matching packages. The remediation workspace had 894 pairs and 12 matching packages. Some matches are maintenance notices or aliases of the same advisory. Workspace lockfiles include optional features and non-host targets.
 
 The scan does not identify unpublished vulnerabilities or cover modified path dependencies by crates.io version. In particular, vendored platform and text-rendering forks need separate upstream comparison. For repeat checks use the release archives’ own lockfiles as well as the workspace lockfile. [RustSec](https://rustsec.org/) · [OSV batch API](https://google.github.io/osv.dev/post-v1-querybatch/)
