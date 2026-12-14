@@ -31,9 +31,8 @@ fn contour(index: u32, mask: Instance) -> vec2f {
 @vertex
 fn vs_main(@builtin(vertex_index) vertex: u32, mask: Instance) -> @builtin(position) vec4f {
     var point = mask.bounds.zw * 0.5;
-    let part = vertex % 3u;
-    if part != 0u {
-        point = contour(vertex / 3u + part - 1u, mask);
+    if vertex != 0u {
+        point = contour(vertex - 1u, mask);
     }
     let pixel = mask.bounds.xy + point;
     return vec4f(pixel / mask.viewport * vec2f(2, -2) + vec2f(-1, 1), 0, 1);
