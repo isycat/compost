@@ -69,6 +69,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - uses: ./.github/actions/setup-compost
+        with:
+          tools: rust-script,cargo-nextest,cargo-packager
       - name: Verify packaged sources and scaffolds
         env:
           XDG_RUNTIME_DIR: ${{ runner.temp }}
