@@ -20,11 +20,15 @@ pub(super) fn load(bitmap: PokeSpriteBitmap) -> Option<(ImageData, bool)> {
         PokeSpriteBitmap::Cdn(bytes) => (bytes, true),
         PokeSpriteBitmap::Champion(bytes) => (bytes, false),
     };
-    let resource = match entries.iter().position(|(stored, _)| match (*stored, bitmap) {
-        (PokeSpriteBitmap::Cdn(left), PokeSpriteBitmap::Cdn(right))
-        | (PokeSpriteBitmap::Champion(left), PokeSpriteBitmap::Champion(right)) => std::ptr::eq(left, right),
-        _ => false,
-    }) {
+    let resource = match entries
+        .iter()
+        .position(|(stored, _)| match (*stored, bitmap) {
+            (PokeSpriteBitmap::Cdn(left), PokeSpriteBitmap::Cdn(right))
+            | (PokeSpriteBitmap::Champion(left), PokeSpriteBitmap::Champion(right)) => {
+                std::ptr::eq(left, right)
+            }
+            _ => false,
+        }) {
         Some(index) => entries.remove(index)?.1,
         None => {
             if cdn {
@@ -53,7 +57,9 @@ fn decode_sprite(bytes: Bytes) -> io::Result<ImageData> {
 }
 
 fn decode(bytes: &[u8], strip: bool) -> io::Result<ImageData> {
-    let mut image = image::load_from_memory(bytes).map_err(io::Error::other)?.into_rgba8();
+    let mut image = image::load_from_memory(bytes)
+        .map_err(io::Error::other)?
+        .into_rgba8();
     let (width, height) = image.dimensions();
     if strip {
         strip_outline(image.as_mut(), width as usize, height as usize);
@@ -82,13 +88,17 @@ fn strip_outline(rgba: &mut [u8], width: usize, height: usize) {
             || (index >= width && removed[index - width])
             || (index + width < pixels.len() && removed[index + width])
     };
-    let mut removed: Vec<_> = pixels.iter()
+    let mut removed: Vec<_> = pixels
+        .iter()
         .map(|px| px[3] == 0 || (px[3] < 255 && lightness(px) >= 250))
         .collect();
     let mut layer = Vec::new();
     for _ in 0..4 {
         layer.clear();
-        layer.extend((0..pixels.len()).filter(|&i| !removed[i] && lightness(&pixels[i]) >= 235 && touches(i, &removed)));
+        layer.extend(
+            (0..pixels.len())
+                .filter(|&i| !removed[i] && lightness(&pixels[i]) >= 235 && touches(i, &removed)),
+        );
         if layer.is_empty() {
             break;
         }
@@ -96,7 +106,9 @@ fn strip_outline(rgba: &mut [u8], width: usize, height: usize) {
             removed[i] = true;
         }
     }
-    let edge: Vec<_> = (0..pixels.len()).map(|i| !removed[i] && touches(i, &removed)).collect();
+    let edge: Vec<_> = (0..pixels.len())
+        .map(|i| !removed[i] && touches(i, &removed))
+        .collect();
     for i in 0..pixels.len() {
         if removed[i] {
             pixels[i] = [0; 4];
@@ -117,7 +129,13 @@ fn strip_outline(rgba: &mut [u8], width: usize, height: usize) {
             }
             if count > 0 {
                 let art = art.map(|sum| sum / count as f32);
-                let darkest = if art[0] <= art[1] && art[0] <= art[2] { 0 } else if art[1] <= art[2] { 1 } else { 2 };
+                let darkest = if art[0] <= art[1] && art[0] <= art[2] {
+                    0
+                } else if art[1] <= art[2] {
+                    1
+                } else {
+                    2
+                };
                 let contrast = 255.0 - art[darkest];
                 let coverage = (255.0 - f32::from(pixels[i][darkest])) / contrast;
                 if contrast >= 40.0 && coverage < 1.0 {
@@ -126,7 +144,11 @@ fn strip_outline(rgba: &mut [u8], width: usize, height: usize) {
                     // Store the nearest straight-alpha representation of the recovered premultiplied edge.
                     let [r, g, b] = art.map(|channel| {
                         let premul = (channel * alpha / 255.0).round();
-                        if rounded_alpha == 0 { 0 } else { (premul * 255.0 / f32::from(rounded_alpha)).round() as u8 }
+                        if rounded_alpha == 0 {
+                            0
+                        } else {
+                            (premul * 255.0 / f32::from(rounded_alpha)).round() as u8
+                        }
                     });
                     pixels[i] = [r, g, b, rounded_alpha];
                 }

@@ -144,8 +144,9 @@ impl DrawModifierNode for BorderModifierNode {
 mod tests {
     use compost_foundation::modifier::ModifierExt as _;
     use compost_ui::{
-        Modifier, State, compost, remember,
+        Modifier, State, compost,
         modifier::ModifierCapabilityExt as _,
+        remember,
         testing::{TestProbe, UiTest},
     };
 
@@ -219,7 +220,10 @@ mod tests {
         observed.get().opacity.expect("fixture state").set(0.0);
         renderer.frames(3);
         let invisible = renderer.read_pixels();
-        assert_eq!(invisible, half_opacity, "the only child lies outside the isolated layer");
+        assert_eq!(
+            invisible, half_opacity,
+            "the only child lies outside the isolated layer"
+        );
         observed.get().opacity.expect("fixture state").set(1.0);
         renderer.frames(3);
         let visible = renderer.read_pixels();
@@ -255,18 +259,32 @@ mod tests {
                 .viewport(80, 56)
                 .rendered(crate::CompostComponents)
                 .content(move || {
-                    boxed().modifier(Modifier::new().fill_max_size().background(underlay)).children(move || {
-                        let bounds = Modifier::new().offset(Dp(16.0), Dp(14.0)).size(Dp(40.0), Dp(24.0));
-                        let layer = if background_before {
-                            bounds.background(Color::GREEN).alpha(0.5)
-                        } else {
-                            bounds.alpha(0.5).background(Color::GREEN)
-                        };
-                        boxed().modifier(layer).children(|| {
-                            boxed().modifier(Modifier::new().offset(Dp(2.0), Dp(2.0)).size(Dp(24.0), Dp(16.0)).background(Color::RED));
-                            boxed().modifier(Modifier::new().offset(Dp(14.0), Dp(2.0)).size(Dp(24.0), Dp(16.0)).background(Color::BLUE));
+                    boxed()
+                        .modifier(Modifier::new().fill_max_size().background(underlay))
+                        .children(move || {
+                            let bounds = Modifier::new()
+                                .offset(Dp(16.0), Dp(14.0))
+                                .size(Dp(40.0), Dp(24.0));
+                            let layer = if background_before {
+                                bounds.background(Color::GREEN).alpha(0.5)
+                            } else {
+                                bounds.alpha(0.5).background(Color::GREEN)
+                            };
+                            boxed().modifier(layer).children(|| {
+                                boxed().modifier(
+                                    Modifier::new()
+                                        .offset(Dp(2.0), Dp(2.0))
+                                        .size(Dp(24.0), Dp(16.0))
+                                        .background(Color::RED),
+                                );
+                                boxed().modifier(
+                                    Modifier::new()
+                                        .offset(Dp(14.0), Dp(2.0))
+                                        .size(Dp(24.0), Dp(16.0))
+                                        .background(Color::BLUE),
+                                );
+                            });
                         });
-                    });
                 });
             ui.frame();
             let rgba = ui.read_pixels();
@@ -378,7 +396,8 @@ mod tests {
             .content(|| {
                 boxed()
                     .modifier(
-                        Modifier::new().fill_max_size()
+                        Modifier::new()
+                            .fill_max_size()
                             .background(Color::RED)
                             .clip_shape(Shape::Ellipse)
                             .background(Color::GREEN)

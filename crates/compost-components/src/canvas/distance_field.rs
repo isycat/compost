@@ -4,8 +4,9 @@ use compost_ui::{Color, RuntimeSession, time::Instant};
 use glyphon::{CacheKey, FontSystem, SwashCache, SwashContent};
 use tiny_skia::{Point, Transform};
 
-use super::MeasuredText;
 use crate::image::ImageData;
+
+use super::MeasuredText;
 
 mod field;
 

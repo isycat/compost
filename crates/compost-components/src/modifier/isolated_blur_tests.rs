@@ -33,10 +33,17 @@ fn fixture(radius: State<Dp>, clipped: bool) {
 fn isolated_blur_spreads_the_composited_subtree_without_sampling_the_backdrop() {
     let pixel = |pixels: &[u8], x: usize, y: usize| {
         let start = (y * 80 + x) * 4;
-        [pixels[start], pixels[start + 1], pixels[start + 2], pixels[start + 3]]
+        [
+            pixels[start],
+            pixels[start + 1],
+            pixels[start + 2],
+            pixels[start + 3],
+        ]
     };
     for clipped in [false, true] {
-        let session = UiTest::new().viewport(80, 68).rendered(crate::CompostComponents);
+        let session = UiTest::new()
+            .viewport(80, 68)
+            .rendered(crate::CompostComponents);
         let radius = session.state(Dp(8.0));
         let mut session = session.content(|| fixture(radius, clipped));
         session.frame();
@@ -60,28 +67,54 @@ fn isolated_blur_spreads_the_composited_subtree_without_sampling_the_backdrop() 
 
 #[compost]
 fn layered_content(position: State<Dp>, color: State<Color>, radius: State<Dp>) {
-    boxed().modifier(Modifier::new().fill_max_size().background(Color::BLACK)).children(move || {
-        boxed().modifier(Modifier::new().offset(position.get(), Dp(10.0))
-            .size(Dp(8.0), Dp(8.0)).background(color.get()));
-        boxed().modifier(Modifier::new().offset(Dp(54.0), Dp(10.0))
-            .size(Dp(12.0), Dp(12.0)).blur_unbounded(radius.get()).background(Color::BLUE));
-    });
+    boxed()
+        .modifier(Modifier::new().fill_max_size().background(Color::BLACK))
+        .children(move || {
+            boxed().modifier(
+                Modifier::new()
+                    .offset(position.get(), Dp(10.0))
+                    .size(Dp(8.0), Dp(8.0))
+                    .background(color.get()),
+            );
+            boxed().modifier(
+                Modifier::new()
+                    .offset(Dp(54.0), Dp(10.0))
+                    .size(Dp(12.0), Dp(12.0))
+                    .blur_unbounded(radius.get())
+                    .background(Color::BLUE),
+            );
+        });
 }
 
 #[test]
 fn changes_outside_and_under_a_blurred_layer_match_fresh_frames() {
-    fn setup(x: Dp, tint: Color, blur: Dp) -> (UiTest<'static>, State<Dp>, State<Color>, State<Dp>) {
-        let session = UiTest::new().viewport(96, 42).rendered(crate::CompostComponents);
+    fn setup(
+        x: Dp,
+        tint: Color,
+        blur: Dp,
+    ) -> (UiTest<'static>, State<Dp>, State<Color>, State<Dp>) {
+        let session = UiTest::new()
+            .viewport(96, 42)
+            .rendered(crate::CompostComponents);
         let position = session.state(x);
         let color = session.state(tint);
         let radius = session.state(blur);
-        (session.content(move || layered_content(position, color, radius)), position, color, radius)
+        (
+            session.content(move || layered_content(position, color, radius)),
+            position,
+            color,
+            radius,
+        )
     }
 
     let (mut retained, position, color, radius) = setup(Dp(4.0), Color::RED, Dp(4.0));
     retained.frame();
     let initial = retained.read_pixels();
-    for (x, tint, blur) in [(4.0, Color::GREEN, 4.0), (50.0, Color::RED, 4.0), (50.0, Color::RED, 8.0)] {
+    for (x, tint, blur) in [
+        (4.0, Color::GREEN, 4.0),
+        (50.0, Color::RED, 4.0),
+        (50.0, Color::RED, 8.0),
+    ] {
         retained.run(|| {
             position.set_if_changed(Dp(x));
             color.set_if_changed(tint);

@@ -515,7 +515,15 @@ mod tests {
             let info = layout.measure_info();
             assert_eq!(info.size, [161, 54]);
             assert_eq!(info.first_baseline, 44.390625);
-            assert_eq!(layout.selection_layout().layout_runs().next().unwrap().line_y, 44.390625);
+            assert_eq!(
+                layout
+                    .selection_layout()
+                    .layout_runs()
+                    .next()
+                    .unwrap()
+                    .line_y,
+                44.390625
+            );
         });
     }
 

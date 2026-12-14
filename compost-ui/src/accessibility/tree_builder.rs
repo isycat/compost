@@ -13,8 +13,8 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use crate::{
     accessibility::{AccessibilityId, StoredSemantics},
     component_tree::{
-        ComponentNodeMetaDatas, ComponentNodeTree, NodeRole, blocked_by_modal,
-        layer_ancestors, layer_order_prefix, sibling_index,
+        ComponentNodeMetaDatas, ComponentNodeTree, NodeRole, blocked_by_modal, layer_ancestors,
+        layer_order_prefix, sibling_index,
     },
     focus::{FocusOwner, bind_focus_owner},
     px::PxPosition,
@@ -511,8 +511,8 @@ fn build_node(
         // AccessKit uses the value of static text when deriving an ancestor's name.
         let label_as_value = (node.role() == accesskit::Role::Label
             && accessibility_node.value.is_none())
-            .then(|| accessibility_node.label.clone())
-            .flatten();
+        .then(|| accessibility_node.label.clone())
+        .flatten();
         if let Some(label) = accessibility_node.label {
             node.set_label(label);
         }
@@ -681,12 +681,16 @@ fn semantic_bounds(
     let metadata = metadatas.get(&node_id)?;
     let origin = metadata.abs_position?;
     let size = metadata.computed_data?;
-    let transform = metadata.local_to_window.unwrap_or_else(||
-        crate::LocalToWindow::new(1.0, origin).expect("finite layout position"));
+    let transform = metadata
+        .local_to_window
+        .unwrap_or_else(|| crate::LocalToWindow::new(1.0, origin).expect("finite layout position"));
     let mut local = crate::FloatRect::from_position_size(PxPosition::ZERO, size.into());
-    if let Some(padding) = metadata.accessibility.as_ref()
+    if let Some(padding) = metadata
+        .accessibility
+        .as_ref()
         .and_then(StoredSemantics::extended)
-        .and_then(|node| node.bounds_padding) {
+        .and_then(|node| node.bounds_padding)
+    {
         local.x -= padding.left.to_f32();
         local.y -= padding.top.to_f32();
         local.width += (padding.left + padding.right).to_f32();
@@ -759,17 +763,26 @@ fn clipped_semantic_bounds(
         let Some(metadata) = metadatas.get(&ancestor) else {
             continue;
         };
-        let Some(origin) = metadata.abs_position else { continue };
+        let Some(origin) = metadata.abs_position else {
+            continue;
+        };
         let transform = metadata.local_to_window.unwrap_or_else(|| {
             crate::LocalToWindow::new(1.0, origin).expect("unit scale is a valid transform")
         });
-        for clip in metadata.clip_region().into_iter().chain(metadata.nested_clips()) {
-            bounds = intersect(bounds, accesskit_rect(transform.map_rect(crate::FloatRect {
-                x: clip.position.x,
-                y: clip.position.y,
-                width: clip.size[0],
-                height: clip.size[1],
-            })));
+        for clip in metadata
+            .clip_region()
+            .into_iter()
+            .chain(metadata.nested_clips())
+        {
+            bounds = intersect(
+                bounds,
+                accesskit_rect(transform.map_rect(crate::FloatRect {
+                    x: clip.position.x,
+                    y: clip.position.y,
+                    width: clip.size[0],
+                    height: clip.size[1],
+                })),
+            );
         }
     }
     bounds
@@ -1234,12 +1247,25 @@ mod tests {
         let child = append_node(&mut tree, &mut metadatas, Some(root), Some(semantics));
         let metadata = metadatas.get_mut(&child).unwrap();
         metadata.abs_position = Some(PxPosition::ZERO);
-        metadata.computed_data = Some(ComputedData { width: crate::Px(320), height: crate::Px(44) });
-        metadata.event_clip_bounds = Some(crate::FloatRect { x: 0.0, y: 0.0, width: 320.0, height: 48.0 });
+        metadata.computed_data = Some(ComputedData {
+            width: crate::Px(320),
+            height: crate::Px(44),
+        });
+        metadata.event_clip_bounds = Some(crate::FloatRect {
+            x: 0.0,
+            y: 0.0,
+            width: 320.0,
+            height: 48.0,
+        });
 
         assert_eq!(
             semantic_bounds(&tree, &metadatas, child),
-            Some(Rect { x0: 0.0, y0: 0.0, x1: 320.0, y1: 44.0 }),
+            Some(Rect {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 320.0,
+                y1: 44.0
+            }),
         );
     }
 
@@ -1522,7 +1548,11 @@ mod tests {
             &mut tree,
             &mut metadatas,
             Some(button),
-            Some(AccessibilityNode::new().with_role(Role::Label).with_label("Continue")),
+            Some(
+                AccessibilityNode::new()
+                    .with_role(Role::Label)
+                    .with_label("Continue"),
+            ),
         );
 
         let update = build_tree_update(&tree, &metadatas, root, None, None)

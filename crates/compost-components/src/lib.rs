@@ -49,8 +49,8 @@
 // so auto traits resolve without falling back to the depth guard.
 #![recursion_limit = "512"]
 
-mod animation;
 pub mod animated_visibility;
+mod animation;
 pub mod boxed;
 pub mod canvas;
 pub mod column;

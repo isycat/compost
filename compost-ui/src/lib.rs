@@ -73,12 +73,12 @@ pub mod layout;
 mod layout_policy_tests;
 pub mod modifier;
 pub mod nested_scroll;
+pub mod owned_dialog;
 pub(crate) mod pipeline_cache;
 mod pipeline_context;
 pub mod platform_view;
 pub mod plugin;
 pub mod popup;
-pub mod owned_dialog;
 #[cfg(test)]
 mod popup_tests;
 #[cfg(feature = "profiling")]

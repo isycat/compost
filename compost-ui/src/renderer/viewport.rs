@@ -12,7 +12,12 @@ pub(super) struct SurfaceViewport {
 
 impl SurfaceViewport {
     pub(super) fn physical(size: Size) -> Self {
-        Self { scene: size, raster: size, layer: size, origin: PhysicalPosition::new(0, 0) }
+        Self {
+            scene: size,
+            raster: size,
+            layer: size,
+            origin: PhysicalPosition::new(0, 0),
+        }
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
@@ -26,10 +31,15 @@ impl SurfaceViewport {
             let end = i64::from(outer) - i64::from(client) - i64::from(start);
             let peer_round = |value: f64| (value - 0.5).ceil();
             let leading = peer_round(f64::from(start) / scale);
-            let logical = peer_round(f64::from(outer) / scale) - leading - peer_round(end as f64 / scale);
+            let logical =
+                peer_round(f64::from(outer) / scale) - leading - peer_round(end as f64 / scale);
             let pixels = (logical as f32) * scale as f32;
             let fraction = pixels.fract();
-            let adjusted = if fraction > 0.4 && fraction < 0.6 { logical + 1.0 } else { logical };
+            let adjusted = if fraction > 0.4 && fraction < 0.6 {
+                logical + 1.0
+            } else {
+                logical
+            };
             (
                 pixels.round().max(1.0) as u32,
                 pixels.max(1.0) as u32,
@@ -50,12 +60,18 @@ impl SurfaceViewport {
     pub(super) fn for_window(window: Option<&winit::window::Window>, size: Size) -> Self {
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         if let Some(window) = window
-            && size.width != 0 && size.height != 0
+            && size.width != 0
+            && size.height != 0
             && window.scale_factor().fract() != 0.0
             && let (Ok(outer), Ok(inner)) = (window.outer_position(), window.inner_position())
         {
             let inset = PhysicalPosition::new(inner.x - outer.x, inner.y - outer.y);
-            return Self::from_logical_frame(window.outer_size(), size, inset, window.scale_factor());
+            return Self::from_logical_frame(
+                window.outer_size(),
+                size,
+                inset,
+                window.scale_factor(),
+            );
         }
         let _ = window;
         Self::physical(size)
@@ -69,7 +85,10 @@ mod tests {
     #[test]
     fn fractional_frame_insets_preserve_distinct_scene_raster_and_layer_extents() {
         let viewport = SurfaceViewport::from_logical_frame(
-            Size::new(1800, 1200), Size::new(1778, 1144), PhysicalPosition::new(11, 45), 1.5,
+            Size::new(1800, 1200),
+            Size::new(1778, 1144),
+            PhysicalPosition::new(11, 45),
+            1.5,
         );
         assert_eq!(viewport.scene, Size::new(1779, 1145));
         assert_eq!(viewport.raster, Size::new(1779, 1144));

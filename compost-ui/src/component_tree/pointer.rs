@@ -134,9 +134,10 @@ fn popup_contains(metadatas: &ComponentNodeMetaDatas, popup: NodeId, position: P
                 .zip(metadata.computed_data)
                 .is_some_and(|(transform, size)| {
                     crate::FloatRect::from_position_size(
-                            PxPosition::ZERO,
-                            PxSize::new(size.width, size.height),
-                        ).contains(transform.inverse_point(position))
+                        PxPosition::ZERO,
+                        PxSize::new(size.width, size.height),
+                    )
+                    .contains(transform.inverse_point(position))
                 })
     })
 }
@@ -343,13 +344,11 @@ impl PointerIndex {
                     | OrderedModifierAction::PointerPreviewInput(_)
                     | OrderedModifierAction::PointerInput(_)
                     | OrderedModifierAction::PointerFinalInput(_) => {
-                        let rect =
-                            context.local_to_window.at(position)
-                                .map_rect(crate::FloatRect::from_position_size(
-                                    PxPosition::ZERO,
-                                    size,
-                                ))
-                                .outward();
+                        let rect = context
+                            .local_to_window
+                            .at(position)
+                            .map_rect(crate::FloatRect::from_position_size(PxPosition::ZERO, size))
+                            .outward();
                         bounds = Some(bounds.map_or(rect, |bounds| bounds.union(&rect)));
                     }
                     _ => {}
@@ -598,8 +597,8 @@ fn has_pointer_input(tree: &ComponentNodeTree, id: NodeId) -> bool {
 mod tests {
 
     use crate::{
-        ComputedData, Constraint, CursorEventContent, LayoutResult, Modifier, Px, PxPosition, State,
-        compost,
+        ComputedData, Constraint, CursorEventContent, LayoutResult, Modifier, Px, PxPosition,
+        State, compost,
         layout::{MeasureScope, layout},
         modifier::{LayoutPolicy, PlacementModifierNode, PointerInputModifierNode},
         remember,
@@ -636,7 +635,10 @@ mod tests {
     impl PointerInputModifierNode for RecordPointerMove {
         fn on_pointer_input(&self, input: crate::PointerInput<'_>) {
             if let Some(position) = input.cursor_position_rel
-                && input.pointer_changes.iter().any(|change| matches!(change.content, CursorEventContent::Moved(_)))
+                && input
+                    .pointer_changes
+                    .iter()
+                    .any(|change| matches!(change.content, CursorEventContent::Moved(_)))
             {
                 self.1.with_mut(|samples| samples.push((self.0, position)));
             }
@@ -697,14 +699,16 @@ mod tests {
         ui.frames(3);
         let mut moving = changes.get();
         moving.sort_by_key(|sample| sample.0);
-        assert_eq!(moving, [(false, cursor), (true, PxPosition::new(Px(40), Px(50)))]);
+        assert_eq!(
+            moving,
+            [(false, cursor), (true, PxPosition::new(Px(40), Px(50)))]
+        );
     }
 
     #[compost]
     fn hover_target(overlay: bool, changes: PointerSamples) {
-        layout(PointerBox).modifier(
-            Modifier::new().push_pointer_input(RecordPointerMove(overlay, changes)),
-        );
+        layout(PointerBox)
+            .modifier(Modifier::new().push_pointer_input(RecordPointerMove(overlay, changes)));
     }
 
     #[compost]
@@ -758,7 +762,11 @@ mod tests {
                         if event.is_cancelled() {
                             return;
                         }
-                        if event.changes.iter().any(|change| matches!(change.content, CursorEventContent::Pressed(_))) {
+                        if event
+                            .changes
+                            .iter()
+                            .any(|change| matches!(change.content, CursorEventContent::Pressed(_)))
+                        {
                             passes.with_mut(|entries| entries.push((inner, pass)));
                         }
                     }
@@ -947,7 +955,9 @@ mod tests {
                                 .await
                             {
                                 crate::GestureEnd::Released(up) => {
-                                    probe.released.with_mut(|releases| releases.push(up.content));
+                                    probe
+                                        .released
+                                        .with_mut(|releases| releases.push(up.content));
                                 }
                                 crate::GestureEnd::Cancelled => return,
                             }
@@ -958,7 +968,9 @@ mod tests {
                     let navigation = navigation.clone();
                     async move {
                         loop {
-                            let event = scope.await_pointer_event(crate::PointerEventPass::Initial).await;
+                            let event = scope
+                                .await_pointer_event(crate::PointerEventPass::Initial)
+                                .await;
                             if event.is_cancelled() {
                                 return;
                             }
@@ -1035,7 +1047,10 @@ mod tests {
 
         session.pointer_release(pointer, outside, Left);
         session.frame();
-        assert_eq!(probe.released.get(), vec![CursorEventContent::Released(Left)]);
+        assert_eq!(
+            probe.released.get(),
+            vec![CursorEventContent::Released(Left)]
+        );
     }
 
     #[test]

@@ -144,23 +144,24 @@ impl ShapePipeline {
                 })
             };
         let pipeline = create_pipeline("fs_main", &[]);
-        let sampled_shadow = (gpu.scene_blend_space() == compost_ui::render::SceneBlendSpace::Linear).then(|| {
-            let scene_layout = gpu.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                }],
-                label: Some("Shape Scene Layout"),
+        let sampled_shadow =
+            (gpu.scene_blend_space() == compost_ui::render::SceneBlendSpace::Linear).then(|| {
+                let scene_layout = gpu.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    entries: &[wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    }],
+                    label: Some("Shape Scene Layout"),
+                });
+                let pipeline = create_pipeline("fs_srgb_shadow", &[Some(&scene_layout)]);
+                (pipeline, scene_layout)
             });
-            let pipeline = create_pipeline("fs_srgb_shadow", &[Some(&scene_layout)]);
-            (pipeline, scene_layout)
-        });
 
         let shared_quad = SharedQuad::get(gpu);
 

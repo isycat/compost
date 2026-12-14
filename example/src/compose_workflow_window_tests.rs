@@ -4,12 +4,14 @@ use compost_components::{
     column::column,
     md3::{button::button, text::text, theme::material_theme},
 };
-use compost_ui::{MOUSE_POINTER_ID, PressKeyEventType, PxPosition, testing::UiTest, winit::keyboard::NamedKey};
+use compost_ui::{
+    MOUSE_POINTER_ID, PressKeyEventType, PxPosition, testing::UiTest, winit::keyboard::NamedKey,
+};
 
 use super::{
-    DotaAppError, DotaScoringWeights, DotaTrainingPresentation, HeroTabSelection,
-    dota_api_keys, dota_evaluator_settings, dota_halp, dota_theme, draft_portrait,
-    hero_grid_portrait, poke_tv_window,
+    DotaAppError, DotaScoringWeights, DotaTrainingPresentation, HeroTabSelection, dota_api_keys,
+    dota_evaluator_settings, dota_halp, dota_theme, draft_portrait, hero_grid_portrait,
+    poke_tv_window,
 };
 
 pub(super) type DatabaseScrollProbe = compost_ui::testing::TestProbe<
@@ -35,16 +37,19 @@ fn poke_database_keeps_twelve_successive_wheel_notches_at_two_cursor_positions()
             .find_map(|(_, node)| {
                 (node.role() == compost_ui::accesskit::Role::Label
                     && node.label() == Some("Aerodactyl"))
-                    .then(|| node.bounds())
-                    .flatten()
-                    .filter(|bounds| bounds.x0 < 200.0)
-                    .map(|bounds| bounds.y0)
+                .then(|| node.bounds())
+                .flatten()
+                .filter(|bounds| bounds.x0 < 200.0)
+                .map(|bounds| bounds.y0)
             })
             .expect("Aerodactyl result row label is visible across the replay")
     };
     for (y, hover_frames) in [(600.0, 2), (600.0, 24), (660.0, 24)] {
         let probe = DatabaseScrollProbe::default();
-        let mut ui = UiTest::new().viewport(1778, 1144).scale_factor(1.5).record_scene()
+        let mut ui = UiTest::new()
+            .viewport(1778, 1144)
+            .scale_factor(1.5)
+            .record_scene()
             .content(|| {
                 poke_database_scroll_root(probe.clone());
             });
@@ -62,21 +67,41 @@ fn poke_database_keeps_twelve_successive_wheel_notches_at_two_cursor_positions()
             let initial = ui.run(|| viewport.with(|v| v.child_position().y));
             let label_origin = column_marker(&ui);
             for (step, expected) in reference.into_iter().enumerate() {
-                ui.pointer_scroll_event(MOUSE_POINTER_ID, point, ScrollEventContent {
-                    delta_x: 0.0,
-                    delta_y: direction,
-                    unit: ScrollDeltaUnit::Line,
-                    source: ScrollEventSource::Wheel,
-                });
+                ui.pointer_scroll_event(
+                    MOUSE_POINTER_ID,
+                    point,
+                    ScrollEventContent {
+                        delta_x: 0.0,
+                        delta_y: direction,
+                        unit: ScrollDeltaUnit::Line,
+                        source: ScrollEventSource::Wheel,
+                    },
+                );
                 ui.frames(1);
                 let position = ui.run(|| viewport.with(|v| v.child_position().y));
-                assert_eq!((position - initial).abs().round() as i32, expected, "cursor {y}, hover {hover_frames} frames, direction {direction}");
-                let expected_label = if direction > 0.0 && step == 10 { 350 } else { expected };
-                assert_eq!((column_marker(&ui) - label_origin).abs(), f64::from(expected_label), "cursor {y}, hover {hover_frames} frames, direction {direction}, notch {}", step + 1);
+                assert_eq!(
+                    (position - initial).abs().round() as i32,
+                    expected,
+                    "cursor {y}, hover {hover_frames} frames, direction {direction}"
+                );
+                let expected_label = if direction > 0.0 && step == 10 {
+                    350
+                } else {
+                    expected
+                };
+                assert_eq!(
+                    (column_marker(&ui) - label_origin).abs(),
+                    f64::from(expected_label),
+                    "cursor {y}, hover {hover_frames} frames, direction {direction}, notch {}",
+                    step + 1
+                );
             }
             for expected_label in [409, 434, 459, 484, 509, 521] {
                 ui.frames(1);
-                assert_eq!((column_marker(&ui) - label_origin).abs(), f64::from(expected_label));
+                assert_eq!(
+                    (column_marker(&ui) - label_origin).abs(),
+                    f64::from(expected_label)
+                );
             }
             ui.frames(30);
             let expected_marker = if direction < 0.0 {
@@ -84,15 +109,20 @@ fn poke_database_keeps_twelve_successive_wheel_notches_at_two_cursor_positions()
             } else {
                 initial_marker
             };
-            assert_eq!(column_marker(&ui), expected_marker, "settled cursor {y}, hover {hover_frames} frames, direction {direction}");
+            assert_eq!(
+                column_marker(&ui),
+                expected_marker,
+                "settled cursor {y}, hover {hover_frames} frames, direction {direction}"
+            );
         }
     }
 }
 
 fn visible(ui: &UiTest<'_>, value: &str) -> bool {
-    ui.inspect_accessibility().expect("window tree").reading_order().any(|(_, node)| {
-        !node.is_hidden() && [node.label(), node.value()].contains(&Some(value))
-    })
+    ui.inspect_accessibility()
+        .expect("window tree")
+        .reading_order()
+        .any(|(_, node)| !node.is_hidden() && [node.label(), node.value()].contains(&Some(value)))
 }
 
 #[test]
@@ -163,10 +193,13 @@ fn draft_view_retains_an_incomplete_detection_until_an_explicit_clear() {
     })));
     ui.frames(5);
     assert!(visible(&ui, "Captain’s Mode"));
-    for incomplete in [Some(DotaDraftObservation::Snapshot(DotaDraftSnapshot {
-        mode: Some("All Pick"),
-        ..Default::default()
-    })), None] {
+    for incomplete in [
+        Some(DotaDraftObservation::Snapshot(DotaDraftSnapshot {
+            mode: Some("All Pick"),
+            ..Default::default()
+        })),
+        None,
+    ] {
         observation.set(incomplete);
         ui.frames(5);
         assert!(visible(&ui, "Captain’s Mode"));
@@ -199,7 +232,9 @@ fn the_regulation_stamp_exposes_its_original_label_and_rotated_image_bounds() {
         let semantics = view.inspect_accessibility().unwrap();
         let (_, image) = semantics
             .reading_order()
-            .find(|(_, node)| node.role() == Role::Image && node.label() == Some("Legal in Regulation m-a"))
+            .find(|(_, node)| {
+                node.role() == Role::Image && node.label() == Some("Legal in Regulation m-a")
+            })
             .expect("stamp image with its regulation label");
         let bounds = image.bounds().unwrap();
         for value in [bounds.x0, bounds.y0] {
@@ -213,9 +248,14 @@ fn the_regulation_stamp_exposes_its_original_label_and_rotated_image_bounds() {
 
 #[test]
 fn typing_from_the_database_pane_focuses_search_and_preserves_the_next_key() {
-    use compost_ui::winit::{event::ElementState, keyboard::{Key, KeyCode, KeyLocation, PhysicalKey}};
+    use compost_ui::winit::{
+        event::ElementState,
+        keyboard::{Key, KeyCode, KeyLocation, PhysicalKey},
+    };
 
-    let mut ui = UiTest::new().viewport(1200, 800).content(super::poke_window);
+    let mut ui = UiTest::new()
+        .viewport(1200, 800)
+        .content(super::poke_window);
     ui.frames(3);
     for (letter, code) in [("a", KeyCode::KeyA), ("b", KeyCode::KeyB)] {
         ui.inject_key_event(compost_ui::KeyboardEvent {
@@ -229,7 +269,9 @@ fn typing_from_the_database_pane_focuses_search_and_preserves_the_next_key() {
     }
     ui.frames(3);
     let tree = ui.inspect_accessibility().unwrap();
-    let field = tree.get(tree.focus()).expect("focused database search field");
+    let field = tree
+        .get(tree.focus())
+        .expect("focused database search field");
     assert_eq!(field.role(), compost_ui::accesskit::Role::TextInput);
     assert_eq!(field.value(), Some("ab"));
 }
@@ -267,7 +309,10 @@ fn decorated_search_uses_the_whole_field_for_focus_and_keeps_clear_independently
     assert!(query.get().is_empty());
     click_at_position(&mut ui, PxPosition::from_f32_xy(3.0, 20.0));
     ui.frames(2);
-    assert_eq!(ui.inspect_accessibility().unwrap().focus(), ui.accessibility_node("Filter").0);
+    assert_eq!(
+        ui.inspect_accessibility().unwrap().focus(),
+        ui.accessibility_node("Filter").0
+    );
     ui.inject_text("typed from the margin");
     ui.frames(2);
     assert_eq!(query.get(), "typed from the margin");
@@ -277,22 +322,35 @@ fn decorated_search_uses_the_whole_field_for_focus_and_keeps_clear_independently
 fn the_pokedex_setting_label_and_switch_have_independent_hit_areas() {
     use compost_ui::accesskit::{Role, Toggled};
 
-    let mut ui = UiTest::new().viewport(1200, 800).content(super::poke_window);
+    let mut ui = UiTest::new()
+        .viewport(1200, 800)
+        .content(super::poke_window);
     ui.frames(3);
     click_at_fraction(&mut ui, "Settings", 0.5);
     ui.frames(3);
-    let label = ui.accessibility_node("Show Pokédex number (detail view + table column)").1.bounds().unwrap();
+    let label = ui
+        .accessibility_node("Show Pokédex number (detail view + table column)")
+        .1
+        .bounds()
+        .unwrap();
     let switch = |ui: &UiTest<'_>| {
-        ui.inspect_accessibility().unwrap().reading_order().find_map(|(_, node)| {
-            let bounds = node.bounds()?;
-            (node.role() == Role::Switch && bounds.y0 < label.y1 && bounds.y1 > label.y0)
-                .then_some((bounds, node.toggled()))
-        }).expect("switch on the Pokédex row")
+        ui.inspect_accessibility()
+            .unwrap()
+            .reading_order()
+            .find_map(|(_, node)| {
+                let bounds = node.bounds()?;
+                (node.role() == Role::Switch && bounds.y0 < label.y1 && bounds.y1 > label.y0)
+                    .then_some((bounds, node.toggled()))
+            })
+            .expect("switch on the Pokédex row")
     };
     let (track, initial) = switch(&ui);
     assert_eq!(initial, Some(Toggled::False));
     for (bounds, expected) in [(label, Toggled::False), (track, Toggled::True)] {
-        let point = PxPosition::from_f64_arr2([(bounds.x0+bounds.x1)*0.5, (bounds.y0+bounds.y1)*0.5]);
+        let point = PxPosition::from_f64_arr2([
+            (bounds.x0 + bounds.x1) * 0.5,
+            (bounds.y0 + bounds.y1) * 0.5,
+        ]);
         ui.pointer_press(MOUSE_POINTER_ID, point, PressKeyEventType::Left);
         ui.frame();
         ui.pointer_release(MOUSE_POINTER_ID, point, PressKeyEventType::Left);
@@ -303,7 +361,10 @@ fn the_pokedex_setting_label_and_switch_have_independent_hit_areas() {
 
 #[test]
 fn tv_screenshot_shortcut_shows_and_expires_the_capture_result() {
-    let mut ui = UiTest::new().viewport(1200, 800).auto_advance(false).content(poke_tv_window);
+    let mut ui = UiTest::new()
+        .viewport(1200, 800)
+        .auto_advance(false)
+        .content(poke_tv_window);
     ui.frames(3);
     ui.press_key(NamedKey::F12);
     ui.frames(2);
@@ -322,17 +383,31 @@ fn tv_overlay_and_placeholder_follow_frame_availability_independently_of_the_fra
     let frame = ui.state(None);
     let mut ui = ui.content(move || {
         material_theme().theme(super::poke_theme).child(move || {
-            super::poke_halp().initial_tv(true).tv_capture(super::PokeTvCapture {
-                has_frame: available.get(),
-                frame: Some(frame),
-                ..Default::default()
-            });
+            super::poke_halp()
+                .initial_tv(true)
+                .tv_capture(super::PokeTvCapture {
+                    has_frame: available.get(),
+                    frame: Some(frame),
+                    ..Default::default()
+                });
         });
     });
     for (has_frame, expected, absent) in [
-        (false, "Select a capture device in settings to start.", "OVERLAY READY"),
-        (true, "OVERLAY READY", "Select a capture device in settings to start."),
-        (false, "Select a capture device in settings to start.", "OVERLAY READY"),
+        (
+            false,
+            "Select a capture device in settings to start.",
+            "OVERLAY READY",
+        ),
+        (
+            true,
+            "OVERLAY READY",
+            "Select a capture device in settings to start.",
+        ),
+        (
+            false,
+            "Select a capture device in settings to start.",
+            "OVERLAY READY",
+        ),
     ] {
         available.set(has_frame);
         ui.frames(3);
@@ -346,10 +421,16 @@ fn dismissing_the_first_dota_error_presents_the_next_error() {
     let ui = UiTest::new().viewport(1200, 800).auto_advance(false);
     let queue = ui.state(vec![
         DotaAppError {
-            id: 1, source: "Draft".into(), message: "Unavailable".into(), details: Some("Fixture details".into()),
+            id: 1,
+            source: "Draft".into(),
+            message: "Unavailable".into(),
+            details: Some("Fixture details".into()),
         },
         DotaAppError {
-            id: 2, source: "Status".into(), message: "Offline".into(), details: None,
+            id: 2,
+            source: "Status".into(),
+            message: "Offline".into(),
+            details: None,
         },
     ]);
     let mut ui = ui.content(move || {
@@ -360,11 +441,16 @@ fn dismissing_the_first_dota_error_presents_the_next_error() {
     ui.frames(3);
     assert!(visible(&ui, "Draft: Unavailable\n\nFixture details"));
     let snapshot = ui.inspect_accessibility().expect("dialog semantics");
-    let (ok, _) = snapshot.reading_order().find(|(id, node)| {
-        node.role() == compost_ui::accesskit::Role::Button
-            && node.supports_action(compost_ui::accesskit::Action::Click)
-            && snapshot.subtree(*id).any(|(_, child)| child.label() == Some("OK"))
-    }).expect("dialog confirmation button");
+    let (ok, _) = snapshot
+        .reading_order()
+        .find(|(id, node)| {
+            node.role() == compost_ui::accesskit::Role::Button
+                && node.supports_action(compost_ui::accesskit::Action::Click)
+                && snapshot
+                    .subtree(*id)
+                    .any(|(_, child)| child.label() == Some("OK"))
+        })
+        .expect("dialog confirmation button");
     assert!(ui.accessibility_action(ok, compost_ui::accesskit::Action::Click));
     ui.frames(3);
     assert!(visible(&ui, "Status: Offline"));
@@ -374,18 +460,30 @@ fn dismissing_the_first_dota_error_presents_the_next_error() {
 #[test]
 fn pinned_hero_breadcrumb_ignores_transient_home_and_decodes_navigation() {
     let pinned = HeroTabSelection::pinned("Invoker", true);
-    assert!(pinned.browser_location("https://dota2protracker.com/heroes").is_none());
+    assert!(
+        pinned
+            .browser_location("https://dota2protracker.com/heroes")
+            .is_none()
+    );
     assert!(matches!(
         pinned.browser_location(" https://dota2protracker.com/hero/Queen%20of+Pain/?role=2#build "),
         Some(HeroTabSelection::Hero { hero: Some("Invoker"), name_override: Some(name), pinned: true })
             if name == "Queen of Pain"
     ));
     assert!(pinned.browser_location("about:blank").is_none());
-    assert!(pinned.browser_location("https://dota2protracker.com/hero/%ZZ").is_none());
+    assert!(
+        pinned
+            .browser_location("https://dota2protracker.com/hero/%ZZ")
+            .is_none()
+    );
 }
 
 fn click_at_fraction(ui: &mut UiTest<'_>, label: &str, fraction: f64) {
-    let bounds = ui.accessibility_node(label).1.bounds().expect("control bounds");
+    let bounds = ui
+        .accessibility_node(label)
+        .1
+        .bounds()
+        .expect("control bounds");
     let point = PxPosition::from_f32_xy(
         (bounds.x0 + (bounds.x1 - bounds.x0) * fraction) as f32,
         ((bounds.y0 + bounds.y1) / 2.0) as f32,
@@ -401,7 +499,9 @@ fn click_at_position(ui: &mut UiTest<'_>, point: PxPosition) {
 }
 
 fn slider_value(ui: &UiTest<'_>, label: &str) -> f32 {
-    slider_node(ui, label).numeric_value().expect("slider value") as f32
+    slider_node(ui, label)
+        .numeric_value()
+        .expect("slider value") as f32
 }
 
 fn slider_node(ui: &UiTest<'_>, label: &str) -> compost_ui::accesskit::Node {
@@ -434,22 +534,32 @@ fn dota_portrait_tooltips_follow_hover_independently_of_clicks_and_other_control
     let mut ui = ui.content(move || {
         material_theme().theme(dota_theme).child(move || {
             column().children(move || {
-                button().on_click(move || clicks.with_mut(|counts| counts[0] += 1))
-                    .child(|| { text("Header action"); });
-                draft_portrait().hero("Axe")
+                button()
+                    .on_click(move || clicks.with_mut(|counts| counts[0] += 1))
+                    .child(|| {
+                        text("Header action");
+                    });
+                draft_portrait()
+                    .hero("Axe")
                     .on_click(move || clicks.with_mut(|counts| counts[1] += 1));
-                hero_grid_portrait("Invoker", compost_ui::Callback::new(move || {
-                    clicks.with_mut(|counts| counts[2] += 1);
-                }));
+                hero_grid_portrait(
+                    "Invoker",
+                    compost_ui::Callback::new(move || {
+                        clicks.with_mut(|counts| counts[2] += 1);
+                    }),
+                );
             });
         });
     });
     let tooltip = |ui: &UiTest<'_>, name: &str| {
-        ui.inspect_accessibility().expect("accessibility tree").reading_order().any(|(_, node)| {
-            !node.is_hidden()
-                && node.role() == compost_ui::accesskit::Role::Label
-                && [node.label(), node.value()].contains(&Some(name))
-        })
+        ui.inspect_accessibility()
+            .expect("accessibility tree")
+            .reading_order()
+            .any(|(_, node)| {
+                !node.is_hidden()
+                    && node.role() == compost_ui::accesskit::Role::Label
+                    && [node.label(), node.value()].contains(&Some(name))
+            })
     };
     ui.frame();
 
@@ -457,8 +567,15 @@ fn dota_portrait_tooltips_follow_hover_independently_of_clicks_and_other_control
     ui.advance(Duration::from_millis(900));
     assert!(!tooltip(&ui, "Axe") && !tooltip(&ui, "Invoker"));
     let center = |ui: &UiTest<'_>, name: &str| {
-        let bounds = ui.accessibility_node(name).1.bounds().expect("portrait bounds");
-        PxPosition::from_f32_xy(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32)
+        let bounds = ui
+            .accessibility_node(name)
+            .1
+            .bounds()
+            .expect("portrait bounds");
+        PxPosition::from_f32_xy(
+            ((bounds.x0 + bounds.x1) / 2.0) as f32,
+            ((bounds.y0 + bounds.y1) / 2.0) as f32,
+        )
     };
     let axe = center(&ui, "Axe");
     let invoker = center(&ui, "Invoker");

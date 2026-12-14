@@ -64,7 +64,12 @@ impl ClipRegion {
         }
         let PxPosition { x, y } = self.position;
         Some(CircularClip {
-            inner_rect: [x + radius, y + radius, x + self.size[0] - radius, y + self.size[1] - radius],
+            inner_rect: [
+                x + radius,
+                y + radius,
+                x + self.size[0] - radius,
+                y + self.size[1] - radius,
+            ],
             radius,
         })
     }

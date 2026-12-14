@@ -1,4 +1,6 @@
-use compost_ui::{Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, render::ClipShape};
+use compost_ui::{
+    Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, render::ClipShape,
+};
 
 use crate::shape_def::{ResolvedShape, Shape};
 
@@ -17,7 +19,8 @@ pub(crate) struct BlurModifierNode(pub Dp);
 impl DrawModifierNode for BlurModifierNode {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
         let sigma_px = compost_ui::render::blur_radius_to_sigma(self.0.to_pixels_f32());
-        ctx.render_input.draw_layer(compost_ui::render::AlphaMask::Blur { sigma_px }, content);
+        ctx.render_input
+            .draw_layer(compost_ui::render::AlphaMask::Blur { sigma_px }, content);
     }
 }
 #[derive(Clone, Copy, Default)]
@@ -36,7 +39,9 @@ pub(crate) struct ShapeClipModifierNode {
 
 impl DrawModifierNode for ShapeClipModifierNode {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
-        let size = ctx.render_input.metadata_mut()
+        let size = ctx
+            .render_input
+            .metadata_mut()
             .computed_data()
             .expect("shape clip must have a measured size");
         let shape = match self.shape.resolve_for_size(size.into()) {
@@ -49,9 +54,13 @@ impl DrawModifierNode for ShapeClipModifierNode {
             },
             ResolvedShape::Ellipse => ClipShape::Ellipse,
         };
-        ctx.render_input.draw_clipped(Some(compost_ui::render::ClipRegion {
-            shape, position: compost_ui::PxPosition::ZERO,
-            size: [size.width.to_f32(), size.height.to_f32()],
-        }), content);
+        ctx.render_input.draw_clipped(
+            Some(compost_ui::render::ClipRegion {
+                shape,
+                position: compost_ui::PxPosition::ZERO,
+                size: [size.width.to_f32(), size.height.to_f32()],
+            }),
+            content,
+        );
     }
 }

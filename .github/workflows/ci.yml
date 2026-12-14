@@ -69,6 +69,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - uses: ./.github/actions/setup-compost
+        with:
+          tools: rust-script,cargo-nextest,cargo-packager
       - name: Verify packaged sources and scaffolds
         env:
           XDG_RUNTIME_DIR: ${{ runner.temp }}
@@ -120,7 +122,14 @@ jobs:
           toolchain: nightly
           cache: false
       - name: Isolate library dependency floors from the CLI
-        run: sed -i '/^    "crates\/cargo-compost",$/d' Cargo.toml
+        shell: python
+        run: |
+          from pathlib import Path
+          manifest = Path("Cargo.toml")
+          lines = manifest.read_bytes().splitlines(keepends=True)
+          members = [line for line in lines if line.strip() != b'"crates/cargo-compost",']
+          assert len(members) == len(lines) - 1
+          manifest.write_bytes(b"".join(members))
       - name: Resolve direct dependencies to their minimum versions
         run: cargo +nightly update -Z direct-minimal-versions
       - name: Check all targets
@@ -135,6 +144,8 @@ jobs:
         with:
           platforms: host,web
           tools: rust-script
+      - name: Install Binaryen
+        run: sudo apt-get install -y binaryen
       - name: Build and inspect the Web example
         run: |
           cargo compost web build --release -p example
@@ -150,6 +161,8 @@ jobs:
         with:
           platforms: host,web,ios
           tools: rust-script
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
       - name: Build and inspect the iOS Simulator example
         run: |
           cargo compost apple init -p example --force
@@ -179,6 +192,16 @@ jobs:
         with:
           platforms: host,web,android
           tools: rust-script
+      - name: Select Java 17 for Gradle
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Select the runner Android NDK
+        run: |
+          ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}"
+          test -f "$ndk/source.properties"
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
       - name: Build and inspect Android APKs
         run: |
           cargo compost android build --format apk -p example --arch arm64

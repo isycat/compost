@@ -475,7 +475,9 @@ impl PointerInputScope {
                 return None;
             }
             for change in event.changes {
-                if change.pointer_id != down.change.pointer_id || !self.matches_gesture_button(&change) {
+                if change.pointer_id != down.change.pointer_id
+                    || !self.matches_gesture_button(&change)
+                {
                     continue;
                 }
                 if change.is_consumed() {
@@ -525,7 +527,9 @@ impl PointerInputScope {
                 PointerEventPass::Final
             };
             for change in event.changes {
-                if change.pointer_id != down.change.pointer_id || !self.matches_gesture_button(&change) {
+                if change.pointer_id != down.change.pointer_id
+                    || !self.matches_gesture_button(&change)
+                {
                     continue;
                 }
                 if change.is_consumed() || !within {
@@ -533,7 +537,10 @@ impl PointerInputScope {
                 }
                 if let Some(point) = change.position() {
                     position = Some(point);
-                    if down.position.is_some_and(|start| start.distance_to(point) > slop) {
+                    if down
+                        .position
+                        .is_some_and(|start| start.distance_to(point) > slop)
+                    {
                         return LongPressResult::Cancelled;
                     }
                 }
@@ -556,8 +563,7 @@ impl PointerInputScope {
         Fut: Future<Output = ()>,
     {
         loop {
-            detector(PointerInputScope::new(self.queue.clone()))
-            .await;
+            detector(PointerInputScope::new(self.queue.clone())).await;
             if self.queue.cancelled.get() {
                 return;
             }

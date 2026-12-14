@@ -5,7 +5,9 @@ use compost_components::{
     boxed::boxed,
     column::column,
     md3::{
-        modifier::ModifierExt as _, ripple_state::RippleState, surface::surface,
+        modifier::ModifierExt as _,
+        ripple_state::RippleState,
+        surface::surface,
         text::{TextOverflow, text},
         text_input::{TextInputController, TextInputValue},
         theme::MaterialTheme,
@@ -17,7 +19,10 @@ use compost_components::{
 use compost_foundation::modifier::{ClickableArgs, InteractionState, ModifierExt as _};
 use compost_ui::{
     Callback, Color, Dp, KeyboardInput, Modifier, PxPosition, State, compost,
-    modifier::{CursorModifierExt as _, FocusModifierExt as _, KeyboardInputModifierNode, ModifierCapabilityExt as _},
+    modifier::{
+        CursorModifierExt as _, FocusModifierExt as _, KeyboardInputModifierNode,
+        ModifierCapabilityExt as _,
+    },
     popup::{PopupPositionInput, PopupPositionPolicy, popup},
     remember, remember_with_key,
     winit::{
@@ -27,8 +32,8 @@ use compost_ui::{
 };
 
 use super::{
-    DATABASE_ENTRIES, DatabaseEntry, badges, indexed_hidden_ability, material_click_args,
-    move_detail_fixture, indexed_pokemon_relations,
+    DATABASE_ENTRIES, DatabaseEntry, badges, indexed_hidden_ability, indexed_pokemon_relations,
+    material_click_args, move_detail_fixture,
 };
 
 pub(super) use super::halp_query_terms as query_terms;
@@ -48,16 +53,48 @@ fn stat_index(key: &str) -> Option<usize> {
 
 pub(super) fn partition_query(query: &str) -> (Vec<String>, String) {
     let (filters, words): (Vec<_>, Vec<_>) = query_terms(query).into_iter().partition(|term| {
-        if (term.starts_with('!') && term.len() > 1) || matches!(term.as_str(), "physical" | "special" | "status" | "hidden" | "flinch" | "confusion" | "infatuation" | "attract" | "drowsy" | "trap") {
+        if (term.starts_with('!') && term.len() > 1)
+            || matches!(
+                term.as_str(),
+                "physical"
+                    | "special"
+                    | "status"
+                    | "hidden"
+                    | "flinch"
+                    | "confusion"
+                    | "infatuation"
+                    | "attract"
+                    | "drowsy"
+                    | "trap"
+            )
+        {
             return true;
         }
-        term.split_once(':').is_some_and(|(key, _)| matches!(key,
-            "type" | "gen" | "stage" | "ability" | "knows" | "by" | "can"
-            | "flag" | "classification" | "range" | "weakto" | "weak" | "resists" | "resist"
-            | "status" | "condition" | "dc" | "class" | "category"))
-            || comparison(term).is_some_and(|(key, _, _)| {
-                stat_index(key).is_some() || matches!(key, "pow" | "power")
-            })
+        term.split_once(':').is_some_and(|(key, _)| {
+            matches!(
+                key,
+                "type"
+                    | "gen"
+                    | "stage"
+                    | "ability"
+                    | "knows"
+                    | "by"
+                    | "can"
+                    | "flag"
+                    | "classification"
+                    | "range"
+                    | "weakto"
+                    | "weak"
+                    | "resists"
+                    | "resist"
+                    | "status"
+                    | "condition"
+                    | "dc"
+                    | "class"
+                    | "category"
+            )
+        }) || comparison(term)
+            .is_some_and(|(key, _, _)| stat_index(key).is_some() || matches!(key, "pow" | "power"))
     });
     (filters, words.join(" "))
 }
@@ -95,7 +132,11 @@ fn comparison(term: &str) -> Option<(&str, fn(&i32, &i32) -> bool, i32)> {
 fn stat_match(entry: super::DatabaseEntry, term: &str) -> Option<bool> {
     let (key, compare, value) = comparison(term)?;
     let index = stat_index(key)?;
-    let actual = entry.stats.get(index).copied().unwrap_or_else(|| entry.total());
+    let actual = entry
+        .stats
+        .get(index)
+        .copied()
+        .unwrap_or_else(|| entry.total());
     Some(compare(&i32::from(actual), &value))
 }
 
@@ -169,7 +210,13 @@ fn ailment(value: &str) -> Option<&str> {
 fn query_ailment(term: &str) -> Option<&str> {
     match term.split_once(':') {
         Some(("status" | "condition", value)) => ailment(value),
-        None if matches!(term, "flinch" | "confusion" | "infatuation" | "attract" | "drowsy" | "trap") => ailment(term),
+        None if matches!(
+            term,
+            "flinch" | "confusion" | "infatuation" | "attract" | "drowsy" | "trap"
+        ) =>
+        {
+            ailment(term)
+        }
         _ => None,
     }
 }
@@ -197,21 +244,29 @@ fn move_affects_stat(effect: &str, stat: &str, plain_stat: bool, raise: bool) ->
     } else {
         ["lower", "reduc", "decreas"]
     };
-    (directions.into_iter().any(|word| effect.contains(word)) || (!raise && effect.contains("drop")))
-        && effect.match_indices(stat).any(|(index, _)| {
-            !plain_stat || !effect[..index].ends_with("special ")
-        })
+    (directions.into_iter().any(|word| effect.contains(word))
+        || (!raise && effect.contains("drop")))
+        && effect
+            .match_indices(stat)
+            .any(|(index, _)| !plain_stat || !effect[..index].ends_with("special "))
 }
 
 fn entry_slug(entry: DatabaseEntry) -> String {
-    if let Some(slug) = super::POKEMON_FORMS.slug_by_name.get(entry.name).filter(|_| entry.kind == 1) {
+    if let Some(slug) = super::POKEMON_FORMS
+        .slug_by_name
+        .get(entry.name)
+        .filter(|_| entry.kind == 1)
+    {
         return (*slug).to_owned();
     }
     entry.sort_name.to_lowercase().replace(' ', "-")
 }
 
 pub(super) fn pokemon_by_query_name(name: &str) -> Option<DatabaseEntry> {
-    super::POKEMON_FORMS.by_slug.get(name.trim().to_lowercase().replace(' ', "-").as_str()).copied()
+    super::POKEMON_FORMS
+        .by_slug
+        .get(name.trim().to_lowercase().replace(' ', "-").as_str())
+        .copied()
 }
 
 #[derive(Clone, Copy)]
@@ -233,14 +288,27 @@ impl Evolution {
 
 fn evolution_of(entry: DatabaseEntry) -> Option<Evolution> {
     static FORMS: LazyLock<std::collections::HashMap<&str, Evolution>> = LazyLock::new(|| {
-        include_str!("../assets/halp/evolution.tsv").lines().map(|line| {
-            let mut fields = line.split('\t');
-            let name = fields.next().expect("bundled evolution form");
-            let stage = fields.next().and_then(|n| n.parse().ok()).expect("bundled evolution stage");
-            let evolves = fields.next() == Some("true");
-            let baby = fields.next() == Some("true");
-            (name, Evolution { stage, evolves, baby })
-        }).collect()
+        include_str!("../assets/halp/evolution.tsv")
+            .lines()
+            .map(|line| {
+                let mut fields = line.split('\t');
+                let name = fields.next().expect("bundled evolution form");
+                let stage = fields
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .expect("bundled evolution stage");
+                let evolves = fields.next() == Some("true");
+                let baby = fields.next() == Some("true");
+                (
+                    name,
+                    Evolution {
+                        stage,
+                        evolves,
+                        baby,
+                    },
+                )
+            })
+            .collect()
     });
     FORMS.get(entry.name).copied()
 }
@@ -266,7 +334,8 @@ impl<'a> MoveEffect<'a> {
             let (stat, plain) = move_stat_name(name)?;
             return Some(Self::Stat(stat, plain, value.starts_with('+')));
         }
-        move_range(value).map(Self::Targets)
+        move_range(value)
+            .map(Self::Targets)
             .or_else(|| move_flag(value).map(Self::Flag))
             .or_else(|| ailment(value).map(Self::Ailment))
     }
@@ -274,17 +343,24 @@ impl<'a> MoveEffect<'a> {
     fn matches(&self, entry: DatabaseEntry) -> bool {
         match *self {
             Self::Stat(stat, plain, raise) => move_affects_stat(entry.effect, stat, plain, raise),
-            Self::Targets(targets) => move_detail_fixture(entry).and_then(|stats| stats.target)
+            Self::Targets(targets) => move_detail_fixture(entry)
+                .and_then(|stats| stats.target)
                 .is_some_and(|target| targets.contains(&target)),
             Self::Flag(flag) => move_detail_fixture(entry)
                 .is_some_and(|stats| stats.flags.split(',').any(|value| value == flag)),
-            Self::Ailment(condition) => move_detail_fixture(entry).and_then(|stats| stats.ailment)
-                .and_then(ailment) == Some(condition),
+            Self::Ailment(condition) => {
+                move_detail_fixture(entry)
+                    .and_then(|stats| stats.ailment)
+                    .and_then(ailment)
+                    == Some(condition)
+            }
         }
     }
 }
 
-pub(super) struct ResolvedLearners<'a>(std::collections::HashMap<&'a str, std::collections::HashSet<u16>>);
+pub(super) struct ResolvedLearners<'a>(
+    std::collections::HashMap<&'a str, std::collections::HashSet<u16>>,
+);
 
 impl<'a> ResolvedLearners<'a> {
     pub(super) fn new(terms: &'a [String]) -> Self {
@@ -304,13 +380,25 @@ impl<'a> ResolvedLearners<'a> {
         let mut learners = HashMap::new();
         for term in terms {
             let term = term.strip_prefix('!').unwrap_or(term);
-            if learners.contains_key(term) { continue; }
+            if learners.contains_key(term) {
+                continue;
+            }
             let ids = if let Some(value) = term.strip_prefix("knows:") {
-                BY_MOVE.get(&name_key(value)).into_iter().flatten().copied().collect()
+                BY_MOVE
+                    .get(&name_key(value))
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .collect()
             } else if let Some(effect) = term.strip_prefix("can:").and_then(MoveEffect::parse) {
-                DATABASE_ENTRIES.iter().copied().filter(|entry| entry.kind == 2 && effect.matches(*entry))
+                DATABASE_ENTRIES
+                    .iter()
+                    .copied()
+                    .filter(|entry| entry.kind == 2 && effect.matches(*entry))
                     .filter_map(|entry| BY_MOVE.get(&name_key(entry.name)))
-                    .flatten().copied().collect()
+                    .flatten()
+                    .copied()
+                    .collect()
             } else {
                 continue;
             };
@@ -320,13 +408,19 @@ impl<'a> ResolvedLearners<'a> {
     }
 }
 
-pub(super) fn entry_matches_terms(entry: DatabaseEntry, terms: &[String], category: usize, learners: &ResolvedLearners<'_>) -> bool {
+pub(super) fn entry_matches_terms(
+    entry: DatabaseEntry,
+    terms: &[String],
+    category: usize,
+    learners: &ResolvedLearners<'_>,
+) -> bool {
     if terms.is_empty() {
         return true;
     }
     let move_stats = move_detail_fixture(entry);
     let valid_stage = |value: &str| matches!(value, "1" | "2" | "3" | "baby" | "max");
-    let mut stages = terms.iter()
+    let mut stages = terms
+        .iter()
         .filter_map(|term| term.strip_prefix("stage:"))
         .filter(|value| valid_stage(value))
         .peekable();
@@ -338,13 +432,20 @@ pub(super) fn entry_matches_terms(entry: DatabaseEntry, terms: &[String], catego
     }
     let main_by = terms.iter().rev().find_map(|term| term.strip_prefix("by:"));
     let entry_matches_type = |value: &str| {
-        entry.affinity.split('/').any(|kind| kind.eq_ignore_ascii_case(value))
+        entry
+            .affinity
+            .split('/')
+            .any(|kind| kind.eq_ignore_ascii_case(value))
     };
     if entry.kind == 2 {
         let mut types = terms
             .iter()
             .filter_map(|term| term.strip_prefix("type:"))
-            .filter(|value| badges::TYPES.iter().any(|kind| kind.eq_ignore_ascii_case(value)))
+            .filter(|value| {
+                badges::TYPES
+                    .iter()
+                    .any(|kind| kind.eq_ignore_ascii_case(value))
+            })
             .peekable();
         if types.peek().is_some() && !types.any(entry_matches_type) {
             return false;
@@ -356,20 +457,32 @@ pub(super) fn entry_matches_terms(entry: DatabaseEntry, terms: &[String], catego
         .peekable();
     if positive_generations.peek().is_some()
         && (entry.kind != 1
-            || !positive_generations.any(|generation| i32::try_from(entry.generation) == Ok(generation)))
+            || !positive_generations
+                .any(|generation| i32::try_from(entry.generation) == Ok(generation)))
     {
         return false;
     }
-    let mut positive_classes = terms.iter().filter_map(|term| damage_class(term)).peekable();
+    let mut positive_classes = terms
+        .iter()
+        .filter_map(|term| damage_class(term))
+        .peekable();
     if positive_classes.peek().is_some()
-        && (entry.kind == 3 || (entry.kind == 2 && !positive_classes.any(|class| entry.damage_class == class)))
+        && (entry.kind == 3
+            || (entry.kind == 2 && !positive_classes.any(|class| entry.damage_class == class)))
     {
         return false;
     }
-    let mut positive_ailments = terms.iter().filter_map(|term| query_ailment(term)).peekable();
+    let mut positive_ailments = terms
+        .iter()
+        .filter_map(|term| query_ailment(term))
+        .peekable();
     if positive_ailments.peek().is_some()
-        && (entry.kind == 3 || (entry.kind == 2 && !move_stats.and_then(|stats| stats.ailment)
-            .and_then(ailment).is_some_and(|condition| positive_ailments.any(|value| value == condition))))
+        && (entry.kind == 3
+            || (entry.kind == 2
+                && !move_stats
+                    .and_then(|stats| stats.ailment)
+                    .and_then(ailment)
+                    .is_some_and(|condition| positive_ailments.any(|value| value == condition))))
     {
         return false;
     }
@@ -394,13 +507,16 @@ pub(super) fn entry_matches_terms(entry: DatabaseEntry, terms: &[String], catego
         if let Some((key, compare, value)) = comparison(term)
             && matches!(key, "power" | "pow")
         {
-            let matched = move_stats.and_then(|stats| stats.power)
+            let matched = move_stats
+                .and_then(|stats| stats.power)
                 .is_some_and(|power| compare(&i32::from(power), &value));
             return entry.kind == 2 && (matched != negated);
         }
         let (tests_entry, matched) = match key {
             "type" | "weakto" | "weak" | "resists" | "resist"
-                if !badges::TYPES.iter().any(|kind| kind.eq_ignore_ascii_case(value)) =>
+                if !badges::TYPES
+                    .iter()
+                    .any(|kind| kind.eq_ignore_ascii_case(value)) =>
             {
                 return true;
             }
@@ -411,7 +527,8 @@ pub(super) fn entry_matches_terms(entry: DatabaseEntry, terms: &[String], catego
             "gen" if !negated => return true,
             "gen" if generation(value).is_none() => return true,
             "gen" => on_pokemon(
-                generation(value).is_some_and(|generation| i32::try_from(entry.generation) == Ok(generation)),
+                generation(value)
+                    .is_some_and(|generation| i32::try_from(entry.generation) == Ok(generation)),
             ),
             "weakto" | "weak" | "resists" | "resist" => {
                 let [quad, double, half, quarter, immune] =
@@ -439,30 +556,43 @@ pub(super) fn entry_matches_terms(entry: DatabaseEntry, terms: &[String], catego
             ),
             "ability" => on_pokemon(entry.kind == 1 && pokemon_has_reference(entry, 3, value)),
             "knows" | "can" => {
-                let Some(ids) = learners.0.get(term) else { return true; };
+                let Some(ids) = learners.0.get(term) else {
+                    return true;
+                };
                 on_pokemon(ids.contains(&entry.id))
             }
             "stage" => on_pokemon(evolution_of(entry).is_some_and(|evo| evo.matches(value))),
             "flag" | "classification" => (
                 entry.kind == 2,
-                move_stats.is_some_and(|stats| move_flag(value).is_some_and(|flag| stats.flags.split(',').any(|value| value == flag))),
+                move_stats.is_some_and(|stats| {
+                    move_flag(value)
+                        .is_some_and(|flag| stats.flags.split(',').any(|value| value == flag))
+                }),
             ),
             "range" => (
                 entry.kind == 2,
-                move_stats.and_then(|stats| stats.target)
-                    .is_some_and(|target| move_range(value).is_some_and(|range| range.contains(&target))),
+                move_stats
+                    .and_then(|stats| stats.target)
+                    .is_some_and(|target| {
+                        move_range(value).is_some_and(|range| range.contains(&target))
+                    }),
             ),
             _ if let Some(condition) = query_ailment(term) => {
-                if !negated { return true; }
-                on_move(move_stats.and_then(|stats| stats.ailment).and_then(ailment) == Some(condition))
+                if !negated {
+                    return true;
+                }
+                on_move(
+                    move_stats.and_then(|stats| stats.ailment).and_then(ailment) == Some(condition),
+                )
             }
             "by" if !negated && main_by != Some(value) => return true,
             "by" => (
                 entry.kind != 1,
                 entry.kind == 1
                     || (negated || category == entry.kind)
-                        && pokemon_by_query_name(value)
-                            .is_some_and(|pokemon| pokemon_has_reference(pokemon, entry.kind, entry.name)),
+                        && pokemon_by_query_name(value).is_some_and(|pokemon| {
+                            pokemon_has_reference(pokemon, entry.kind, entry.name)
+                        }),
             ),
             _ if negated => return !entry.name.to_lowercase().contains(term),
             _ => {
@@ -689,25 +819,23 @@ pub(super) fn name_key(value: &str) -> String {
 }
 
 fn matching_entries(kind: usize, prefix: &str) -> impl Iterator<Item = super::DatabaseEntry> {
-    static PREFIX_INDEX: LazyLock<[Vec<(String, super::DatabaseEntry)>; 3]> =
-        LazyLock::new(|| {
-            std::array::from_fn(|index| {
-                let mut entries: Vec<_> = DATABASE_ENTRIES
-                    .iter()
-                    .copied()
-                    .filter(|entry| entry.kind == index + 1 && entry.has_dex_metadata)
-                    .map(|entry| (name_key(entry.name), entry))
-                    .collect();
-                if index == 0 {
-                    entries.sort_by_key(|(_, entry)| entry.sort_name);
-                } else {
-                    entries.sort_by_cached_key(|(_, entry)| {
-                        entry.name.to_lowercase().replace(' ', "-")
-                    });
-                }
+    static PREFIX_INDEX: LazyLock<[Vec<(String, super::DatabaseEntry)>; 3]> = LazyLock::new(|| {
+        std::array::from_fn(|index| {
+            let mut entries: Vec<_> = DATABASE_ENTRIES
+                .iter()
+                .copied()
+                .filter(|entry| entry.kind == index + 1 && entry.has_dex_metadata)
+                .map(|entry| (name_key(entry.name), entry))
+                .collect();
+            if index == 0 {
+                entries.sort_by_key(|(_, entry)| entry.sort_name);
+            } else {
                 entries
-            })
-        });
+                    .sort_by_cached_key(|(_, entry)| entry.name.to_lowercase().replace(' ', "-"));
+            }
+            entries
+        })
+    });
     let prefix = name_key(prefix);
     PREFIX_INDEX[kind - 1]
         .iter()
@@ -716,11 +844,7 @@ fn matching_entries(kind: usize, prefix: &str) -> impl Iterator<Item = super::Da
         .take(8)
 }
 
-fn apply_suggestion(
-    value: State<TextInputValue>,
-    query: State<String>,
-    suggestion: &Suggestion,
-) {
+fn apply_suggestion(value: State<TextInputValue>, query: State<String>, suggestion: &Suggestion) {
     let current = value.get();
     let original = current.text;
     let cursor = original.floor_char_boundary(current.caret.min(original.len()));
@@ -823,7 +947,9 @@ enum SearchDomain {
 fn team_suggestions(query: &str, cursor: usize) -> Vec<Suggestion> {
     let cursor = query.floor_char_boundary(cursor.min(query.len()));
     let token = &query[token_start(query, cursor)..cursor];
-    let (negation, token) = token.strip_prefix('!').map_or(("", token), |term| ("!", term));
+    let (negation, token) = token
+        .strip_prefix('!')
+        .map_or(("", token), |term| ("!", term));
     if token.trim().is_empty() {
         return Vec::new();
     }
@@ -849,13 +975,24 @@ fn team_suggestions(query: &str, cursor: usize) -> Vec<Suggestion> {
         return Vec::new();
     }
 
-    let keys = ["elo>=", "wr>=", "matches>=", "tournament:", "after:", "before:"]
-        .into_iter()
-        .filter(|key| key.starts_with(&token))
-        .map(|key| suggestion(key, key, "filter", true));
+    let keys = [
+        "elo>=",
+        "wr>=",
+        "matches>=",
+        "tournament:",
+        "after:",
+        "before:",
+    ]
+    .into_iter()
+    .filter(|key| key.starts_with(&token))
+    .map(|key| suggestion(key, key, "filter", true));
     keys.chain(matching_entries(1, &token).map(|entry| {
         let name = entry.name;
-        let replacement = if name.contains(' ') { format!("\"{name}\"") } else { name.to_owned() };
+        let replacement = if name.contains(' ') {
+            format!("\"{name}\"")
+        } else {
+            name.to_owned()
+        };
         suggestion(name, &replacement, "Pokémon", false)
     }))
     .take(8)
@@ -870,7 +1007,9 @@ fn suggesting_search_field(
     modifier: Option<Modifier>,
     controller: Option<State<TextInputController>>,
 ) {
-    let style = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.body_medium);
+    let style = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.typography.body_medium);
     let controller = match controller {
         Some(controller) => controller,
         None => remember(|| TextInputController::new(style.font_size, style.line_height)),
@@ -921,21 +1060,25 @@ fn suggesting_search_field(
             suggestions: visible.clone(),
         })
     };
-    let accent = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.primary);
+    let accent = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.color_scheme.primary);
     let placeholder = match domain {
-        SearchDomain::Database =>
-            "Search… (type:poison, spe>=100, knows:\"flare blitz\", can:brn, flag:sound, range:spread, status:slp)",
-        SearchDomain::Teams =>
-            "Search… (charizard garchomp, elo>=1800, wr>50, matches>=10, tournament:regional, after:2026-01-01)",
+        SearchDomain::Database => {
+            "Search… (type:poison, spe>=100, knows:\"flare blitz\", can:brn, flag:sound, range:spread, status:slp)"
+        }
+        SearchDomain::Teams => {
+            "Search… (charizard garchomp, elo>=1800, wr>50, matches>=10, tournament:regional, after:2026-01-01)"
+        }
     };
     boxed().modifier(frame).children(move || {
         compost_compose_lib::search_field(value, placeholder)
-        .accent(accent)
-        .controller(controller)
-        .on_value_change(move |next: TextInputValue| {
-            query.set_if_changed(next.text);
-        })
-        .modifier(search_modifier.clone());
+            .accent(accent)
+            .controller(controller)
+            .on_value_change(move |next: TextInputValue| {
+                query.set_if_changed(next.text);
+            })
+            .modifier(search_modifier.clone());
 
         if !visible.is_empty() {
             let visible = visible.clone();
@@ -945,9 +1088,15 @@ fn suggesting_search_field(
                 .dismiss_on_back(false)
                 .on_dismiss_request(move || dismissed.set(true))
                 .child(move || {
-                    let scheme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.clone());
-                    surface().shape(badges::rounded(8.0)).style(scheme.surface.into())
-                        .clip_content(true).elevation(Dp(8.0)).tonal_elevation(Dp(2.0))
+                    let scheme = compost_ui::use_context::<MaterialTheme>()
+                        .expect("Poké Material theme")
+                        .with(|theme| theme.color_scheme.clone());
+                    surface()
+                        .shape(badges::rounded(8.0))
+                        .style(scheme.surface.into())
+                        .clip_content(true)
+                        .elevation(Dp(8.0))
+                        .tonal_elevation(Dp(2.0))
                         .modifier(Modifier::new().width(width.get()))
                         .child({
                             let visible = visible.clone();
@@ -956,13 +1105,16 @@ fn suggesting_search_field(
                                     let visible = visible.clone();
                                     move || {
                                         for (index, suggestion) in visible.iter().enumerate() {
-                                            search_suggestion_row(suggestion.clone(), index == selected.get().min(visible.len() - 1))
-                                                .on_pick({
-                                                    let suggestion = suggestion.clone();
-                                                    move || {
-                                                        apply_suggestion(value, query, &suggestion);
-                                                    }
-                                                });
+                                            search_suggestion_row(
+                                                suggestion.clone(),
+                                                index == selected.get().min(visible.len() - 1),
+                                            )
+                                            .on_pick({
+                                                let suggestion = suggestion.clone();
+                                                move || {
+                                                    apply_suggestion(value, query, &suggestion);
+                                                }
+                                            });
                                         }
                                     }
                                 });
@@ -975,7 +1127,9 @@ fn suggesting_search_field(
 
 #[compost]
 fn search_suggestion_row(suggestion: Suggestion, selected: bool, on_pick: Option<Callback>) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let scheme = theme.color_scheme;
     let interaction = remember(InteractionState::new);
     let ripple = remember(RippleState::new);
@@ -1032,8 +1186,10 @@ mod tests {
     };
 
     fn database_editor(ui: &UiTest<'_>) -> (NodeId, Node) {
-        ui.accessibility_snapshot().expect("published Database accessibility")
-            .nodes.into_iter()
+        ui.accessibility_snapshot()
+            .expect("published Database accessibility")
+            .nodes
+            .into_iter()
             .find(|(_, node)| node.role() == Role::TextInput && !node.is_hidden())
             .expect("placed Database editor")
     }
@@ -1041,13 +1197,24 @@ mod tests {
     #[test]
     fn form_suggestions_insert_the_species_key_and_keep_the_display_label() {
         for (prefix, label, key) in [
-            ("by:megacharizardx", "by:Mega Charizard X", "by:charizard-mega-x"),
-            ("by:galarianfarfetch", "by:Galarian Farfetchd", "by:farfetchd-galar"),
+            (
+                "by:megacharizardx",
+                "by:Mega Charizard X",
+                "by:charizard-mega-x",
+            ),
+            (
+                "by:galarianfarfetch",
+                "by:Galarian Farfetchd",
+                "by:farfetchd-galar",
+            ),
         ] {
             let result = super::suggestions(prefix, prefix.len());
             let result = result.iter().find(|result| result.label == label).unwrap();
             assert_eq!(result.replacement, key);
-            assert_eq!(super::pokemon_by_query_name(&key[3..]).unwrap().name, &label[3..]);
+            assert_eq!(
+                super::pokemon_by_query_name(&key[3..]).unwrap().name,
+                &label[3..]
+            );
         }
     }
 
@@ -1055,17 +1222,37 @@ mod tests {
     fn search_index_and_pokedex_table_use_their_respective_records() {
         let selection = compost_compose_lib::FilterSelection::default();
         let results = |query, category, table| {
-            super::super::database_results(query, category, table, &selection, &selection, &Default::default())
+            super::super::database_results(
+                query,
+                category,
+                table,
+                &selection,
+                &selection,
+                &Default::default(),
+            )
         };
         let shows_frillish = |table| {
-            results("Frillish", 1, table).iter().any(|entry| entry.name == "Frillish")
+            results("Frillish", 1, table)
+                .iter()
+                .any(|entry| entry.name == "Frillish")
         };
         assert!(shows_frillish(true));
         assert!(!shows_frillish(false));
-        assert!(results("Nihil Light", 2, false).iter().any(|entry| entry.name == "Nihil Light"));
-        assert!(!results("pow>0 Nihil Light", 2, false).iter().any(|entry| entry.name == "Nihil Light"));
+        assert!(
+            results("Nihil Light", 2, false)
+                .iter()
+                .any(|entry| entry.name == "Nihil Light")
+        );
+        assert!(
+            !results("pow>0 Nihil Light", 2, false)
+                .iter()
+                .any(|entry| entry.name == "Nihil Light")
+        );
         assert!(super::matching_entries(2, "nihillight").next().is_none());
-        assert_eq!(super::matching_entries(3, "auraguard").next().unwrap().name, "Aura Guard");
+        assert_eq!(
+            super::matching_entries(3, "auraguard").next().unwrap().name,
+            "Aura Guard"
+        );
     }
 
     #[test]
@@ -1093,10 +1280,19 @@ mod tests {
         assert!(base.allowed_in_format("Reg H", &[460]));
         assert!(!mega.allowed_in_format("Reg H", &[460]));
         assert!(mega.allowed_in_format("M-A", &[460]));
-        let references = super::super::pokemon_detail_fixture(mega).unwrap().references.unwrap();
+        let references = super::super::pokemon_detail_fixture(mega)
+            .unwrap()
+            .references
+            .unwrap();
         assert!(references.learned_moves.contains(&"Blizzard"));
-        assert_eq!(references.abilities, &[("Snow Warning", false, Some(100.0))]);
-        assert_eq!(references.top_moves.first(), Some(&("Blizzard", 94.77053777720747)));
+        assert_eq!(
+            references.abilities,
+            &[("Snow Warning", false, Some(100.0))]
+        );
+        assert_eq!(
+            references.top_moves.first(),
+            Some(&("Blizzard", 94.77053777720747))
+        );
         assert_eq!(base.usage_pct(), Some(0.43601999999999996));
         let z_form = super::super::find_entry(1, "Mega Absol Z").unwrap();
         assert!(!z_form.allowed_in_format("M-B", &[359]));
@@ -1124,7 +1320,16 @@ mod tests {
         let result = center(&ui, "Heat Wave");
         ui.click_at(result);
         ui.frames(3);
-        for label in ["Power", "95", "90%", "PP", "10", "Range", "All Opponents", "Wind"] {
+        for label in [
+            "Power",
+            "95",
+            "90%",
+            "PP",
+            "10",
+            "Range",
+            "All Opponents",
+            "Wind",
+        ] {
             assert!(has_text(&ui, label), "missing move detail {label}");
         }
         assert!(!has_text(&ui, "Priority"));
@@ -1138,8 +1343,12 @@ mod tests {
     fn mini_move_stats_render_signed_priority_and_hide_absent_range_and_flags() {
         use super::super::{DatabaseEntry, MoveDetailStats, material_theme, move_mini, poke_theme};
         let fixture = MoveDetailStats {
-            accuracy: Some(95), pp: Some(8), priority: -2, target: Some("scripted"),
-            flags: "unknown", ..Default::default()
+            accuracy: Some(95),
+            pp: Some(8),
+            priority: -2,
+            target: Some("scripted"),
+            flags: "unknown",
+            ..Default::default()
         };
         let mut ui = UiTest::new().viewport(480, 360).content(move || {
             material_theme().theme(poke_theme).child(move || {
@@ -1149,7 +1358,17 @@ mod tests {
             });
         });
         ui.frames(2);
-        for value in ["Example Move", "Power", "—", "Accuracy", "95%", "PP", "8", "Priority", "-2"] {
+        for value in [
+            "Example Move",
+            "Power",
+            "—",
+            "Accuracy",
+            "95%",
+            "PP",
+            "8",
+            "Priority",
+            "-2",
+        ] {
             assert!(has_text(&ui, value), "missing move tooltip {value}");
         }
         assert!(!has_text(&ui, "Range"));
@@ -1158,7 +1377,9 @@ mod tests {
 
     #[test]
     fn usage_headlines_format_small_percentages_seasons_and_regulations() {
-        use super::super::{column, database_usage_headline, material_theme, poke_theme, usage_percent};
+        use super::super::{
+            column, database_usage_headline, material_theme, poke_theme, usage_percent,
+        };
         let mut ui = UiTest::new().viewport(480, 360).content(|| {
             material_theme().theme(poke_theme).child(|| {
                 column().children(|| {
@@ -1169,28 +1390,38 @@ mod tests {
             });
         });
         ui.frames(2);
-        for value in ["<0.1% usage · Reg M-C 2026-09", "12.3% usage · Custom 2026-10", "51%"] {
+        for value in [
+            "<0.1% usage · Reg M-C 2026-09",
+            "12.3% usage · Custom 2026-10",
+            "51%",
+        ] {
             assert!(has_text(&ui, value), "missing usage label {value}");
         }
     }
 
     #[test]
     fn suggestions_fit_the_search_content_inside_its_end_padding() {
+        use super::super::{column, material_theme, poke_theme};
         use compost_components::md3::text_input::TextInputValue;
         use compost_foundation::modifier::ModifierExt as _;
         use compost_ui::{Dp, Insets, Modifier};
-        use super::super::{column, material_theme, poke_theme};
 
         let view = UiTest::new().viewport(480, 360).auto_advance(false);
         let value = view.state(TextInputValue::default());
         let query = view.state(String::new());
         let mut ui = view.content(move || {
             material_theme().theme(poke_theme).child(move || {
-                column().modifier(Modifier::new().fill_max_size()).children(move || {
-                    super::suggesting_search_field(value, query, super::SearchDomain::Database)
-                        .modifier(Modifier::new().width(Dp(300.0))
-                            .padding(Insets::new(Dp::ZERO, Dp::ZERO, Dp(12.0), Dp::ZERO)));
-                });
+                column()
+                    .modifier(Modifier::new().fill_max_size())
+                    .children(move || {
+                        super::suggesting_search_field(value, query, super::SearchDomain::Database)
+                            .modifier(Modifier::new().width(Dp(300.0)).padding(Insets::new(
+                                Dp::ZERO,
+                                Dp::ZERO,
+                                Dp(12.0),
+                                Dp::ZERO,
+                            )));
+                    });
             });
         });
         ui.frames(2);
@@ -1199,9 +1430,10 @@ mod tests {
         ui.inject_text("typ");
         ui.frames(3);
         let snapshot = ui.inspect_accessibility().unwrap();
-        let (_, row) = snapshot.reading_order().find(|(_, node)| {
-            node.role() == Role::Button && node.label() == Some("type:")
-        }).unwrap();
+        let (_, row) = snapshot
+            .reading_order()
+            .find(|(_, node)| node.role() == Role::Button && node.label() == Some("type:"))
+            .unwrap();
         let bounds = row.bounds().unwrap();
         assert_eq!(bounds.x1 - bounds.x0, 288.0);
     }
@@ -1295,11 +1527,15 @@ mod tests {
     }
 
     fn has_text(ui: &UiTest<'_>, expected: &str) -> bool {
-        ui.inspect_accessibility().expect("PokéHALP accessibility")
+        ui.inspect_accessibility()
+            .expect("PokéHALP accessibility")
             .reading_order()
             .any(|(_, node)| {
                 !node.is_hidden()
-                    && [node.label(), node.value()].into_iter().flatten().any(|text| text == expected)
+                    && [node.label(), node.value()]
+                        .into_iter()
+                        .flatten()
+                        .any(|text| text == expected)
             })
     }
 
@@ -1314,10 +1550,13 @@ mod tests {
 
     fn click_control(ui: &mut UiTest<'_>, title: &str, role: Role) {
         let snapshot = ui.inspect_accessibility().expect("published tabs");
-        let (id, tab) = snapshot.reading_order()
+        let (id, tab) = snapshot
+            .reading_order()
             .find(|(id, node)| {
-                node.role() == role && snapshot.subtree(*id)
-                    .any(|(_, descendant)| descendant.label() == Some(title))
+                node.role() == role
+                    && snapshot
+                        .subtree(*id)
+                        .any(|(_, descendant)| descendant.label() == Some(title))
             })
             .unwrap_or_else(|| panic!("missing {role:?} control {title:?}"));
         assert!(tab.supports_action(Action::Click));
@@ -1341,7 +1580,8 @@ mod tests {
         assert!(!text.supports_action(Action::Click));
         let layout = |ui: &UiTest<'_>| {
             let snapshot = ui.inspect_accessibility().expect("Settings accessibility");
-            let (_, switch) = snapshot.reading_order()
+            let (_, switch) = snapshot
+                .reading_order()
                 .find(|(_, node)| !node.is_hidden() && node.role() == Role::Switch)
                 .expect("placed Pokédex switch");
             assert_eq!(switch.label(), None);
@@ -1396,7 +1636,10 @@ mod tests {
         let pointer = center(&ui, caption);
         ui.pointer_press(MOUSE_POINTER_ID, pointer, PressKeyEventType::Left);
         ui.frame();
-        for (button, expected) in [(PressKeyEventType::Back, "Tournament"), (PressKeyEventType::Forward, caption)] {
+        for (button, expected) in [
+            (PressKeyEventType::Back, "Tournament"),
+            (PressKeyEventType::Forward, caption),
+        ] {
             ui.pointer_press(MOUSE_POINTER_ID, pointer, button);
             ui.frames(2);
             assert!(has_text(&ui, expected));
@@ -1411,23 +1654,32 @@ mod tests {
     fn team_action_center(ui: &UiTest<'_>, title: &str) -> PxPosition {
         let snapshot = ui.inspect_accessibility().expect("Team accessibility");
         let viewport = ui.physical_size();
-        let bounds = snapshot.reading_order().find_map(|(_, node)| {
-            if node.role() != Role::Button || node.is_hidden() || !node.supports_action(Action::Click) {
-                return None;
-            }
-            let named = node.label() == Some(title) || node.children().iter().any(|id| {
-                snapshot.get(*id).is_some_and(|label| {
-                    label.role() == Role::Label && label.value() == Some(title)
-                })
-            });
-            if !named {
-                return None;
-            }
-            let bounds = node.bounds()?;
-            (bounds.x0 >= 0.0 && bounds.y0 >= 0.0
-                && bounds.x1 <= f64::from(viewport.width) && bounds.y1 <= f64::from(viewport.height))
+        let bounds = snapshot
+            .reading_order()
+            .find_map(|(_, node)| {
+                if node.role() != Role::Button
+                    || node.is_hidden()
+                    || !node.supports_action(Action::Click)
+                {
+                    return None;
+                }
+                let named = node.label() == Some(title)
+                    || node.children().iter().any(|id| {
+                        snapshot.get(*id).is_some_and(|label| {
+                            label.role() == Role::Label && label.value() == Some(title)
+                        })
+                    });
+                if !named {
+                    return None;
+                }
+                let bounds = node.bounds()?;
+                (bounds.x0 >= 0.0
+                    && bounds.y0 >= 0.0
+                    && bounds.x1 <= f64::from(viewport.width)
+                    && bounds.y1 <= f64::from(viewport.height))
                 .then_some(bounds)
-        }).unwrap_or_else(|| panic!("missing visible team action {title:?}"));
+            })
+            .unwrap_or_else(|| panic!("missing visible team action {title:?}"));
         PxPosition::from_f32_xy(
             ((bounds.x0 + bounds.x1) / 2.0) as f32,
             ((bounds.y0 + bounds.y1) / 2.0) as f32,
@@ -1448,8 +1700,14 @@ mod tests {
         let move_position = team_action_center(&ui, "Wave Crash");
         ui.click_at(move_position);
         ui.frames(3);
-        assert!(has_text(&ui, "Power"), "the nested move must open move detail");
-        assert!(!has_text(&ui, "Weakness/Resistance"), "the parent card must not also activate");
+        assert!(
+            has_text(&ui, "Power"),
+            "the nested move must open move detail"
+        );
+        assert!(
+            !has_text(&ui, "Weakness/Resistance"),
+            "the parent card must not also activate"
+        );
 
         ui.pointer_press(MOUSE_POINTER_ID, move_position, PressKeyEventType::Back);
         ui.frame();
@@ -1460,8 +1718,14 @@ mod tests {
         let ability_position = team_action_center(&ui, "Torrent");
         ui.click_at(ability_position);
         ui.frames(3);
-        assert!(has_text(&ui, "Effect"), "the nested ability must open ability detail");
-        assert!(!has_text(&ui, "Weakness/Resistance"), "the parent card must not also activate");
+        assert!(
+            has_text(&ui, "Effect"),
+            "the nested ability must open ability detail"
+        );
+        assert!(
+            !has_text(&ui, "Weakness/Resistance"),
+            "the parent card must not also activate"
+        );
         ui.pointer_press(MOUSE_POINTER_ID, ability_position, PressKeyEventType::Back);
         ui.frame();
         ui.pointer_release(MOUSE_POINTER_ID, ability_position, PressKeyEventType::Back);

@@ -15,7 +15,9 @@ pub(crate) enum Spec {
     ButtonGroupPress,
     Effects,
     FastEffects,
-    VisibilitySpring { threshold: f64 },
+    VisibilitySpring {
+        threshold: f64,
+    },
     Tween {
         delay: Duration,
         duration: Duration,
@@ -50,10 +52,18 @@ impl TweenEasing {
         match self {
             Self::Linear => progress,
             Self::FastOutSlowIn => f64::from(super::cubic_bezier_easing(
-                progress as f32, 0.4, 0.0, 0.2, 1.0,
+                progress as f32,
+                0.4,
+                0.0,
+                0.2,
+                1.0,
             )),
             Self::LinearOutSlowIn => f64::from(super::cubic_bezier_easing(
-                progress as f32, 0.0, 0.0, 0.2, 1.0,
+                progress as f32,
+                0.0,
+                0.0,
+                0.2,
+                1.0,
             )),
         }
     }
@@ -153,7 +163,9 @@ impl Scalar {
     fn settling_duration(&self) -> Duration {
         match self.spec {
             Spec::Removal => return Duration::from_millis(100),
-            Spec::Tween { delay, duration, .. } => return delay + duration,
+            Spec::Tween {
+                delay, duration, ..
+            } => return delay + duration,
             _ => {}
         }
         let displacement = self.origin - self.target;
@@ -176,7 +188,11 @@ impl Scalar {
             } else {
                 0.0
             };
-            let mut left = if value(peak).abs() > threshold { peak } else { 0.0 };
+            let mut left = if value(peak).abs() > threshold {
+                peak
+            } else {
+                0.0
+            };
             if value(left).abs() <= threshold {
                 return Duration::ZERO;
             }
@@ -231,7 +247,12 @@ impl Scalar {
         if self.spec == Spec::Removal {
             return;
         }
-        if let Spec::Tween { delay, duration, easing } = self.spec {
+        if let Spec::Tween {
+            delay,
+            duration,
+            easing,
+        } = self.spec
+        {
             if elapsed < delay {
                 self.value = self.origin;
                 self.velocity = 0.0;

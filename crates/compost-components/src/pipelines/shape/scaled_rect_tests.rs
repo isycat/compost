@@ -211,7 +211,11 @@ fn scaled_rect_identity_elliptical_caps_zero_and_fractional_clip() {
             assert_eq!(pixel(&renderer, 55, 40), [255, 0, 0]);
             assert_eq!(
                 pixel(&renderer, 35, 40),
-                if clipped { [255, 0, 0] } else { [255, 255, 255] },
+                if clipped {
+                    [255, 0, 0]
+                } else {
+                    [255, 255, 255]
+                },
                 "oversized content centers in the constrained parent before clipping"
             );
             assert_eq!(

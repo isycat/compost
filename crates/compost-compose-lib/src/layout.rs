@@ -63,14 +63,10 @@ pub fn middle_click_auto_scroll(
                         if let Some(position) = event.cursor_position {
                             cursor_y = position.y;
                         }
-                        if let Some(mut change) = event
-                            .changes
-                            .into_iter()
-                            .find(|change| {
-                                change.pointer_id == down.change.pointer_id
-                                    && !change.content.is_navigation_button()
-                            })
-                        {
+                        if let Some(mut change) = event.changes.into_iter().find(|change| {
+                            change.pointer_id == down.change.pointer_id
+                                && !change.content.is_navigation_button()
+                        }) {
                             if let Some(position) = change.position() {
                                 cursor_y = event.local_to_window.inverse_point(position).y;
                             }
@@ -212,14 +208,20 @@ pub fn app_layout(
                         if let Some(title) = item.title.clone() {
                             tab.text_content(move || {
                                 let title = title.clone();
-                                glow_when_selected(accent.is_some() && index == selected, move || {
-                                    text(title.clone());
-                                });
+                                glow_when_selected(
+                                    accent.is_some() && index == selected,
+                                    move || {
+                                        text(title.clone());
+                                    },
+                                );
                             });
                         }
                         if let Some(icon) = item.icon.clone() {
                             tab.icon_content(move || {
-                                glow_when_selected(accent.is_some() && index == selected, icon.clone());
+                                glow_when_selected(
+                                    accent.is_some() && index == selected,
+                                    icon.clone(),
+                                );
                             });
                         }
                         if item.title.is_none() && item.icon.is_none() {
@@ -232,16 +234,22 @@ pub fn app_layout(
                     if show_accent_indicator {
                         let shape = crate::decoration::rounded(Dp(2.0));
                         boxed()
-                            .modifier(Modifier::new().fill_max_size()
-                                .padding_symmetric(Dp(12.0), Dp::ZERO))
+                            .modifier(
+                                Modifier::new()
+                                    .fill_max_size()
+                                    .padding_symmetric(Dp(12.0), Dp::ZERO),
+                            )
                             .children(move || {
                                 boxed().modifier(
-                                    Modifier::new().match_parent_size()
+                                    Modifier::new()
+                                        .match_parent_size()
                                         .blur_unbounded(Dp(7.0))
                                         .background_with_shape(accent, shape),
                                 );
                                 boxed().modifier(
-                                    Modifier::new().match_parent_size().background_with_shape(accent, shape),
+                                    Modifier::new()
+                                        .match_parent_size()
+                                        .background_with_shape(accent, shape),
                                 );
                             });
                     }
@@ -293,25 +301,39 @@ pub fn collapsible_section(
                 }
             });
             row()
-                .modifier(Modifier::new().fill_max_width().hoverable(interaction, true)
-                    .background(scheme.surface)
-                    .clickable(crate::selection::material_click_args(click, interaction, ripple))
-                    .ripple_indication(interaction, ripple, accent.unwrap_or(scheme.primary))
-                    .padding(title_padding.unwrap_or(Padding::new(
-                        Dp(16.0), Dp(8.0), Dp(16.0), Dp(12.0),
-                    ))))
+                .modifier(
+                    Modifier::new()
+                        .fill_max_width()
+                        .hoverable(interaction, true)
+                        .background(scheme.surface)
+                        .then(crate::selection::material_click(click, interaction, ripple))
+                        .ripple_indication(interaction, ripple, accent.unwrap_or(scheme.primary))
+                        .padding(title_padding.unwrap_or(Padding::new(
+                            Dp(16.0),
+                            Dp(8.0),
+                            Dp(16.0),
+                            Dp(12.0),
+                        ))),
+                )
                 .cross_axis_alignment(CrossAxisAlignment::Center)
                 .children(move || {
-                    boxed().modifier(Modifier::new().weight(1.0)).children_shared(title.clone());
-                    icon().painter(if is_collapsed { filled::EXPAND_MORE_SVG } else { filled::EXPAND_LESS_SVG })
+                    boxed()
+                        .modifier(Modifier::new().weight(1.0))
+                        .children_shared(title.clone());
+                    icon()
+                        .painter(if is_collapsed {
+                            filled::EXPAND_MORE_SVG
+                        } else {
+                            filled::EXPAND_LESS_SVG
+                        })
                         .content_description(if is_collapsed { "Expand" } else { "Collapse" })
                         .size(Dp(24.0));
                 });
             if dividers.unwrap_or(true) {
                 horizontal_divider();
             }
-            let transition = VisibilityTransition::fade()
-                .resize_vertically(0.0, Alignment::BottomCenter, true);
+            let transition =
+                VisibilityTransition::fade().resize_vertically(0.0, Alignment::BottomCenter, true);
             animated_visibility(!is_collapsed, content.clone())
                 .enter(transition)
                 .exit(transition);
@@ -355,18 +377,15 @@ pub fn breadcrumbs(
                     if show_root {
                         let interaction = remember(InteractionState::new);
                         let ripple = remember(RippleState::new);
-                        let click = crate::selection::material_click_args(
-                            on_root_click,
-                            interaction,
-                            ripple,
-                        );
+                        let click =
+                            crate::selection::material_click(on_root_click, interaction, ripple);
                         text(root_text.to_uppercase())
                             .style(style)
                             .color(scheme.primary)
                             .modifier(
                                 Modifier::new()
                                     .height(Dp(32.0))
-                                    .clickable(click)
+                                    .then(click)
                                     .ripple_indication(interaction, ripple, scheme.on_surface)
                                     .padding_symmetric(Dp(8.0), Dp(4.0)),
                             );
@@ -380,16 +399,13 @@ pub fn breadcrumbs(
                         let item = item.clone();
                         let interaction = remember(InteractionState::new);
                         let ripple = remember(RippleState::new);
-                        let click = crate::selection::material_click_args(
-                            item.activate,
-                            interaction,
-                            ripple,
-                        );
+                        let click =
+                            crate::selection::material_click(item.activate, interaction, ripple);
                         row()
                             .modifier(
                                 Modifier::new()
                                     .height(Dp(32.0))
-                                    .clickable(click)
+                                    .then(click)
                                     .ripple_indication(interaction, ripple, scheme.on_surface)
                                     .padding_symmetric(Dp(8.0), Dp::ZERO),
                             )
@@ -584,7 +600,10 @@ mod tab_tests {
 
 #[cfg(test)]
 mod overlay_tests {
-    use compost_ui::{Callback, PxPosition, testing::{TestProbe, UiTest}};
+    use compost_ui::{
+        Callback, PxPosition,
+        testing::{TestProbe, UiTest},
+    };
 
     use super::*;
 
@@ -595,19 +614,25 @@ mod overlay_tests {
             let mut view = UiTest::new().viewport(120, 80).content(|| {
                 let under = clicks.clone();
                 let over = clicks.clone();
-                overlay_box(move || {
-                    let under = under.clone();
-                    boxed().modifier(crate::clickable_modifier(
-                        Modifier::new().fill_max_size(),
-                        Some(Callback::new(move || under.with_mut(|log| log.push("under")))),
-                    ));
-                }, move || {
-                    let over = over.clone();
-                    boxed().modifier(crate::clickable_modifier(
-                        Modifier::new().size(Dp(40.0), Dp(40.0)),
-                        Some(Callback::new(move || over.with_mut(|log| log.push("over")))),
-                    ));
-                }).passthrough(passthrough);
+                overlay_box(
+                    move || {
+                        let under = under.clone();
+                        boxed().modifier(crate::clickable_modifier(
+                            Modifier::new().fill_max_size(),
+                            Some(Callback::new(move || {
+                                under.with_mut(|log| log.push("under"))
+                            })),
+                        ));
+                    },
+                    move || {
+                        let over = over.clone();
+                        boxed().modifier(crate::clickable_modifier(
+                            Modifier::new().size(Dp(40.0), Dp(40.0)),
+                            Some(Callback::new(move || over.with_mut(|log| log.push("over")))),
+                        ));
+                    },
+                )
+                .passthrough(passthrough);
             });
             view.frames(2);
             view.click_at(PxPosition::from_f32_xy(16.0, 16.0));

@@ -3,9 +3,9 @@ use std::{cell::RefCell, collections::VecDeque, time::Duration};
 use compost_ui::{RuntimeSession, time::Instant};
 use tiny_skia::{FillRule, IntSize, Path, Pixmap, Transform};
 
+use crate::{image::ImageData, pipelines::path_mask::small_path_coverage};
+
 use super::{CanvasPaint, color_to_glyphon};
-use crate::image::ImageData;
-use crate::pipelines::path_mask::small_path_coverage;
 
 #[derive(PartialEq)]
 pub(super) enum Shape {

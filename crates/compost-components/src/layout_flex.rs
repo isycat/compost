@@ -58,7 +58,8 @@ impl LayoutPolicy for FlexLayout {
         let children = input.children();
         let parent = input.parent_constraint();
         let (main, cross) = self.axis.dimensions(parent.width(), parent.height());
-        let cross_constraint = |child: &compost_ui::layout::LayoutChild, scope: &MeasureScope<'_>| {
+        let cross_constraint = |child: &compost_ui::layout::LayoutChild,
+                                scope: &MeasureScope<'_>| {
             if self.cross_axis_alignment == CrossAxisAlignment::Stretch
                 && child.parent_data::<AlignmentParentData>(scope).is_some()
             {
@@ -133,9 +134,10 @@ impl LayoutPolicy for FlexLayout {
                 } else {
                     AxisConstraint::at_most(allocation)
                 };
-                let (width, height) = self
-                    .axis
-                    .dimensions(child_main_constraint, cross_constraint(&children[index], input));
+                let (width, height) = self.axis.dimensions(
+                    child_main_constraint,
+                    cross_constraint(&children[index], input),
+                );
                 let size = children[index]
                     .measure(input, &Constraint::new(width, height))?
                     .size();
@@ -159,9 +161,11 @@ impl LayoutPolicy for FlexLayout {
             main.clamp(fixed_space.saturating_add(weighted_space)),
             cross.clamp(cross_size),
         );
-        Ok(self.place_children(&children, &sizes, ComputedData { width, height }, |child| {
-            child.parent_data::<AlignmentParentData>(input)
-        }))
+        Ok(
+            self.place_children(&children, &sizes, ComputedData { width, height }, |child| {
+                child.parent_data::<AlignmentParentData>(input)
+            }),
+        )
     }
 
     fn place(
@@ -173,8 +177,10 @@ impl LayoutPolicy for FlexLayout {
         let sizes: SmallVec<[ComputedData; 8]> =
             children.iter().map(|child| child.size()).collect();
         Some(
-            self.place_children(&children, &sizes, scope.size(), |child| child.parent_data::<AlignmentParentData>())
-                .into_placement_result(),
+            self.place_children(&children, &sizes, scope.size(), |child| {
+                child.parent_data::<AlignmentParentData>()
+            })
+            .into_placement_result(),
         )
     }
 }
@@ -193,7 +199,10 @@ impl FlexLayout {
         let mut weighted = SmallVec::<[(_, f32); 8]>::new();
         let mut total_weight = 0.0;
         for child in children {
-            if let Some(data) = child.parent_data::<WeightParentData>(input).filter(|data| data.weight > 0.0) {
+            if let Some(data) = child
+                .parent_data::<WeightParentData>(input)
+                .filter(|data| data.weight > 0.0)
+            {
                 total_weight += data.weight;
                 weighted.push((child, data.weight));
             } else {
@@ -202,7 +211,8 @@ impl FlexLayout {
                     natural_width.min(max.saturating_sub(occupied).max(Px::ZERO))
                 });
                 occupied = occupied.saturating_add(available);
-                let constraint = Constraint::new(AxisConstraint::at_most(available), AxisConstraint::NONE);
+                let constraint =
+                    Constraint::new(AxisConstraint::at_most(available), AxisConstraint::NONE);
                 minimum_height = minimum_height.max(child.probe(input, &constraint)?.height);
             }
         }
@@ -259,7 +269,11 @@ impl FlexLayout {
                 |data| {
                     let (width, height) = self.axis.dimensions(main, cross);
                     let (x, y) = crate::boxed::compute_child_offset(
-                        data.alignment, width, height, size.width, size.height,
+                        data.alignment,
+                        width,
+                        height,
+                        size.width,
+                        size.height,
                     );
                     self.axis.dimensions(x, y).1
                 },

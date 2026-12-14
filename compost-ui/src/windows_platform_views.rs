@@ -387,9 +387,9 @@ impl WindowsPlatformViews {
             if let Some(scale) = &self.scene_scale {
                 visual.SetTransform(scale)
             } else {
-                visual.SetTransform(None::<
-                    &windows::Win32::Graphics::DirectComposition::IDCompositionTransform,
-                >)
+                visual.SetTransform(
+                    None::<&windows::Win32::Graphics::DirectComposition::IDCompositionTransform>,
+                )
             }
         }
     }
@@ -405,7 +405,8 @@ impl WindowsPlatformViews {
                 .AddVisual(&visual, true, None::<&IDCompositionVisual>)
                 .map_err(|error| error.to_string())?;
         }
-        self.place_scene_visual(&visual).map_err(|error| error.to_string())?;
+        self.place_scene_visual(&visual)
+            .map_err(|error| error.to_string())?;
         self.layers.push(visual.clone());
         Ok(visual)
     }

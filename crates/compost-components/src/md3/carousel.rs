@@ -631,7 +631,11 @@ impl DrawModifierNode for ItemMask {
                 .config
                 .is_some_and(|config| config.variant == CarouselVariant::FullScreen)
         });
-        let size = ctx.render_input.metadata_mut().computed_data().expect("measured carousel item");
+        let size = ctx
+            .render_input
+            .metadata_mut()
+            .computed_data()
+            .expect("measured carousel item");
         let shape = match self.shape.resolve_for_size(size.into()) {
             ResolvedShape::Rounded {
                 corner_radii,
@@ -642,20 +646,22 @@ impl DrawModifierNode for ItemMask {
             },
             ResolvedShape::Ellipse => ClipShape::Ellipse,
         };
-        ctx.render_input.draw_clipped(Some(ClipRegion {
-            position: if vertical {
-                PxPosition::from_f32_xy(0.0, (size.height.to_f32() - width) * 0.5)
-            } else {
-                PxPosition::from_f32_xy((size.width.to_f32() - width) * 0.5, 0.0)
-            },
-            size: if vertical {
-                [size.width.to_f32(), width]
-            } else {
-                [width, size.height.to_f32()]
-            },
-            shape,
-        }), content);
-
+        ctx.render_input.draw_clipped(
+            Some(ClipRegion {
+                position: if vertical {
+                    PxPosition::from_f32_xy(0.0, (size.height.to_f32() - width) * 0.5)
+                } else {
+                    PxPosition::from_f32_xy((size.width.to_f32() - width) * 0.5, 0.0)
+                },
+                size: if vertical {
+                    [size.width.to_f32(), width]
+                } else {
+                    [width, size.height.to_f32()]
+                },
+                shape,
+            }),
+            content,
+        );
     }
 }
 

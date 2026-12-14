@@ -6,11 +6,12 @@ use tiny_skia::{
     GradientStop, IntSize, LinearGradient, Paint, Pixmap, Point, Rect, SpreadMode, Transform,
 };
 
+use crate::image::ImageData;
+
 use super::{
     MeasuredText,
     shapes::{self, Shape},
 };
-use crate::image::ImageData;
 
 pub(super) struct Surface {
     size: IntSize,

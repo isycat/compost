@@ -16,10 +16,9 @@ use compost_ui::{AxisConstraint, Dp, Modifier, Px, State, modifier::ModifierCapa
 use crate::{alignment::Alignment, shape_def::Shape};
 
 use layout::{
-    AspectRatioModifierNode, ConstraintModifierNode,
-    DefaultMinSizeModifierNode, MinIntrinsicHeightModifierNode, MinimumInteractiveModifierNode, OffsetModifierNode,
-    PaddingModifierNode, RequiredSizeModifierNode,
-    WrapContentHeightModifierNode,
+    AspectRatioModifierNode, ConstraintModifierNode, DefaultMinSizeModifierNode,
+    MinIntrinsicHeightModifierNode, MinimumInteractiveModifierNode, OffsetModifierNode,
+    PaddingModifierNode, RequiredSizeModifierNode, WrapContentHeightModifierNode,
 };
 use visual::{AlphaModifierNode, BlurModifierNode, ClipModifierNode, ShapeClipModifierNode};
 
@@ -28,7 +27,8 @@ pub use interaction::{
     InteractionVisualState, PointerEventContext, SelectableArgs, ToggleableArgs,
 };
 pub use layout::{
-    AlignmentParentData, MatchParentSize, MinimumInteractiveComponentEnforcement, Padding, WeightParentData,
+    AlignmentParentData, MatchParentSize, MinimumInteractiveComponentEnforcement, Padding,
+    WeightParentData,
 };
 pub use semantics::SemanticsArgs;
 
@@ -239,12 +239,16 @@ impl ModifierExt for Modifier {
             return self;
         }
 
-        self.push_draw(AlphaModifierNode(compost_ui::render::AlphaMask::Uniform(alpha)))
+        self.push_draw(AlphaModifierNode(compost_ui::render::AlphaMask::Uniform(
+            alpha,
+        )))
     }
 
     fn vertical_alpha_mask(self, fade_in_end: f32, fade_out_start: f32) -> Modifier {
         assert!(0.0 <= fade_in_end && fade_in_end <= fade_out_start && fade_out_start <= 1.0);
-        self.push_draw(AlphaModifierNode(compost_ui::render::AlphaMask::Vertical([fade_in_end, fade_out_start])))
+        self.push_draw(AlphaModifierNode(compost_ui::render::AlphaMask::Vertical(
+            [fade_in_end, fade_out_start],
+        )))
     }
 
     fn blur_unbounded(self, radius: Dp) -> Modifier {

@@ -4,11 +4,9 @@
 //!
 //! Expand an activated button while preserving the group's total width.
 
-
 use compost_foundation::modifier::InteractionState;
 use compost_ui::{
-    PointerEventPass, PointerInput, PointerInputModifierNode, Px, State,
-    time::Instant,
+    PointerEventPass, PointerInput, PointerInputModifierNode, Px, State, time::Instant,
 };
 
 use crate::animation::material_motion::{Scalar, Spec};

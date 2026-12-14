@@ -269,7 +269,9 @@ fn compute_content_offset(
     content_h: Px,
 ) -> (f32, f32) {
     fn center_axis(container: Px, content: Px) -> f32 {
-        crate::boxed::center_offset(container, content).to_f32().max(0.0)
+        crate::boxed::center_offset(container, content)
+            .to_f32()
+            .max(0.0)
     }
 
     match alignment {

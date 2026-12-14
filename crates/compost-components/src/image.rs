@@ -281,8 +281,6 @@ mod tests {
     #[test]
     #[ignore = "Requires a native GPU adapter for image sampling"]
     fn a_reduced_bitmap_painter_samples_between_the_central_source_texels() {
-        use crate::modifier::ModifierExt as _;
-
         let stripes = [
             [255, 0, 0, 255],
             [0, 255, 0, 255],
@@ -306,8 +304,6 @@ mod tests {
     #[test]
     #[ignore = "Requires a native GPU adapter for image uploads"]
     fn a_static_image_finishes_uploading_across_frames_without_an_input_event() {
-        use crate::modifier::ModifierExt as _;
-
         let pixels = [0, 255, 0, 255].repeat(1024 * 1025);
         let painter = ImageData::from_rgba(pixels, 1024, 1025);
         let mut ui = UiTest::new()
