@@ -5,8 +5,8 @@ use compost_components::{
     boxed::boxed,
     canvas::{CanvasPaint, DrawScope, canvas},
     column::column,
-    fonts::{Font, Fonts},
     flow_row::flow_row,
+    fonts::{Font, Fonts},
     image::image,
     md3::{
         text::{TextLineHeightTrim, TextOverflow, text},
@@ -23,23 +23,26 @@ use compost_ui::{Asset, Color, Dp, Modifier, compost, use_context};
 
 use super::images;
 
-pub(crate) const PILL_FONTS: Fonts = Fonts(&[Font {
-    asset: Asset::embedded(
-        "halp/fonts/BarlowSemiCondensed-Medium.ttf",
-        include_bytes!("../assets/halp/fonts/BarlowSemiCondensed-Medium.ttf"),
-    ),
-    family: "Barlow Semi Condensed",
-    fallback: &[],
-    coverage: &[],
-}, Font {
-    asset: Asset::embedded(
-        "halp/fonts/BarlowSemiCondensed-SemiBold.ttf",
-        include_bytes!("../assets/halp/fonts/BarlowSemiCondensed-SemiBold.ttf"),
-    ),
-    family: "Barlow Semi Condensed",
-    fallback: &[],
-    coverage: &[],
-}]);
+pub(crate) const PILL_FONTS: Fonts = Fonts(&[
+    Font {
+        asset: Asset::embedded(
+            "halp/fonts/BarlowSemiCondensed-Medium.ttf",
+            include_bytes!("../assets/halp/fonts/BarlowSemiCondensed-Medium.ttf"),
+        ),
+        family: "Barlow Semi Condensed",
+        fallback: &[],
+        coverage: &[],
+    },
+    Font {
+        asset: Asset::embedded(
+            "halp/fonts/BarlowSemiCondensed-SemiBold.ttf",
+            include_bytes!("../assets/halp/fonts/BarlowSemiCondensed-SemiBold.ttf"),
+        ),
+        family: "Barlow Semi Condensed",
+        fallback: &[],
+        coverage: &[],
+    },
+]);
 
 pub(super) fn rounded(dp: f64) -> Shape {
     let c = RoundedCorner::manual(Dp(dp), 2.0);
@@ -75,34 +78,79 @@ pub(super) fn type_color(kind: &str) -> Color {
     }
 }
 
-pub(super) const TYPES: [&str; 18] = ["Normal", "Fire", "Water", "Electric", "Grass", "Ice", "Fighting", "Poison", "Ground", "Flying", "Psychic", "Bug", "Rock", "Ghost", "Dragon", "Dark", "Steel", "Fairy"];
+pub(super) const TYPES: [&str; 18] = [
+    "Normal", "Fire", "Water", "Electric", "Grass", "Ice", "Fighting", "Poison", "Ground",
+    "Flying", "Psychic", "Bug", "Rock", "Ghost", "Dragon", "Dark", "Steel", "Fairy",
+];
 const MATCHUPS: [[f32; 18]; 18] = [
-    [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.0, 1.0, 1.0, 0.5, 1.0],
-    [1.0, 0.5, 0.5, 1.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 0.5, 1.0, 0.5, 1.0, 2.0, 1.0],
-    [1.0, 2.0, 0.5, 1.0, 0.5, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 1.0, 2.0, 1.0, 0.5, 1.0, 1.0, 1.0],
-    [1.0, 1.0, 2.0, 0.5, 0.5, 1.0, 1.0, 1.0, 0.0, 2.0, 1.0, 1.0, 1.0, 1.0, 0.5, 1.0, 1.0, 1.0],
-    [1.0, 0.5, 2.0, 1.0, 0.5, 1.0, 1.0, 0.5, 2.0, 0.5, 1.0, 0.5, 2.0, 1.0, 0.5, 1.0, 0.5, 1.0],
-    [1.0, 0.5, 0.5, 1.0, 2.0, 0.5, 1.0, 1.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 0.5, 1.0],
-    [2.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 0.5, 1.0, 0.5, 0.5, 0.5, 2.0, 0.0, 1.0, 2.0, 2.0, 0.5],
-    [1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 0.5, 0.5, 1.0, 1.0, 1.0, 0.5, 0.5, 1.0, 1.0, 0.0, 2.0],
-    [1.0, 2.0, 1.0, 2.0, 0.5, 1.0, 1.0, 2.0, 1.0, 0.0, 1.0, 0.5, 2.0, 1.0, 1.0, 1.0, 2.0, 1.0],
-    [1.0, 1.0, 1.0, 0.5, 2.0, 1.0, 2.0, 1.0, 1.0, 1.0, 1.0, 2.0, 0.5, 1.0, 1.0, 1.0, 0.5, 1.0],
-    [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 1.0, 1.0, 0.5, 1.0, 1.0, 1.0, 1.0, 0.0, 0.5, 1.0],
-    [1.0, 0.5, 1.0, 1.0, 2.0, 1.0, 0.5, 0.5, 1.0, 0.5, 2.0, 1.0, 1.0, 0.5, 1.0, 2.0, 0.5, 0.5],
-    [1.0, 2.0, 1.0, 1.0, 1.0, 2.0, 0.5, 1.0, 0.5, 2.0, 1.0, 2.0, 1.0, 1.0, 1.0, 1.0, 0.5, 1.0],
-    [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 2.0, 1.0, 0.5, 1.0, 1.0],
-    [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 0.5, 0.0],
-    [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 2.0, 1.0, 0.5, 1.0, 0.5],
-    [1.0, 0.5, 0.5, 0.5, 1.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 1.0, 0.5, 2.0],
-    [1.0, 0.5, 1.0, 1.0, 1.0, 1.0, 2.0, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 0.5, 1.0],
+    [
+        1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.0, 1.0, 1.0, 0.5, 1.0,
+    ],
+    [
+        1.0, 0.5, 0.5, 1.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 0.5, 1.0, 0.5, 1.0, 2.0, 1.0,
+    ],
+    [
+        1.0, 2.0, 0.5, 1.0, 0.5, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 1.0, 2.0, 1.0, 0.5, 1.0, 1.0, 1.0,
+    ],
+    [
+        1.0, 1.0, 2.0, 0.5, 0.5, 1.0, 1.0, 1.0, 0.0, 2.0, 1.0, 1.0, 1.0, 1.0, 0.5, 1.0, 1.0, 1.0,
+    ],
+    [
+        1.0, 0.5, 2.0, 1.0, 0.5, 1.0, 1.0, 0.5, 2.0, 0.5, 1.0, 0.5, 2.0, 1.0, 0.5, 1.0, 0.5, 1.0,
+    ],
+    [
+        1.0, 0.5, 0.5, 1.0, 2.0, 0.5, 1.0, 1.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 0.5, 1.0,
+    ],
+    [
+        2.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 0.5, 1.0, 0.5, 0.5, 0.5, 2.0, 0.0, 1.0, 2.0, 2.0, 0.5,
+    ],
+    [
+        1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 0.5, 0.5, 1.0, 1.0, 1.0, 0.5, 0.5, 1.0, 1.0, 0.0, 2.0,
+    ],
+    [
+        1.0, 2.0, 1.0, 2.0, 0.5, 1.0, 1.0, 2.0, 1.0, 0.0, 1.0, 0.5, 2.0, 1.0, 1.0, 1.0, 2.0, 1.0,
+    ],
+    [
+        1.0, 1.0, 1.0, 0.5, 2.0, 1.0, 2.0, 1.0, 1.0, 1.0, 1.0, 2.0, 0.5, 1.0, 1.0, 1.0, 0.5, 1.0,
+    ],
+    [
+        1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 1.0, 1.0, 0.5, 1.0, 1.0, 1.0, 1.0, 0.0, 0.5, 1.0,
+    ],
+    [
+        1.0, 0.5, 1.0, 1.0, 2.0, 1.0, 0.5, 0.5, 1.0, 0.5, 2.0, 1.0, 1.0, 0.5, 1.0, 2.0, 0.5, 0.5,
+    ],
+    [
+        1.0, 2.0, 1.0, 1.0, 1.0, 2.0, 0.5, 1.0, 0.5, 2.0, 1.0, 2.0, 1.0, 1.0, 1.0, 1.0, 0.5, 1.0,
+    ],
+    [
+        0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 2.0, 1.0, 0.5, 1.0, 1.0,
+    ],
+    [
+        1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 0.5, 0.0,
+    ],
+    [
+        1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 2.0, 1.0, 0.5, 1.0, 0.5,
+    ],
+    [
+        1.0, 0.5, 0.5, 0.5, 1.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 1.0, 0.5, 2.0,
+    ],
+    [
+        1.0, 0.5, 1.0, 1.0, 1.0, 1.0, 2.0, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 0.5, 1.0,
+    ],
 ];
 
 pub(super) fn defensive_matchups(affinity: &str) -> [Vec<&'static str>; 5] {
-    let defenders: Vec<_> = affinity.split('/').filter_map(|name| TYPES.iter().position(|&t| name == t)).collect();
+    let defenders: Vec<_> = affinity
+        .split('/')
+        .filter_map(|name| TYPES.iter().position(|&t| name == t))
+        .collect();
     let mut groups = std::array::from_fn(|_| Vec::new());
     for (attacker, row) in TYPES.iter().zip(MATCHUPS) {
         let factor = defenders.iter().map(|&index| row[index]).product::<f32>();
-        if let Some(bucket) = [4., 2., 0.5, 0.25, 0.].iter().position(|&value| value == factor) {
+        if let Some(bucket) = [4., 2., 0.5, 0.25, 0.]
+            .iter()
+            .position(|&value| value == factor)
+        {
             groups[bucket].push(*attacker);
         }
     }
@@ -140,13 +188,15 @@ pub(super) fn type_icon(
         .alignment(Alignment::Center)
         .children(move || {
             if let Some(art) = art {
-                image().painter(art).modifier(Modifier::new().fill_max_size().semantics(
-                    compost_foundation::modifier::SemanticsArgs {
-                        label: Some(kind.clone()),
-                        role: Some(compost_ui::accesskit::Role::Image),
-                        ..Default::default()
-                    },
-                ));
+                image()
+                    .painter(art)
+                    .modifier(Modifier::new().fill_max_size().semantics(
+                        compost_foundation::modifier::SemanticsArgs {
+                            label: Some(kind.clone()),
+                            role: Some(compost_ui::accesskit::Role::Image),
+                            ..Default::default()
+                        },
+                    ));
             }
         });
 }
@@ -174,15 +224,22 @@ pub(super) fn type_icon_group(
 
 #[compost]
 pub(super) fn type_badges(#[prop(into)] affinity: String) {
-    flow_row().item_spacing(Dp(4.0)).line_spacing(Dp(4.0)).children(move || {
-        for kind in affinity.split('/').filter(|kind| !kind.is_empty()) {
-            type_badge(kind.to_owned());
-        }
-    });
+    flow_row()
+        .item_spacing(Dp(4.0))
+        .line_spacing(Dp(4.0))
+        .children(move || {
+            for kind in affinity.split('/').filter(|kind| !kind.is_empty()) {
+                type_badge(kind.to_owned());
+            }
+        });
 }
 
 #[compost]
-pub(super) fn type_badge(#[prop(into)] kind: String, height: Option<Dp>, modifier: Option<Modifier>) {
+pub(super) fn type_badge(
+    #[prop(into)] kind: String,
+    height: Option<Dp>,
+    modifier: Option<Modifier>,
+) {
     let style = pill_style(
         use_context::<MaterialTheme>()
             .unwrap()
@@ -195,21 +252,39 @@ pub(super) fn type_badge(#[prop(into)] kind: String, height: Option<Dp>, modifie
     let label = kind.to_uppercase();
     let art = images::type_icon(&kind);
     row()
-        .modifier(modifier.unwrap_or_default().height(height).clip_shape(rounded(4.0)).background(type_color(&kind)))
+        .modifier(
+            modifier
+                .unwrap_or_default()
+                .height(height)
+                .clip_shape(rounded(4.0))
+                .background(type_color(&kind)),
+        )
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
             if let Some(art) = art {
-                image().painter(art).modifier(Modifier::new().fill_max_height().aspect_ratio(1.0));
+                image()
+                    .painter(art)
+                    .modifier(Modifier::new().fill_max_height().aspect_ratio(1.0));
             }
             boxed()
-                .modifier(Modifier::new().fill_max_height().padding(
-                    compost_ui::Insets::new(Dp(2.0), Dp::ZERO, Dp(6.0), Dp::ZERO),
-                ))
+                .modifier(
+                    Modifier::new()
+                        .fill_max_height()
+                        .padding(compost_ui::Insets::new(
+                            Dp(2.0),
+                            Dp::ZERO,
+                            Dp(6.0),
+                            Dp::ZERO,
+                        )),
+                )
                 .alignment(Alignment::Center)
                 .children({
                     let label = label.clone();
                     move || {
-                        text(label.clone()).color(Color::WHITE).style(style).line_height_trim(TextLineHeightTrim::Both);
+                        text(label.clone())
+                            .color(Color::WHITE)
+                            .style(style)
+                            .line_height_trim(TextLineHeightTrim::Both);
                     }
                 });
         });
@@ -263,7 +338,11 @@ pub(super) const ABOMASNOW_OTHER_MOVES: &[&str] = &[
 ];
 
 #[compost]
-pub(super) fn category_pill(#[prop(into)] damage_class: String, height: Option<Dp>, modifier: Option<Modifier>) {
+pub(super) fn category_pill(
+    #[prop(into)] damage_class: String,
+    height: Option<Dp>,
+    modifier: Option<Modifier>,
+) {
     let damage_class = damage_class.to_lowercase();
     let color = match damage_class.as_str() {
         "physical" => super::srgb(0xc2, 0x3a, 0x2b),
@@ -271,21 +350,51 @@ pub(super) fn category_pill(#[prop(into)] damage_class: String, height: Option<D
         "status" => super::srgb(0x6e, 0x6e, 0x6e),
         _ => return,
     };
-    let style = pill_style(use_context::<MaterialTheme>().unwrap().get().typography.label_small, Dp(10.0));
+    let style = pill_style(
+        use_context::<MaterialTheme>()
+            .unwrap()
+            .get()
+            .typography
+            .label_small,
+        Dp(10.0),
+    );
     let height = height.unwrap_or(Dp(18.0));
     let icon_size = Dp(height.0 * 0.7);
-    row().modifier(modifier.unwrap_or_default().height(height).clip_shape(rounded(4.0)).background(color)
-        .padding(compost_ui::Insets::new(Dp(4.0), Dp::ZERO, Dp::ZERO, Dp::ZERO)))
+    row()
+        .modifier(
+            modifier
+                .unwrap_or_default()
+                .height(height)
+                .clip_shape(rounded(4.0))
+                .background(color)
+                .padding(compost_ui::Insets::new(
+                    Dp(4.0),
+                    Dp::ZERO,
+                    Dp::ZERO,
+                    Dp::ZERO,
+                )),
+        )
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
             category_icon(damage_class.clone()).size(icon_size);
             let label = damage_class.to_uppercase();
-            boxed().alignment(Alignment::Center)
-                .modifier(Modifier::new().fill_max_height().padding(compost_ui::Insets::new(
-                    Dp(2.0), Dp::ZERO, Dp(6.0), Dp::ZERO,
-                )))
+            boxed()
+                .alignment(Alignment::Center)
+                .modifier(
+                    Modifier::new()
+                        .fill_max_height()
+                        .padding(compost_ui::Insets::new(
+                            Dp(2.0),
+                            Dp::ZERO,
+                            Dp(6.0),
+                            Dp::ZERO,
+                        )),
+                )
                 .children(move || {
-                    text(label.clone()).style(style).color(Color::WHITE).line_height_trim(TextLineHeightTrim::Both);
+                    text(label.clone())
+                        .style(style)
+                        .color(Color::WHITE)
+                        .line_height_trim(TextLineHeightTrim::Both);
                 });
         });
 }
@@ -361,14 +470,20 @@ pub(super) fn move_pill(
     let show_type = show_type.unwrap_or(true);
     let theme = use_context::<MaterialTheme>().unwrap().get();
     let style = pill_style(theme.typography.label_small, Dp(height.0 * 0.55));
-    let background = if kind.is_empty() { theme.color_scheme.surface_variant } else { type_color(&kind) };
+    let background = if kind.is_empty() {
+        theme.color_scheme.surface_variant
+    } else {
+        type_color(&kind)
+    };
     let m = modifier.unwrap_or_default().height(height);
     row()
         .modifier(m.clip_shape(rounded(6.0)).background(background))
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
             if show_type && let Some(art) = images::type_icon(&kind) {
-                image().painter(art).modifier(Modifier::new().fill_max_height().aspect_ratio(1.0));
+                image()
+                    .painter(art)
+                    .modifier(Modifier::new().fill_max_height().aspect_ratio(1.0));
             }
             let m = if stretch {
                 Modifier::new().weight(1.0)
@@ -377,9 +492,16 @@ pub(super) fn move_pill(
             };
             boxed()
                 .modifier(m.fill_max_height().padding(compost_ui::Insets::new(
-                    Dp(if show_type { 2.0 } else { 4.0 }), Dp::ZERO, Dp(4.0), Dp::ZERO,
+                    Dp(if show_type { 2.0 } else { 4.0 }),
+                    Dp::ZERO,
+                    Dp(4.0),
+                    Dp::ZERO,
                 )))
-                .alignment(if stretch { Alignment::CenterStart } else { Alignment::Center })
+                .alignment(if stretch {
+                    Alignment::CenterStart
+                } else {
+                    Alignment::Center
+                })
                 .children({
                     let label = label.clone();
                     move || {
@@ -391,9 +513,13 @@ pub(super) fn move_pill(
                             .color(Color::WHITE);
                     }
                 });
-            category_icon(category.as_ref()).size(Dp(height.0 * 0.62))
+            category_icon(category.as_ref())
+                .size(Dp(height.0 * 0.62))
                 .modifier(Modifier::new().padding(compost_ui::Insets::new(
-                    Dp::ZERO, Dp::ZERO, Dp(5.0), Dp::ZERO,
+                    Dp::ZERO,
+                    Dp::ZERO,
+                    Dp(5.0),
+                    Dp::ZERO,
                 )));
         });
 }

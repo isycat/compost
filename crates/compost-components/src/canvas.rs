@@ -13,14 +13,14 @@ mod raster;
 mod shapes;
 mod text;
 
-pub use text::{MeasuredText, TextMeasurer};
-
 use crate::{
     pipelines::{image::command::ImageCommand, text::pipeline::color_to_glyphon},
     spacer::spacer,
 };
 
 use self::raster::{Gradient, Surface};
+
+pub use text::{MeasuredText, TextMeasurer};
 
 /// A decoded bitmap that can be shared across draw calls.
 #[derive(Clone)]

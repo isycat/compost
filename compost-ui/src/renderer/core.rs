@@ -26,10 +26,10 @@ use crate::{
 ))]
 use std::{cell::RefCell, rc::Rc};
 
+mod alpha_mask;
 #[cfg(target_os = "android")]
 mod android_egl;
 mod clip;
-mod alpha_mask;
 mod frame;
 #[cfg(any(
     target_os = "android",

@@ -3,11 +3,9 @@ pub mod glass_components;
 pub mod home;
 pub mod material_components;
 mod material_spec;
-pub(crate) use material_spec::dividers::external_link;
-
 pub(crate) use material_spec::{
-    FONTS, LiveDrawerSession, LiveRailSession, LiveSideSheetSession, live_drawer_host,
-    live_rail_host, live_side_sheet_host,
+    FONTS, LiveDrawerSession, LiveRailSession, LiveSideSheetSession, dividers::external_link,
+    live_drawer_host, live_rail_host, live_side_sheet_host,
 };
 
 #[cfg(all(target_family = "wasm", feature = "md3-diagnostics"))]

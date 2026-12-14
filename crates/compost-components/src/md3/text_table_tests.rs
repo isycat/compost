@@ -277,9 +277,17 @@ fn placed_table_restores_each_semantic_row_and_its_cells() {
     for visible in [true, false, true] {
         ui.run(|| placed.set(visible));
         ui.frame();
-        let nodes: BTreeMap<_, _> = ui.accessibility_snapshot().unwrap().nodes.into_iter().collect();
+        let nodes: BTreeMap<_, _> = ui
+            .accessibility_snapshot()
+            .unwrap()
+            .nodes
+            .into_iter()
+            .collect();
         if visible {
-            let table = nodes.values().find(|node| node.role() == Role::Table).unwrap();
+            let table = nodes
+                .values()
+                .find(|node| node.role() == Role::Table)
+                .unwrap();
             assert_eq!(table.children().len(), 4);
             for (&row, cells) in table.children().iter().zip([3, 3, 2, 1]) {
                 assert_eq!(nodes[&row].role(), Role::Row);
@@ -287,7 +295,8 @@ fn placed_table_restores_each_semantic_row_and_its_cells() {
             }
         } else {
             assert!(nodes.values().all(|node| !matches!(
-                node.role(), Role::Table | Role::Row | Role::ColumnHeader | Role::RowHeader | Role::Cell
+                node.role(),
+                Role::Table | Role::Row | Role::ColumnHeader | Role::RowHeader | Role::Cell
             )));
         }
     }

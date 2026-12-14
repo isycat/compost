@@ -337,6 +337,7 @@ fn is_in_imported_source(file: &Path, root: &Path) -> bool {
                                 | "compost-android-activity"
                                 | "compost-cosmic-text"
                                 | "compost-glyphon"
+                                | "compost-windows-glyf"
                                 | "compost-winit"
                         )
                     ))

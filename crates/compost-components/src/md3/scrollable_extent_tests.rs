@@ -90,12 +90,16 @@ fn wheel_lines_scale_with_the_viewport_and_pixel_samples_keep_their_distance() {
             ] {
                 renderer.resize(1024, height);
                 renderer.frames(2);
-                renderer.pointer_scroll_event(MOUSE_POINTER_ID, point, ScrollEventContent {
-                    delta_x: 0.0,
-                    delta_y: -1.0,
-                    unit,
-                    source: ScrollEventSource::Wheel,
-                });
+                renderer.pointer_scroll_event(
+                    MOUSE_POINTER_ID,
+                    point,
+                    ScrollEventContent {
+                        delta_x: 0.0,
+                        delta_y: -1.0,
+                        unit,
+                        source: ScrollEventSource::Wheel,
+                    },
+                );
                 renderer.frames(120);
                 assert_eq!(scroll.with(|s| s.child_position().y), expected);
             }

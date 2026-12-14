@@ -10,8 +10,9 @@ use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
 use compost_ui::{
     Color, Dp, FocusDirection, Modifier, State,
     accesskit::{Action, Node, NodeId, Role},
-    compost, focus, remember, use_context,
+    compost, focus, remember,
     testing::{TestProbe, UiTest},
+    use_context,
 };
 
 use crate::{
@@ -127,34 +128,43 @@ fn fixture(observed: TestProbe<FixtureHandles>) {
 
 #[compost]
 fn observe_tab_color(probe: TestProbe<Option<Color>>) {
-    probe.set(Some(use_context::<ContentColor>().expect("tab color").get().current));
+    probe.set(Some(
+        use_context::<ContentColor>()
+            .expect("tab color")
+            .get()
+            .current,
+    ));
     text("Second");
 }
 
 #[compost]
 fn color_fixture(probe: TestProbe<Option<Color>>) {
     let active = remember(|| 0usize);
-    material_theme().theme(MaterialTheme::default).child(move || {
-        let probe = probe.clone();
-        tabs(active.get())
-            .motion(TabsMotion::Tween)
-            .active_content_color(Color::RED)
-            .inactive_content_color(Color::GREEN)
-            .on_select(move |index| active.set(index))
-            .content(move |row| {
-                tab(row).label("First");
-                let probe = probe.clone();
-                tab(row).accessibility_label("Second").title(move || {
-                    observe_tab_color(probe.clone());
+    material_theme()
+        .theme(MaterialTheme::default)
+        .child(move || {
+            let probe = probe.clone();
+            tabs(active.get())
+                .motion(TabsMotion::Tween)
+                .active_content_color(Color::RED)
+                .inactive_content_color(Color::GREEN)
+                .on_select(move |index| active.set(index))
+                .content(move |row| {
+                    tab(row).label("First");
+                    let probe = probe.clone();
+                    tab(row).accessibility_label("Second").title(move || {
+                        observe_tab_color(probe.clone());
+                    });
                 });
-            });
-    });
+        });
 }
 
 #[test]
 fn keyboard_focus_keeps_inactive_ink_and_activation_transitions_to_selected_ink() {
     let color = TestProbe::<Option<Color>>::default();
-    let mut ui = UiTest::new().viewport(320, 100).content(|| color_fixture(color.clone()));
+    let mut ui = UiTest::new()
+        .viewport(320, 100)
+        .content(|| color_fixture(color.clone()));
     ui.frame();
     assert_eq!(color.get(), Some(Color::GREEN));
     let tree = ui.inspect_accessibility().expect("published tabs");

@@ -61,13 +61,10 @@ async fn sheet_pointer_detector(
             if event.is_cancelled() {
                 return;
             }
-            let Some(change) = event
-                .changes
-                .iter()
-                .find(|change| {
-                    change.pointer_id == down.change.pointer_id && !change.content.is_navigation_button()
-                })
-            else {
+            let Some(change) = event.changes.iter().find(|change| {
+                change.pointer_id == down.change.pointer_id
+                    && !change.content.is_navigation_button()
+            }) else {
                 continue;
             };
             match change.content {

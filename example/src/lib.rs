@@ -66,7 +66,9 @@ fn configure_entry(entry: EntryPoint, _workflow_window: Option<&str>) -> EntryPo
         use compost_ui::{Dp, renderer::DesktopOuterSize, winit::window::Theme};
 
         let rgba = match title {
-            "PokéHALP!" | "PokéHALP! TV" => include_bytes!("../assets/halp/poke-window-icon.rgba"),
+            "PokéHALP!" | "PokéHALP! TV" => {
+                include_bytes!("../assets/halp/poke-window-icon.rgba")
+            }
             _ => include_bytes!("../assets/halp/dota-window-icon.rgba"),
         };
         let minimum = match title {
@@ -82,7 +84,8 @@ fn configure_entry(entry: EntryPoint, _workflow_window: Option<&str>) -> EntryPo
             _ => DesktopOuterSize::Logical([Dp(1200.0), Dp(800.0)]),
         };
         config.window_title = title.to_string();
-        config.window = config.window
+        config.window = config
+            .window
             .with_window_frame(true)
             .with_theme(Theme::Dark)
             .with_initial_outer_size(initial_size)

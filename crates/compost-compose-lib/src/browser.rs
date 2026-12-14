@@ -52,7 +52,9 @@ pub fn platform_browser(
         let _ = fallback;
         let _ = (on_startup_failed, on_document_started);
         if let Some(ready) = on_runtime_ready {
-            compost_ui::launch_once(async move { ready.call(); });
+            compost_ui::launch_once(async move {
+                ready.call();
+            });
         }
         embedded_browser(
             BrowserFrame {
@@ -137,7 +139,8 @@ impl BrowserPage {
     /// Returns the document URL when the host permits reading it.
     pub fn url(&self) -> Option<String> {
         #[cfg(target_family = "wasm")]
-        return self.can_evaluate_script()
+        return self
+            .can_evaluate_script()
             .then(|| self.iframe.content_window()?.location().href().ok())
             .flatten();
         #[cfg(target_os = "windows")]
@@ -362,7 +365,8 @@ impl compost_ui::WebPlatformViewFactory for BrowserFrame {
                         }
                     });
                     let callback = page_hidden.into_js_value();
-                    let _ = window.add_event_listener_with_callback("pagehide", callback.unchecked_ref());
+                    let _ = window
+                        .add_event_listener_with_callback("pagehide", callback.unchecked_ref());
                 }
                 if let Some(url) = page.url()
                     && let Some(changed) = &on_url_changed

@@ -11,9 +11,10 @@ use compost_foundation::{
 };
 use compost_ui::{
     AccessibilityActionHandler, AccessibilityNode, AxisConstraint, Callback, CallbackWith, Color,
-    ComputedData, Constraint, CursorEventContent, DownRequirement, Dp, FocusProperties, FocusRequester,
-    LayoutResult, MOUSE_POINTER_ID, MeasurementError, Modifier, PointerEventPass, PointerInput,
-    PointerInputModifierNode, PressKeyEventType, Px, PxPosition, PxSize, SemanticsModifierNode, State,
+    ComputedData, Constraint, CursorEventContent, DownRequirement, Dp, FocusProperties,
+    FocusRequester, LayoutResult, MOUSE_POINTER_ID, MeasurementError, Modifier, PointerEventPass,
+    PointerInput, PointerInputModifierNode, PressKeyEventType, Px, PxPosition, PxSize,
+    SemanticsModifierNode, State,
     accessibility::AccessibilityPadding,
     accesskit::{Action, Role},
     compost,
@@ -41,11 +42,10 @@ use interaction::{
 };
 use layout::{
     CenteredSliderLayout, RangeSliderLayout, SliderLayout, fallback_component_width,
-    range_slider_layout, resolve_component_width, slider_content_height, slider_layout_with_handle_width,
+    range_slider_layout, resolve_component_width, slider_content_height,
+    slider_layout_with_handle_width,
 };
-use render::{
-    slider_handle, slider_tick, split_tracks, stop_indicator,
-};
+use render::{slider_handle, slider_tick, split_tracks, stop_indicator};
 
 pub use indicator::SliderValueIndicatorVisibility;
 
@@ -384,7 +384,11 @@ impl PointerInputModifierNode for SliderPointerModifierNode {
 impl SliderPointerModifierNode {
     fn change_at(&self, position: f32, length: Px, dragging: bool) {
         let args = self.args.get();
-        let thumb = if dragging || self.controller.with(|state| state.visual_state(&args).is_pressed()) {
+        let thumb = if dragging
+            || self
+                .controller
+                .with(|state| state.visual_state(&args).is_pressed())
+        {
             pressed_thumb_width(args.thumb_diameter)
         } else {
             args.thumb_diameter.to_px()
@@ -431,7 +435,8 @@ impl SliderPointerModifierNode {
                 Dp(0.125)
             } else {
                 Dp(18.0)
-            }.to_pixels_f32();
+            }
+            .to_pixels_f32();
             self.controller.with(|state| state.focus.request_focus());
             down.change.consume();
             let mut gesture = SliderPointerGesture {
@@ -465,7 +470,8 @@ impl SliderPointerModifierNode {
                                 let slop = slop.copysign(travel);
                                 self.change_at(main - slop, length, false);
                                 gesture.drag_slop = Some(slop);
-                                self.controller.with(|state| state.set_pointer_dragging(true));
+                                self.controller
+                                    .with(|state| state.set_pointer_dragging(true));
                             } else if !event.is_pointer_inside() {
                                 break 'gesture;
                             } else {
@@ -509,7 +515,9 @@ impl Drop for SliderPointerGesture<'_> {
     fn drop(&mut self) {
         if self.drag_slop.is_some() {
             if self.slider.controller.is_alive() {
-                self.slider.controller.with(|state| state.set_pointer_dragging(false));
+                self.slider
+                    .controller
+                    .with(|state| state.set_pointer_dragging(false));
             }
             self.finish();
         }
@@ -618,7 +626,10 @@ fn apply_slider_pointer_modifier(
             on_change_finished: args.on_change_finished,
             value_range: args.value_range,
         })
-        .push_semantics(SliderSemanticsModifierNode { args: args.clone(), size })
+        .push_semantics(SliderSemanticsModifierNode {
+            args: args.clone(),
+            size,
+        })
         .push_build(SliderPointerBuild { controller, args })
 }
 
@@ -965,7 +976,9 @@ impl PartialEq for CenteredSlider {
 impl compost_ui::LayoutPolicy for CenteredSlider {
     fn measure(&self, input: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
         let component_width = resolve_component_width(&self.args, input.parent_constraint());
-        let handle_width = self.preview_handle_width.unwrap_or_else(|| self.args.handle_width());
+        let handle_width = self
+            .preview_handle_width
+            .unwrap_or_else(|| self.args.handle_width());
         let resolved_layout = CenteredSliderLayout {
             base: slider_layout_with_handle_width(&self.args, component_width, handle_width),
         };
@@ -1213,7 +1226,9 @@ impl SliderConfig {
 
     fn handle_width(&self) -> Px {
         let dragging = !self.disabled
-            && self.controller.is_some_and(|controller| controller.with(SliderController::is_dragging));
+            && self
+                .controller
+                .is_some_and(|controller| controller.with(SliderController::is_dragging));
         if dragging {
             pressed_thumb_width(self.thumb_diameter)
         } else {
@@ -1503,7 +1518,9 @@ struct SliderColors {
 
 fn slider_colors(args: &SliderConfig, scheme: &MaterialColorScheme) -> SliderColors {
     if args.disabled {
-        let disabled_thumb = scheme.on_surface.with_alpha(MaterialAlpha::DISABLED_CONTENT)
+        let disabled_thumb = scheme
+            .on_surface
+            .with_alpha(MaterialAlpha::DISABLED_CONTENT)
             .composite_over_srgb(scheme.surface);
         return SliderColors {
             active_track: scheme
@@ -1531,7 +1548,9 @@ fn slider_colors(args: &SliderConfig, scheme: &MaterialColorScheme) -> SliderCol
 
 fn range_slider_colors(args: &RangeSliderConfig, scheme: &MaterialColorScheme) -> SliderColors {
     if args.disabled {
-        let disabled_thumb = scheme.on_surface.with_alpha(MaterialAlpha::DISABLED_CONTENT)
+        let disabled_thumb = scheme
+            .on_surface
+            .with_alpha(MaterialAlpha::DISABLED_CONTENT)
             .composite_over_srgb(scheme.surface);
         return SliderColors {
             active_track: scheme
@@ -1753,15 +1772,11 @@ fn slider_content(args: Option<SliderConfig>) {
         });
     let indicator = args
         .value_indicator
-        .indicator(
-            interacting,
-            args.disabled,
-            || {
-                args.value_label
-                    .clone()
-                    .unwrap_or_else(|| args.value_range.label(args.value))
-            },
-        )
+        .indicator(interacting, args.disabled, || {
+            args.value_label
+                .clone()
+                .unwrap_or_else(|| args.value_range.label(args.value))
+        })
         .map(|indicator| {
             indicator.observe_label(
                 args.value_state.filter(|_| args.value_label.is_none()),
@@ -1787,8 +1802,10 @@ fn slider_content(args: Option<SliderConfig>) {
     })
     .modifier(modifier)
     .child(move || {
-        let (args, initial_width, nominal_handle_width, indicator, preview_focus) = render_data.get();
-        let slider_layout = slider_layout_with_handle_width(&args, initial_width, nominal_handle_width);
+        let (args, initial_width, nominal_handle_width, indicator, preview_focus) =
+            render_data.get();
+        let slider_layout =
+            slider_layout_with_handle_width(&args, initial_width, nominal_handle_width);
         let scheme = use_context::<MaterialTheme>()
             .map(|theme| theme.get().color_scheme)
             .unwrap_or_else(|| MaterialTheme::default().color_scheme);
@@ -2207,15 +2224,13 @@ fn centered_slider_content(args: Option<SliderConfig>) {
             let visual = controller.visual_state(&args);
             visual.is_dragged() || visual.is_pressed() || visual.is_focused()
         });
-    let indicator = args.value_indicator.indicator(
-        interacting,
-        args.disabled,
-        || {
+    let indicator = args
+        .value_indicator
+        .indicator(interacting, args.disabled, || {
             args.value_label
                 .clone()
                 .unwrap_or_else(|| args.value_range.label(clamped_value))
-        },
-    );
+        });
     let next = (
         args.clone(),
         initial_width,
@@ -2823,28 +2838,31 @@ mod tests {
 
         let target = TestProbe::<PxRect>::default();
         let content = TestProbe::<PxRect>::default();
-        let mut view = UiTest::new().viewport(240, 140).scale_factor(1.25).content(|| {
-            let target = target.clone();
-            let content = content.clone();
-            boxed().children(move || {
+        let mut view = UiTest::new()
+            .viewport(240, 140)
+            .scale_factor(1.25)
+            .content(|| {
                 let target = target.clone();
                 let content = content.clone();
-                boxed()
-                    .modifier(
-                        Modifier::new()
-                            .on_globally_positioned(move |bounds| target.set(bounds))
-                            .minimum_interactive_component_size(),
-                    )
-                    .children(move || {
-                        let content = content.clone();
-                        boxed().modifier(
+                boxed().children(move || {
+                    let target = target.clone();
+                    let content = content.clone();
+                    boxed()
+                        .modifier(
                             Modifier::new()
-                                .size(Dp(44.0), Dp(42.4))
-                                .on_globally_positioned(move |bounds| content.set(bounds)),
-                        );
-                    });
+                                .on_globally_positioned(move |bounds| target.set(bounds))
+                                .minimum_interactive_component_size(),
+                        )
+                        .children(move || {
+                            let content = content.clone();
+                            boxed().modifier(
+                                Modifier::new()
+                                    .size(Dp(44.0), Dp(42.4))
+                                    .on_globally_positioned(move |bounds| content.set(bounds)),
+                            );
+                        });
+                });
             });
-        });
         view.frame();
         assert_eq!(target.get(), PxRect::new(Px(0), Px(0), Px(60), Px(60)));
         assert_eq!(content.get(), PxRect::new(Px(3), Px(4), Px(55), Px(53)));

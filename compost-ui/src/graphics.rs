@@ -193,7 +193,9 @@ impl GraphicsDevice {
 
     /// Requests another frame to continue uploads deferred by the budget.
     pub fn defer_upload(&self) {
-        self.frame_uploads.generation.fetch_add(1, Ordering::Relaxed);
+        self.frame_uploads
+            .generation
+            .fetch_add(1, Ordering::Relaxed);
         self.frame_uploads.deferred.store(true, Ordering::Relaxed);
     }
 

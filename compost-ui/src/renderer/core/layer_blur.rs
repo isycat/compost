@@ -4,7 +4,10 @@ use parking_lot::Mutex;
 
 use crate::{
     FloatRect, Px, PxRect,
-    render::{DrawCommand, GraphicsDevice, SceneBlendSpace, ScratchFit, ScratchTexture, ScratchTextureDescriptor},
+    render::{
+        DrawCommand, GraphicsDevice, SceneBlendSpace, ScratchFit, ScratchTexture,
+        ScratchTextureDescriptor,
+    },
     render_graph::DrawGeometry,
     render_pass::DrawCommandWithMetadata,
 };
@@ -58,7 +61,11 @@ pub(crate) fn blur_bounds(bounds: FloatRect, sigma: f32) -> FloatRect {
 
 pub(crate) fn device_sigma(sigma: f32, scale: f32) -> f32 {
     let sigma = sigma * scale;
-    if sigma.is_nan() { 0.0 } else { sigma.clamp(0.0, MAX_SIGMA) }
+    if sigma.is_nan() {
+        0.0
+    } else {
+        sigma.clamp(0.0, MAX_SIGMA)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -114,7 +121,11 @@ impl OutputKey {
         candidate: &DrawCommandWithMetadata<'_>,
     ) -> Self {
         Self {
-            source: BlurSource { extent: source.texture().size(), format: source.texture().format(), samples },
+            source: BlurSource {
+                extent: source.texture().size(),
+                format: source.texture().format(),
+                samples,
+            },
             blend_space: graphics.scene_blend_space(),
             geometry: candidate.geometry,
             regions,
@@ -160,7 +171,9 @@ impl BlurPipeline {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: encoded_target },
+                        sample_type: wgpu::TextureSampleType::Float {
+                            filterable: encoded_target,
+                        },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
@@ -246,7 +259,9 @@ impl BlurPipeline {
     }
 
     pub(super) fn evict_idle(&self, frame: u64) {
-        self.outputs.lock().retain(|entry| frame.wrapping_sub(entry.used) < OUTPUT_MAX_IDLE);
+        self.outputs
+            .lock()
+            .retain(|entry| frame.wrapping_sub(entry.used) < OUTPUT_MAX_IDLE);
     }
 
     pub(super) fn cached_output(
@@ -288,7 +303,10 @@ impl BlurPipeline {
         let key = OutputKey::new(graphics, source, regions, sigma, samples, candidate);
         let output = Arc::new(self.apply(graphics, encoder, source, regions, sigma));
         let (width, height) = output.texture.size();
-        let texel_bytes = self.format.block_copy_size(None).expect("uncompressed blur target");
+        let texel_bytes = self
+            .format
+            .block_copy_size(None)
+            .expect("uncompressed blur target");
         let bytes = u64::from(width) * u64::from(height) * u64::from(texel_bytes);
         if bytes <= OUTPUT_CACHE_BYTES {
             let mut outputs = self.outputs.lock();
@@ -530,12 +548,21 @@ mod tests {
         let weights = max.weights.iter().flatten();
         let sum = weights.clone().skip(1).sum::<f32>() * 2.0 + max.weights[0][0];
         assert!((sum - 1.0).abs() < 0.000002);
-        assert!(weights.take(MAX_TAPS).all(|weight| weight.is_finite() && *weight > 0.0));
+        assert!(
+            weights
+                .take(MAX_TAPS)
+                .all(|weight| weight.is_finite() && *weight > 0.0)
+        );
     }
 
     #[test]
     fn unbounded_blur_extends_fractional_layer_geometry_by_three_sigmas() {
-        let bounds = FloatRect { x: 10.25, y: 13.5, width: 40.0, height: 24.0 };
+        let bounds = FloatRect {
+            x: 10.25,
+            y: 13.5,
+            width: 40.0,
+            height: 24.0,
+        };
         assert_eq!(
             blur_bounds(bounds, 5.1188).outward(),
             PxRect::new(Px(-6), Px(-3), Px(73), Px(57)),

@@ -25,8 +25,7 @@ use compost_ui::{
     PxPosition, PxSize, RenderSlot, ScrollDeltaUnit, State, compost,
     layout::{MeasureScope, PlacementResult, PlacementScope, layout},
     modifier::{CursorModifierExt as _, FocusModifierExt as _},
-    provide_context, remember,
-    use_context, winit,
+    provide_context, remember, use_context, winit,
 };
 use glyphon::Action as GlyphonAction;
 
@@ -41,8 +40,8 @@ use crate::{
         text_edit_core::DisplayTransform,
         text_input::{
             DISABLED_CONTENT_ALPHA, DisplayTransformText, TextInputController, TextInputProps,
-            TextInputValue, observing_value_change,
-            create_surface_args, text_input_core, visual_focus,
+            TextInputValue, create_surface_args, observing_value_change, text_input_core,
+            visual_focus,
         },
         theme::{
             ContentColor, MaterialColorScheme, MaterialShapes, MaterialTheme, TextSelectionColors,
@@ -150,12 +149,16 @@ impl compost_ui::LayoutPolicy for SupportingFieldLayout {
         let parent = *scope.parent_constraint().as_ref();
         let children = scope.children();
         let Some((&body, decorations)) = children.split_first() else {
-            return Ok(LayoutResult::new(ComputedData::min_from_constraint(&parent)));
+            return Ok(LayoutResult::new(ComputedData::min_from_constraint(
+                &parent,
+            )));
         };
         let supporting = decorations.first().copied();
         let width = match parent.width.resolve_max() {
             Some(max) if max == parent.width.resolve_min() => max,
-            _ => parent.width.clamp(body.probe_intrinsic(scope, &Constraint::NONE)?.width),
+            _ => parent
+                .width
+                .clamp(body.probe_intrinsic(scope, &Constraint::NONE)?.width),
         };
         let support = supporting
             .map(|child| {
@@ -1661,7 +1664,9 @@ pub fn text_field(
     editor_args.modifier = Modifier::new();
     let dropdown_anchor = args.dropdown_anchor;
     let menu_policy = resolve_text_field_menu_policy(
-        args.context_menu, enabled && dropdown_anchor.is_none(), read_only,
+        args.context_menu,
+        enabled && dropdown_anchor.is_none(),
+        read_only,
     );
     let on_change = args.on_change;
     let on_value_change = args.on_value_change;
@@ -1719,23 +1724,27 @@ pub fn text_field(
         modifier_base
     };
     let modifier = if let Some(anchor) = dropdown_anchor.filter(|_| enabled) {
-        modifier_base.pointer_input((controller, anchor.on_toggle), move |mut scope| async move {
-            detect_tap_gestures(
-                &mut scope,
-                TapGestureConfig {
-                    pass: PointerEventPass::Initial,
-                    button: PressKeyEventType::Left,
-                    slop_px: Dp(8.0).to_pixels_f32(),
-                    ..Default::default()
-                },
-                |gesture| {
-                    if let TapGesture::Tapped(_, _) = gesture {
-                        controller.with(TextInputController::request_focus);
-                        anchor.on_toggle.call();
-                    }
-                },
-            ).await;
-        })
+        modifier_base.pointer_input(
+            (controller, anchor.on_toggle),
+            move |mut scope| async move {
+                detect_tap_gestures(
+                    &mut scope,
+                    TapGestureConfig {
+                        pass: PointerEventPass::Initial,
+                        button: PressKeyEventType::Left,
+                        slop_px: Dp(8.0).to_pixels_f32(),
+                        ..Default::default()
+                    },
+                    |gesture| {
+                        if let TapGesture::Tapped(_, _) = gesture {
+                            controller.with(TextInputController::request_focus);
+                            anchor.on_toggle.call();
+                        }
+                    },
+                )
+                .await;
+            },
+        )
     } else {
         modifier_base.pointer_input((controller, enabled), move |scope| {
             text_field_pointer_detector(scope, controller, geometry, enabled)
@@ -1799,7 +1808,9 @@ pub fn text_field(
                 text_field_supporting(supporting.clone(), theme.typography.body_small, color);
             });
     } else {
-        layout(TextFieldLayout).modifier(modifier.then(field_modifier)).child(body);
+        layout(TextFieldLayout)
+            .modifier(modifier.then(field_modifier))
+            .child(body);
     }
 }
 
@@ -1816,7 +1827,12 @@ fn text_field_supporting(content: RenderSlot, style: TextStyle, color: Color) {
         .children(move || {
             let content = content.clone();
             boxed()
-                .modifier(Modifier::new().padding(Padding::new(Dp(16.0), Dp(4.0), Dp(16.0), Dp::ZERO)))
+                .modifier(Modifier::new().padding(Padding::new(
+                    Dp(16.0),
+                    Dp(4.0),
+                    Dp(16.0),
+                    Dp::ZERO,
+                )))
                 .children(move || {
                     let content = content.clone();
                     provide_context(style, move || text_field_slot(content, color));
@@ -2101,20 +2117,23 @@ mod tests {
         use compost_foundation::modifier::ModifierExt as _;
         use compost_ui::{Dp, Modifier, PxPosition, testing::UiTest};
 
-        let mut ui = UiTest::new().viewport(480, 200).auto_advance(false).content(|| {
-            crate::md3::theme::material_theme().child(|| {
-                crate::boxed::boxed().children(|| {
-                    super::text_field()
-                        .outlined()
-                        .label("Account")
-                        .accessibility_label("Account field")
-                        .supporting_text(|| {
-                            crate::md3::text::text("Required account name");
-                        })
-                        .modifier(Modifier::new().width(Dp(280.0)));
+        let mut ui = UiTest::new()
+            .viewport(480, 200)
+            .auto_advance(false)
+            .content(|| {
+                crate::md3::theme::material_theme().child(|| {
+                    crate::boxed::boxed().children(|| {
+                        super::text_field()
+                            .outlined()
+                            .label("Account")
+                            .accessibility_label("Account field")
+                            .supporting_text(|| {
+                                crate::md3::text::text("Required account name");
+                            })
+                            .modifier(Modifier::new().width(Dp(280.0)));
+                    });
                 });
             });
-        });
         ui.frame();
 
         let editor = ui.accessibility_node("Account field").1;
@@ -2126,8 +2145,8 @@ mod tests {
             .find_map(|(_, node)| {
                 (node.value() == Some("Required account name")
                     || node.label() == Some("Required account name"))
-                    .then(|| node.bounds())
-                    .flatten()
+                .then(|| node.bounds())
+                .flatten()
             })
             .expect("supporting text bounds");
         assert!(support.y0 >= bounds.y1);
@@ -2138,7 +2157,10 @@ mod tests {
         ));
         ui.inject_text("Ada");
         ui.frame();
-        assert_eq!(ui.accessibility_node("Account field").1.value(), Some("Ada"));
+        assert_eq!(
+            ui.accessibility_node("Account field").1.value(),
+            Some("Ada")
+        );
     }
 
     #[compost_ui::compost]
@@ -2523,7 +2545,8 @@ mod native_field_behavior_tests {
             view.on_node_with_label("Search").assert_focused();
             assert_eq!(height.get(), Some(Px(empty)));
             let tree = view.inspect_accessibility().expect("focused field");
-            let (_, placeholder) = tree.find("Search heroes...", Role::Label)
+            let (_, placeholder) = tree
+                .find("Search heroes...", Role::Label)
                 .expect("visible placeholder");
             assert_eq!(placeholder.bounds().unwrap().y0, placeholder_top);
             view.inject_text("Drow");
@@ -2534,10 +2557,8 @@ mod native_field_behavior_tests {
 
     #[derive(Clone, Copy, PartialEq)]
     enum Case {
-        Filled,
-        Outlined,
-        FilledWrapping,
-        OutlinedWrapping,
+        Filled { wrap_placeholder: bool },
+        Outlined { wrap_placeholder: bool },
         Multiline,
         ExplicitHeightMultiline,
         Affixes,
@@ -2577,7 +2598,7 @@ mod native_field_behavior_tests {
                     crate::column::column()
                         .modifier(Modifier::new().width(Dp(180.0)))
                         .children(move || {
-                            let field = if matches!(case, Case::Outlined | Case::OutlinedWrapping) {
+                            let field = if matches!(case, Case::Outlined { .. }) {
                                 crate::md3::text_field::text_field().outlined()
                             } else {
                                 crate::md3::text_field::text_field().filled()
@@ -2637,13 +2658,22 @@ mod native_field_behavior_tests {
                                         .size(Dp(24.0));
                                 })
                                 .on_change_shared(on_change);
-                            if matches!(case, Case::Filled | Case::Outlined) {
+                            if matches!(
+                                case,
+                                Case::Filled {
+                                    wrap_placeholder: false
+                                } | Case::Outlined {
+                                    wrap_placeholder: false
+                                }
+                            ) {
                                 field.placeholder_content(|| {
                                     text("Placeholder text longer than the available input")
                                         .max_lines(1);
                                 });
                             } else {
-                                field.placeholder("Placeholder text longer than the available input");
+                                field.placeholder(
+                                    "Placeholder text longer than the available input",
+                                );
                             }
                             if matches!(case, Case::Affixes) {
                                 field
@@ -2867,10 +2897,42 @@ mod native_field_behavior_tests {
     #[cfg(target_os = "windows")]
     fn narrow_material_fields_measure_wrapping_and_single_line_placeholder_content() {
         for (case, resting, focused, hint_height, hint_y) in [
-            (Case::FilledWrapping, 59, 176, 144.0, 24.0),
-            (Case::OutlinedWrapping, 67, 184, 144.0, 24.0),
-            (Case::Filled, 59, 59, 24.0, 24.0),
-            (Case::Outlined, 67, 67, 24.0, 26.0),
+            (
+                Case::Filled {
+                    wrap_placeholder: true,
+                },
+                59,
+                176,
+                144.0,
+                24.0,
+            ),
+            (
+                Case::Outlined {
+                    wrap_placeholder: true,
+                },
+                67,
+                184,
+                144.0,
+                24.0,
+            ),
+            (
+                Case::Filled {
+                    wrap_placeholder: false,
+                },
+                59,
+                59,
+                24.0,
+                24.0,
+            ),
+            (
+                Case::Outlined {
+                    wrap_placeholder: false,
+                },
+                67,
+                67,
+                24.0,
+                26.0,
+            ),
         ] {
             let probe = Probe::default();
             let output = probe.clone();
@@ -2887,7 +2949,10 @@ mod native_field_behavior_tests {
             view.frames(4);
             let tree = view.inspect_accessibility().unwrap();
             let (_, hint) = tree
-                .find("Placeholder text longer than the available input", Role::Label)
+                .find(
+                    "Placeholder text longer than the available input",
+                    Role::Label,
+                )
                 .unwrap();
             let hint = hint.bounds().unwrap();
             assert_eq!(
@@ -2901,7 +2966,14 @@ mod native_field_behavior_tests {
     #[test]
     #[ignore = "Requires a native GPU adapter for actual text shaping and field rendering"]
     fn narrow_single_line_fields_keep_one_line_decorations_and_queued_commits() {
-        for case in [Case::Filled, Case::Outlined] {
+        for case in [
+            Case::Filled {
+                wrap_placeholder: false,
+            },
+            Case::Outlined {
+                wrap_placeholder: false,
+            },
+        ] {
             let (mut renderer, probe) = renderer(case);
             let editor = probe.editor.get().expect("editor");
             let resting_height = probe.bounds.get().expect("resting bounds").height;

@@ -25,7 +25,10 @@ impl ImageData {
     pub fn from_rgba(data: impl Into<Arc<Vec<u8>>>, width: u32, height: u32) -> Self {
         let mut data: Arc<Vec<u8>> = data.into();
         if data.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 255) {
-            premultiply(Arc::make_mut(&mut data).as_mut_slice(), AlphaSource::Straight);
+            premultiply(
+                Arc::make_mut(&mut data).as_mut_slice(),
+                AlphaSource::Straight,
+            );
         }
         Self::from_premultiplied(data, width, height)
     }

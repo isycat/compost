@@ -464,9 +464,16 @@ impl HeadlessRenderer {
         delta_x: f32,
         delta_y: f32,
     ) {
-        self.pointer_scroll_event(pointer_id, position, ScrollEventContent {
-            delta_x, delta_y, unit: ScrollDeltaUnit::Pixel, source: ScrollEventSource::Wheel,
-        });
+        self.pointer_scroll_event(
+            pointer_id,
+            position,
+            ScrollEventContent {
+                delta_x,
+                delta_y,
+                unit: ScrollDeltaUnit::Pixel,
+                source: ScrollEventSource::Wheel,
+            },
+        );
     }
 
     /// Queues a scroll sample with its original wheel units and input source.

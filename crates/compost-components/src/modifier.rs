@@ -12,12 +12,11 @@ mod isolated_blur_tests;
 
 pub use brush::Brush;
 pub use effects::{TintGradient, blurred_shape, blurred_shape_radius, elevation_shadow, glow};
+
 pub(crate) use effects::blur_sigma_px;
 #[cfg(test)]
 mod insets_tests;
 mod visual;
-pub(crate) use visual::border_width_px;
-
 use compost_ui::{Color, Dp, Modifier, modifier::ModifierCapabilityExt as _};
 
 use crate::shape_def::Shape;
@@ -25,6 +24,7 @@ use crate::shape_def::Shape;
 use visual::{BackgroundModifierNode, BorderModifierNode};
 
 pub(crate) use input::{with_keyboard_input, with_pointer_input};
+pub(crate) use visual::border_width_px;
 
 /// Extensions for drawing around component subtrees.
 pub trait ModifierExt {

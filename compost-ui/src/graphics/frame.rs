@@ -78,7 +78,9 @@ impl FrameBuffer {
                 offset: 0,
                 size: Some(self.size),
             }),
-            self.offset.try_into().expect("dynamic binding offset fits u32"),
+            self.offset
+                .try_into()
+                .expect("dynamic binding offset fits u32"),
         )
     }
 }
@@ -227,9 +229,13 @@ mod tests {
     fn frame_ranges_use_the_alignment_granted_to_each_device() {
         let instance = wgpu::Instance::default();
         for multiplier in [1, 2] {
-            let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-            let requested =
-                adapter.limits().min_uniform_buffer_offset_alignment.max(256) * multiplier;
+            let adapter =
+                pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+            let requested = adapter
+                .limits()
+                .min_uniform_buffer_offset_alignment
+                .max(256)
+                * multiplier;
             let mut limits = wgpu::Limits::downlevel_defaults();
             limits.min_uniform_buffer_offset_alignment = requested;
             limits.max_non_sampler_bindings = 64;

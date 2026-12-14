@@ -324,8 +324,7 @@ mod tests {
                                 .semantics(tag("art")),
                         );
                     });
-                crate::spacer::spacer()
-                    .modifier(Modifier::new().size(Dp(20.0), Dp(47.0)));
+                crate::spacer::spacer().modifier(Modifier::new().size(Dp(20.0), Dp(47.0)));
                 crate::spacer::spacer().modifier(Modifier::new().weight(1.0));
             });
     }

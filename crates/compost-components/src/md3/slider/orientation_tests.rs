@@ -82,58 +82,74 @@ fn slider_bounds_fixture(
 #[test]
 fn slider_semantics_extension_respects_rectangular_parent_clip() {
     let observed = compost_ui::testing::TestProbe::default();
-    let mut ui = UiTest::new()
-        .viewport(320, 100)
-        .record_scene()
-        .content(|| {
-            let observed = observed.clone();
-            boxed()
-                .modifier(Modifier::new().clip_to_bounds())
-                .children(move || {
-                    slider_bounds_fixture(SliderOrientation::Horizontal, observed.clone());
-                });
-        });
+    let mut ui = UiTest::new().viewport(320, 100).record_scene().content(|| {
+        let observed = observed.clone();
+        boxed()
+            .modifier(Modifier::new().clip_to_bounds())
+            .children(move || {
+                slider_bounds_fixture(SliderOrientation::Horizontal, observed.clone());
+            });
+    });
     ui.frames(2);
     let (_, node) = ui.accessibility_node("Slider geometry");
     let bounds = node.bounds().expect("slider semantics bounds");
-    assert_eq!((bounds.x0, bounds.y0, bounds.x1, bounds.y1), (0.0, 2.0, 320.0, 46.0));
+    assert_eq!(
+        (bounds.x0, bounds.y0, bounds.x1, bounds.y1),
+        (0.0, 2.0, 320.0, 46.0)
+    );
 }
 
 #[test]
 fn slider_outer_layout_and_semantics_use_separate_bounds() {
     for (orientation, explicit_cross, viewport, layout, semantics) in [
         (
-            SliderOrientation::Horizontal, None, (320, 100), (320.0, 48.0),
+            SliderOrientation::Horizontal,
+            None,
+            (320, 100),
+            (320.0, 48.0),
             (-10.0, 2.0, 330.0, 46.0),
         ),
         (
-            SliderOrientation::Horizontal, Some(super::Dp(48.0)), (320, 100), (320.0, 48.0),
+            SliderOrientation::Horizontal,
+            Some(super::Dp(48.0)),
+            (320, 100),
+            (320.0, 48.0),
             (-10.0, 2.0, 330.0, 46.0),
         ),
         (
-            SliderOrientation::Horizontal, Some(super::Dp(60.0)), (320, 100), (320.0, 60.0),
+            SliderOrientation::Horizontal,
+            Some(super::Dp(60.0)),
+            (320, 100),
+            (320.0, 60.0),
             (-10.0, 8.0, 330.0, 52.0),
         ),
         (
-            SliderOrientation::Horizontal, None, (320, 40), (320.0, 48.0),
+            SliderOrientation::Horizontal,
+            None,
+            (320, 40),
+            (320.0, 48.0),
             (-10.0, 0.0, 330.0, 40.0),
         ),
         (
-            SliderOrientation::Vertical, None, (100, 320), (48.0, 320.0),
+            SliderOrientation::Vertical,
+            None,
+            (100, 320),
+            (48.0, 320.0),
             (2.0, -10.0, 46.0, 330.0),
         ),
     ] {
         let observed = compost_ui::testing::TestProbe::default();
-        let mut ui = UiTest::new()
-            .viewport(viewport.0, viewport.1)
-            .content(|| {
-                slider_bounds_fixture(orientation, observed.clone())
-                    .explicit_cross_optional(explicit_cross);
-            });
+        let mut ui = UiTest::new().viewport(viewport.0, viewport.1).content(|| {
+            slider_bounds_fixture(orientation, observed.clone())
+                .explicit_cross_optional(explicit_cross);
+        });
         ui.frames(2);
         let bounds = observed.get().expect("slider layout coordinates");
         let y = if viewport.1 == 40 { -4.0 } else { 0.0 };
-        assert_eq!((bounds.x, bounds.y, bounds.width, bounds.height), (0.0, y, layout.0, layout.1));
+        assert_eq!(
+            (bounds.x, bounds.y, bounds.width, bounds.height),
+            (0.0, y, layout.0, layout.1)
+        );
         let (_, node) = ui.accessibility_node("Slider geometry");
         let bounds = node.bounds().expect("slider semantics bounds");
         assert_eq!((bounds.x0, bounds.y0, bounds.x1, bounds.y1), semantics);
@@ -246,9 +262,14 @@ fn dragging_preserves_track_extent_and_centers_the_pressed_thumb_at_fractional_d
         (1.5, 21, 1158, 3, 966, 200),
         (1.75, 24, 1151, 4, 965, 199),
     ] {
-        let mut ui = UiTest::new().viewport(1200, 240).scale_factor(density).content(|| {
-            material_theme().child(|| { drag_extent_fixture(); });
-        });
+        let mut ui = UiTest::new()
+            .viewport(1200, 240)
+            .scale_factor(density)
+            .content(|| {
+                material_theme().child(|| {
+                    drag_extent_fixture();
+                });
+            });
         ui.frames(3);
         let track = ui.node("spacer").bounds();
         assert_eq!((track.x.0, track.width.0), (x, track_width));
@@ -1011,10 +1032,7 @@ fn check_orientation() {
             for (length, pixels) in [(0.0, 0.0), (1.0, 2.0), (280.0, 420.0)] {
                 settings.with_mut(|settings| settings.length = Some(length));
                 renderer.frames(2);
-                assert_eq!(
-                    kind.layout_bounds(&mut renderer).height(),
-                    pixels
-                );
+                assert_eq!(kind.layout_bounds(&mut renderer).height(), pixels);
             }
             assert_eq!(
                 renderer.read_pixels(),
@@ -1110,7 +1128,12 @@ fn check_color_states_and_markers(
                                     "active track",
                                 ),
                                 (350, 27, if disabled { 6 } else { 1 }, "inactive track"),
-                                (if single { 314 } else { 309 }, 39, if disabled { 7 } else { 2 }, "handle"),
+                                (
+                                    if single { 314 } else { 309 },
+                                    39,
+                                    if disabled { 7 } else { 2 },
+                                    "handle",
+                                ),
                                 (active_tick, 39, if disabled { 8 } else { 3 }, "active tick"),
                                 (
                                     inactive_tick,
@@ -1118,7 +1141,18 @@ fn check_color_states_and_markers(
                                     if disabled { 9 } else { 4 },
                                     "inactive tick",
                                 ),
-                                (stop, 39, if disabled { 9 } else if single { 0 } else { 4 }, "end stop"),
+                                (
+                                    stop,
+                                    39,
+                                    if disabled {
+                                        9
+                                    } else if single {
+                                        0
+                                    } else {
+                                        4
+                                    },
+                                    "end stop",
+                                ),
                                 (
                                     408,
                                     39,

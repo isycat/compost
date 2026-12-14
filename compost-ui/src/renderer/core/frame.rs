@@ -52,7 +52,11 @@ struct RenderPassParams<'a, 'commands> {
     encoder: &'a mut wgpu::CommandEncoder,
     write_target: &'a wgpu::TextureView,
     commands_in_pass: &'a [DrawOrClip<'commands>],
-    scene: Option<(&'a wgpu::TextureView, PxRect, crate::render::SceneBlendSpace)>,
+    scene: Option<(
+        &'a wgpu::TextureView,
+        PxRect,
+        crate::render::SceneBlendSpace,
+    )>,
     drawer: &'a mut Drawer,
     graphics: &'a crate::render::GraphicsDevice,
     device: &'a wgpu::Device,
@@ -94,9 +98,18 @@ impl BlitState {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             layout: &self.bind_group_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(source) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: region.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(source),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: region.as_entire_binding(),
+                },
             ],
             label: Some("Blit source"),
         })
@@ -113,17 +126,34 @@ impl BlitState {
         let group = self.presentation_source.get_or_init(|| {
             let width = source.texture().width() as f32;
             let height = source.texture().height() as f32;
-            let region = Self::source_region(device, [
-                viewport.raster.width as f32 / width, viewport.raster.height as f32 / height,
-                0.5 / width, 0.5 / height,
-            ]);
-            let sampler = if viewport.layer == viewport.raster { &self.sampler } else { &self.linear_sampler };
+            let region = Self::source_region(
+                device,
+                [
+                    viewport.raster.width as f32 / width,
+                    viewport.raster.height as f32 / height,
+                    0.5 / width,
+                    0.5 / height,
+                ],
+            );
+            let sampler = if viewport.layer == viewport.raster {
+                &self.sampler
+            } else {
+                &self.linear_sampler
+            };
             self.source_group(device, source, sampler, &region)
         });
-        RenderCore::blit_bound(encoder, target, &self.present_pipeline, group, [
-            viewport.origin.x as f32, viewport.origin.y as f32,
-            viewport.layer.width as f32, viewport.layer.height as f32,
-        ]);
+        RenderCore::blit_bound(
+            encoder,
+            target,
+            &self.present_pipeline,
+            group,
+            [
+                viewport.origin.x as f32,
+                viewport.origin.y as f32,
+                viewport.layer.width as f32,
+                viewport.layer.height as f32,
+            ],
+        );
     }
 }
 
@@ -153,7 +183,11 @@ struct SubmitContext<'a> {
 struct SubmitBatchParams<'a, 'b> {
     drawer: &'a mut Drawer,
     resources: SubmitContext<'a>,
-    scene: (&'a wgpu::TextureView, PxRect, crate::render::SceneBlendSpace),
+    scene: (
+        &'a wgpu::TextureView,
+        PxRect,
+        crate::render::SceneBlendSpace,
+    ),
     target_size: PxSize,
     clip_stack: &'b ClipBounds,
     circular_clip: Option<crate::render::CircularClip>,
@@ -937,11 +971,9 @@ impl RenderCore {
             RenderPassGraph::default()
         };
         self.initialize_used_pipelines(&pass_graph);
-        self.pipelines.clipper.prepare(
-            &self.device,
-            &self.queue,
-            pass_graph.draws_mut(),
-        );
+        self.pipelines
+            .clipper
+            .prepare(&self.device, &self.queue, pass_graph.draws_mut());
         let build_passes = build_start.elapsed();
 
         let mut encoder = self
@@ -1026,10 +1058,18 @@ impl RenderCore {
                     single_blur_draw = masks.is_empty()
                         && !state.pipelines.clipper.has_stencil_clip()
                         && matches!(stops, crate::render::AlphaMask::Blur { .. });
-                    let (parent, viewport_size) = masks.last().map_or(
-                        (state.targets, state.target_size()), |layer| (&layer.targets, layer.viewport_size),
+                    let (parent, viewport_size) = masks
+                        .last()
+                        .map_or((state.targets, state.target_size()), |layer| {
+                            (&layer.targets, layer.viewport_size)
+                        });
+                    let layer = alpha_mask::MaskLayer::new(
+                        state.graphics,
+                        parent,
+                        viewport_size,
+                        geometry,
+                        stops,
                     );
-                    let layer = alpha_mask::MaskLayer::new(state.graphics, parent, viewport_size, geometry, stops);
                     if stops == crate::render::AlphaMask::Transformed {
                         let mut shapes = Vec::new();
                         state.pipelines.clipper.exchange_stack(&mut shapes);
@@ -1044,16 +1084,24 @@ impl RenderCore {
                         continue;
                     };
                     if layer.transformed() {
-                        let (clips, mut shapes) = parent_clip_stacks.pop().expect("rotated layer clips");
+                        let (clips, mut shapes) =
+                            parent_clip_stacks.pop().expect("rotated layer clips");
                         clip_stack = clips;
                         state.pipelines.clipper.exchange_stack(&mut shapes);
                     }
                     let (targets, written, viewport_size, parent_damage) = match masks.last_mut() {
                         Some(parent) => (
-                            &parent.targets, &mut parent.written, parent.viewport_size,
+                            &parent.targets,
+                            &mut parent.written,
+                            parent.viewport_size,
                             PxRect::from_position_size(PxPosition::ZERO, parent.viewport_size),
                         ),
-                        None => (state.targets, &mut scene_written, state.target_size(), damage),
+                        None => (
+                            state.targets,
+                            &mut scene_written,
+                            state.target_size(),
+                            damage,
+                        ),
                     };
                     // A non-sampling draw loads the same MSAA attachment and resolves
                     // it at the end of its pass. No earlier reader needs these pixels.
@@ -1081,17 +1129,24 @@ impl RenderCore {
                         single_blur_draw = false;
                         let reused = matches!(passes.peek(), Some(RenderPassRef::AlphaMaskPop))
                             && blur_candidate.is_some_and(|draw| {
-                                layer.reuse_blur(state.graphics, &state.blit.alpha_mask, draw, current_frame)
+                                layer.reuse_blur(
+                                    state.graphics,
+                                    &state.blit.alpha_mask,
+                                    draw,
+                                    current_frame,
+                                )
                             });
                         if !reused {
-                            let bounds = PxRect::from_position_size(PxPosition::ZERO, layer.viewport_size);
+                            let bounds =
+                                PxRect::from_position_size(PxPosition::ZERO, layer.viewport_size);
                             let local_config = (bounds.width.positive() != state.config.width
-                                || bounds.height.positive() != state.config.height).then(|| {
-                                let mut config = state.config.clone();
-                                config.width = bounds.width.positive();
-                                config.height = bounds.height.positive();
-                                config
-                            });
+                                || bounds.height.positive() != state.config.height)
+                                .then(|| {
+                                    let mut config = state.config.clone();
+                                    config.width = bounds.width.positive();
+                                    config.height = bounds.height.positive();
+                                    config
+                                });
                             let mut isolated = RenderCoreFrameState {
                                 targets: &layer.targets,
                                 pipelines: &mut *state.pipelines,
@@ -1102,14 +1157,24 @@ impl RenderCore {
                                 blit: state.blit,
                             };
                             Self::execute_render_pass(
-                                &mut isolated, &mut encoder, &mut filtered_scene,
-                                &mut layer.written, pass, &mut clip_stack, bounds,
+                                &mut isolated,
+                                &mut encoder,
+                                &mut filtered_scene,
+                                &mut layer.written,
+                                pass,
+                                &mut clip_stack,
+                                bounds,
                             );
                         }
                     }
                     None => Self::execute_render_pass(
-                        &mut state, &mut encoder, &mut filtered_scene,
-                        &mut scene_written, pass, &mut clip_stack, damage,
+                        &mut state,
+                        &mut encoder,
+                        &mut filtered_scene,
+                        &mut scene_written,
+                        pass,
+                        &mut clip_stack,
+                        damage,
                     ),
                 },
             }
@@ -1147,7 +1212,11 @@ impl RenderCore {
             viewport
         };
         state.blit.present(
-            &mut encoder, state.device, &state.targets.offscreen, output_view, viewport,
+            &mut encoder,
+            state.device,
+            &state.targets.offscreen,
+            output_view,
+            viewport,
         );
         #[cfg(feature = "debug-dirty-overlay")]
         Self::render_dirty_overlay(
@@ -1345,11 +1414,15 @@ impl RenderCore {
                         *scene_written = true;
                     }
                     Some(match filtered_scene.as_ref() {
-                        Some(FilteredScene { texture, rect }) => (&**texture, *rect, crate::render::SceneBlendSpace::Linear),
+                        Some(FilteredScene { texture, rect }) => {
+                            (&**texture, *rect, crate::render::SceneBlendSpace::Linear)
+                        }
                         None => {
                             let blend_space = state.graphics.scene_blend_space();
                             let rect = scene_sampling_rect(draws, target_size, blend_space)
-                                .unwrap_or_else(|| PxRect::from_position_size(PxPosition::ZERO, target_size));
+                                .unwrap_or_else(|| {
+                                    PxRect::from_position_size(PxPosition::ZERO, target_size)
+                                });
                             sample_copy = Self::copy_scene_region(state, encoder, rect);
                             (&*sample_copy, rect, blend_space)
                         }
@@ -1410,7 +1483,12 @@ impl RenderCore {
         encoder: &mut wgpu::CommandEncoder,
         rect: PxRect,
     ) -> ScratchTexture {
-        Self::copy_target_region(state.graphics, state.targets.offscreen.texture(), encoder, rect)
+        Self::copy_target_region(
+            state.graphics,
+            state.targets.offscreen.texture(),
+            encoder,
+            rect,
+        )
     }
 
     pub(super) fn copy_target_region(
@@ -1581,10 +1659,18 @@ impl RenderCore {
             source_origin,
         } = params;
         let group = blit.source_group(device, source, &blit.sampler, &blit.full_source);
-        Self::blit_bound(encoder, target, pipeline, &group, [
-            -source_origin.x, -source_origin.y,
-            source.texture().width() as f32, source.texture().height() as f32,
-        ]);
+        Self::blit_bound(
+            encoder,
+            target,
+            pipeline,
+            &group,
+            [
+                -source_origin.x,
+                -source_origin.y,
+                source.texture().width() as f32,
+                source.texture().height() as f32,
+            ],
+        );
     }
 
     fn blit_bound(
@@ -1807,7 +1893,8 @@ fn render_current_pass(params: RenderPassParams<'_, '_>) {
                         clipper.push(&mut rpass, target_size, Some(index));
                     }
                     ClipOps::Pop => {
-                        if circular_clip.is_some_and(|(depth, _)| depth == clip_stack.levels.len()) {
+                        if circular_clip.is_some_and(|(depth, _)| depth == clip_stack.levels.len())
+                        {
                             circular_clip = None;
                         }
                         clip_stack.levels.pop();
@@ -2006,7 +2093,10 @@ mod tests {
         let mut retry = SurfaceRetry::default();
         let mut now = Instant::now();
         assert!(retry.failed(now));
-        assert_eq!(retry.next_deadline(now), Some(now + Duration::from_millis(32)));
+        assert_eq!(
+            retry.next_deadline(now),
+            Some(now + Duration::from_millis(32))
+        );
         for delay_ms in [32, 64, 128, 256, 512, 1024, 1024] {
             assert!(!retry.failed(now));
             let due = now + Duration::from_millis(delay_ms);
@@ -2027,8 +2117,11 @@ mod tests {
         let _scope = session.enter();
         let client = PhysicalSize::new(2, 4);
         let mut core = pollster::block_on(RenderCore::new_offscreen_with_blend_space(
-            client, wgpu::TextureFormat::Rgba8Unorm, 1,
-            crate::renderer::DEFAULT_MAX_NON_SAMPLER_BINDINGS, crate::render::SceneBlendSpace::Srgb,
+            client,
+            wgpu::TextureFormat::Rgba8Unorm,
+            1,
+            crate::renderer::DEFAULT_MAX_NON_SAMPLER_BINDINGS,
+            crate::render::SceneBlendSpace::Srgb,
         ));
         core.viewport = crate::renderer::viewport::SurfaceViewport {
             scene: PhysicalSize::new(3, 2),
@@ -2043,15 +2136,27 @@ mod tests {
         for y in 0..2 {
             for x in 0..3 {
                 let i = ((y * extent.width + x) * 4) as usize;
-                pixels[i..i+4].copy_from_slice(&[x as u8 * 32, y as u8 * 252, 0, 255]);
+                pixels[i..i + 4].copy_from_slice(&[x as u8 * 32, y as u8 * 252, 0, 255]);
             }
         }
-        core.queue.write_texture(source.texture().as_image_copy(), &pixels,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(extent.width * 4), rows_per_image: None },
+        core.queue.write_texture(
+            source.texture().as_image_copy(),
+            &pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(extent.width * 4),
+                rows_per_image: None,
+            },
             extent,
         );
         let mut encoder = core.device.create_command_encoder(&Default::default());
-        core.blit.present(&mut encoder, &core.device, source, core.offscreen_copy(), core.viewport);
+        core.blit.present(
+            &mut encoder,
+            &core.device,
+            source,
+            core.offscreen_copy(),
+            core.viewport,
+        );
         core.queue.submit(Some(encoder.finish()));
         let pixels = core.read_offscreen_rgba().unwrap();
         for (row, green) in pixels.chunks_exact(8).zip([0, 63, 189, 252]) {
@@ -2114,8 +2219,13 @@ mod tests {
                     extent,
                 );
                 let mut encoder = core.device.create_command_encoder(&Default::default());
-                core.blit.present(&mut encoder, &core.device, &core.targets.offscreen,
-                    core.offscreen_copy(), core.viewport);
+                core.blit.present(
+                    &mut encoder,
+                    &core.device,
+                    &core.targets.offscreen,
+                    core.offscreen_copy(),
+                    core.viewport,
+                );
                 core.queue.submit(Some(encoder.finish()));
                 let output = core
                     .read_offscreen_rgba()
@@ -2369,7 +2479,11 @@ mod tests {
             sampled_draw(&absolute, PxPosition::ZERO),
         ];
         assert_eq!(
-            scene_sampling_rect(&commands, PxSize::new(Px(400), Px(400)), SceneBlendSpace::Linear),
+            scene_sampling_rect(
+                &commands,
+                PxSize::new(Px(400), Px(400)),
+                SceneBlendSpace::Linear
+            ),
             Some(PxRect::new(Px(90), Px(90), Px(230), Px(70)))
         );
     }
@@ -2384,7 +2498,11 @@ mod tests {
             PxPosition::from_f32_xy(100.25, 200.75),
         )];
         assert_eq!(
-            scene_sampling_rect(&commands, PxSize::new(Px(400), Px(400)), SceneBlendSpace::Linear),
+            scene_sampling_rect(
+                &commands,
+                PxSize::new(Px(400), Px(400)),
+                SceneBlendSpace::Linear
+            ),
             Some(PxRect::new(Px(90), Px(190), Px(71), Px(71)))
         );
     }
@@ -2396,7 +2514,11 @@ mod tests {
         let local = SampleCommand(Some(SampleRegion::uniform_padding_local(Px(10))));
         let commands = [sampled_draw(&local, PxPosition::from_f32_xy(-5.25, -6.75))];
         assert_eq!(
-            scene_sampling_rect(&commands, PxSize::new(Px(400), Px(400)), SceneBlendSpace::Linear),
+            scene_sampling_rect(
+                &commands,
+                PxSize::new(Px(400), Px(400)),
+                SceneBlendSpace::Linear
+            ),
             Some(PxRect::new(Px::ZERO, Px::ZERO, Px(55), Px(54)))
         );
     }
@@ -2412,14 +2534,16 @@ mod tests {
                     &SampleCommand(Some(SampleRegion::Global)),
                     PxPosition::ZERO
                 )],
-                target_size, SceneBlendSpace::Linear,
+                target_size,
+                SceneBlendSpace::Linear,
             ),
             Some(PxRect::new(Px::ZERO, Px::ZERO, Px(400), Px(400)))
         );
         assert_eq!(
             scene_sampling_rect(
                 &[sampled_draw(&SampleCommand(None), PxPosition::ZERO)],
-                target_size, SceneBlendSpace::Linear,
+                target_size,
+                SceneBlendSpace::Linear,
             ),
             None
         );

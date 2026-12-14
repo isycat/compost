@@ -124,7 +124,12 @@ impl ShapeClipper {
         self.stencil_depth = 0;
         self.instances.clear();
         for op in draws {
-            if let DrawOrClip::Clip(ClipOps::ShapePush { region, index, viewport }) = op {
+            if let DrawOrClip::Clip(ClipOps::ShapePush {
+                region,
+                index,
+                viewport,
+            }) = op
+            {
                 *index = self.instances.len() as u32;
                 self.instances.push(Self::instance(*region, *viewport));
             }

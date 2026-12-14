@@ -300,8 +300,9 @@ impl ImageVectorPipeline {
             raster_sample_count,
             sample_resources: Vec::new(),
             next_sample: 0,
-            sample_stride: (AtlasSampleUniforms::min_size().get() as usize)
-                .next_multiple_of(device.device_limits().min_uniform_buffer_offset_alignment as usize),
+            sample_stride: (AtlasSampleUniforms::min_size().get() as usize).next_multiple_of(
+                device.device_limits().min_uniform_buffer_offset_alignment as usize,
+            ),
         }
     }
 
@@ -355,8 +356,16 @@ impl ImageVectorPipeline {
                 "Vector mask atlas",
                 allocation.destination(page),
                 &bitmap.data,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bitmap.width * 4), rows_per_image: None },
-                wgpu::Extent3d { width: bitmap.width, height: bitmap.height, depth_or_array_layers: 1 },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bitmap.width * 4),
+                    rows_per_image: None,
+                },
+                wgpu::Extent3d {
+                    width: bitmap.width,
+                    height: bitmap.height,
+                    depth_or_array_layers: 1,
+                },
             );
         } else {
             let geometry = Self::create_resources(device, data);

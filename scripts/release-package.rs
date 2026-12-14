@@ -636,7 +636,14 @@ fn verify(metadata: &Metadata) -> Result<()> {
         "deb"
     };
     run(Command::new(&cli)
-        .args(["compost-ui", "package", "-p", "app-basic", "--formats", format])
+        .args([
+            "compost-ui",
+            "package",
+            "-p",
+            "app-basic",
+            "--formats",
+            format,
+        ])
         .current_dir(staging.path())
         .env("CARGO_TARGET_DIR", metadata.target_directory.as_str())
         .env("CARGO_INCREMENTAL", "0")

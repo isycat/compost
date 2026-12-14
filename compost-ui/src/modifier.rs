@@ -296,7 +296,9 @@ impl<T: Clone + PartialEq + 'static> ParentDataModifierNode for ParentValue<T> {
     }
 
     fn equivalent(&self, other: &dyn ParentDataModifierNode) -> bool {
-        (other as &dyn Any).downcast_ref::<Self>().is_some_and(|other| self.0 == other.0)
+        (other as &dyn Any)
+            .downcast_ref::<Self>()
+            .is_some_and(|other| self.0 == other.0)
     }
 }
 
@@ -360,6 +362,22 @@ impl ModifierBuildContext {
     pub fn state<T: 'static>(&mut self, init: impl FnOnce() -> T) -> crate::State<T> {
         let ordinal = next_type_position(&mut self.state_positions, TypeId::of::<T>());
         crate::runtime::modifier_state(self.instance, &self.path, ordinal, init)
+    }
+
+    /// Binds an event handler to this modifier attachment.
+    pub fn callback_with<T: 'static, R: 'static>(
+        &mut self,
+        handler: impl Fn(T) -> R + 'static,
+    ) -> CallbackWith<T, R> {
+        struct CallbackPosition;
+        let kind = TypeId::of::<(CallbackPosition, fn(T) -> R)>();
+        let ordinal = next_type_position(&mut self.state_positions, kind);
+        CallbackWith::from_handle(crate::runtime::modifier_callback_with(
+            self.instance,
+            &self.path,
+            ordinal,
+            handler,
+        ))
     }
 
     /// Runs `future` on the UI session while this capability stays attached.
@@ -1689,9 +1707,17 @@ impl Modifier {
                     }
                 } else {
                     let mut data = ParentDataMap::default();
-                    let nodes: SmallVec<[_; 4]> = self.element.actions().filter_map(|action| {
-                        if let ModifierAction::ParentData(node) = action { Some(node) } else { None }
-                    }).collect();
+                    let nodes: SmallVec<[_; 4]> = self
+                        .element
+                        .actions()
+                        .filter_map(|action| {
+                            if let ModifierAction::ParentData(node) = action {
+                                Some(node)
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
                     for node in nodes.into_iter().rev() {
                         node.apply_parent_data(&mut data);
                     }
@@ -2260,8 +2286,8 @@ mod tests {
 
     use super::{
         BuildModifierNode, DrawModifierContent, DrawModifierContext, DrawModifierNode,
-        FocusModifierOp, Modifier, ModifierAction, ModifierBuildContext, ModifierCapabilityExt as _, ParentDataMap,
-        ParentDataModifierNode,
+        FocusModifierOp, Modifier, ModifierAction, ModifierBuildContext,
+        ModifierCapabilityExt as _, ParentDataMap, ParentDataModifierNode,
     };
 
     fn flag(value: bool) -> Modifier {
@@ -2451,14 +2477,17 @@ mod tests {
         struct Double;
         impl ParentDataModifierNode for Double {
             fn apply_parent_data(&self, data: &mut ParentDataMap) {
-                if let Some(value) = data.get_mut(&TypeId::of::<u32>())
+                if let Some(value) = data
+                    .get_mut(&TypeId::of::<u32>())
                     .and_then(|value| value.downcast_mut::<u32>())
                 {
                     *value *= 2;
                 }
             }
         }
-        let inner = Modifier::new().push_parent_value(3_u32).push_parent_value(7_u32);
+        let inner = Modifier::new()
+            .push_parent_value(3_u32)
+            .push_parent_value(7_u32);
         let transformed = Modifier::new().push_parent_data(Double).then(inner);
         assert_eq!(transformed.parent_data::<u32>(), Some(6));
         let outer = Modifier::new().push_parent_value(9_u32).then(transformed);
@@ -2497,7 +2526,13 @@ mod tests {
         assert!(recreated.changes_from(&original).draw);
         assert!(!recreated.changes_from(&original).measure);
         let actions: Vec<_> = original.ordered_actions().collect();
-        assert!(matches!(actions.as_slice(), [super::OrderedModifierAction::Layout, super::OrderedModifierAction::Draw(_)]));
+        assert!(matches!(
+            actions.as_slice(),
+            [
+                super::OrderedModifierAction::Layout,
+                super::OrderedModifierAction::Draw(_)
+            ]
+        ));
         assert_ne!(original, recreated);
     }
 

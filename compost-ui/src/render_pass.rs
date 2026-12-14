@@ -67,8 +67,7 @@ impl<'a> RenderPassGraph<'a> {
             match command {
                 Command::Draw(cmd) => {
                     let draw_rect = extract_draw_rect(cmd.draw_region(), geometry, texture_size);
-                    if window_damage
-                        .is_some_and(|damage| draw_rect.intersection(&damage).is_none())
+                    if window_damage.is_some_and(|damage| draw_rect.intersection(&damage).is_none())
                     {
                         continue;
                     }
@@ -145,7 +144,9 @@ impl<'a> RenderPassGraph<'a> {
                         Command::ClipPop => {
                             if matches!(
                                 draws[draw_builder.start..].last(),
-                                Some(DrawOrClip::Clip(ClipOps::Push(_) | ClipOps::ShapePush { .. }))
+                                Some(DrawOrClip::Clip(
+                                    ClipOps::Push(_) | ClipOps::ShapePush { .. }
+                                ))
                             ) {
                                 draws.pop();
                                 continue;
@@ -281,8 +282,9 @@ fn fold_circular_clip(pass: &mut [DrawOrClip<'_>]) {
                 if let Some(clip) = region.circular_clip()
                     && !children.is_empty()
                     && children.iter().all(|op| match op {
-                        DrawOrClip::Draw(d) => d.command.supports_circular_clip()
-                            || clip.fully_covers(d.draw_rect),
+                        DrawOrClip::Draw(d) => {
+                            d.command.supports_circular_clip() || clip.fully_covers(d.draw_rect)
+                        }
                         DrawOrClip::Clip(_) => true,
                     })
                 {
@@ -389,7 +391,11 @@ mod tests {
         };
         let ops = [
             op(Command::Draw(Box::new(ProbeDraw(false))), 0, 0),
-            op(Command::AlphaMaskPush(crate::render::AlphaMask::Vertical([0.2, 0.9])), 1, 10),
+            op(
+                Command::AlphaMaskPush(crate::render::AlphaMask::Vertical([0.2, 0.9])),
+                1,
+                10,
+            ),
             op(Command::Draw(Box::new(ProbeDraw(false))), 2, 10),
             op(Command::AlphaMaskPop, 3, 10),
             op(Command::Draw(Box::new(ProbeDraw(false))), 4, 20),
@@ -402,10 +408,17 @@ mod tests {
             RenderPassPlan::Draw { draws: inside, .. },
             RenderPassPlan::AlphaMaskPop,
             RenderPassPlan::Draw { draws: after, .. },
-        ] = passes else {
+        ] = passes
+        else {
             panic!("the masked subtree must have its own draw pass");
         };
-        assert_eq!((*geometry, *stops), (ops[1].geometry, crate::render::AlphaMask::Vertical([0.2, 0.9])));
+        assert_eq!(
+            (*geometry, *stops),
+            (
+                ops[1].geometry,
+                crate::render::AlphaMask::Vertical([0.2, 0.9])
+            )
+        );
         assert_eq!([before.len(), inside.len(), after.len()], [1, 1, 1]);
     }
 
@@ -458,13 +471,18 @@ mod tests {
         ];
         let damage = PxRect::new(Px(72), Px(0), Px(2), Px(10));
         let plan = RenderPassGraph::build(&ops, target, SceneBlendSpace::Linear, Some(damage));
-        let [RenderPassPlan::AlphaMaskPush(geometry, _), RenderPassPlan::Draw { draws, .. }, RenderPassPlan::AlphaMaskPop] =
-            plan.passes()
+        let [
+            RenderPassPlan::AlphaMaskPush(geometry, _),
+            RenderPassPlan::Draw { draws, .. },
+            RenderPassPlan::AlphaMaskPop,
+        ] = plan.passes()
         else {
             panic!("only the intersecting layer should be replayed");
         };
         assert_eq!(geometry.window_bounds().outward().x, Px(70));
-        assert!(matches!(plan.pass_draws(draws.clone()), [DrawOrClip::Draw(draw)] if draw.draw_rect.x == Px::ZERO));
+        assert!(
+            matches!(plan.pass_draws(draws.clone()), [DrawOrClip::Draw(draw)] if draw.draw_rect.x == Px::ZERO)
+        );
     }
 
     #[test]
