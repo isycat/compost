@@ -33,6 +33,8 @@ The local web dev server binds to loopback, restricts request methods, checks pa
 
 ## Local validation
 
+In `cargo compost-ui dev --top`, the Cargo and application log pipes use a separate channel from profiling events. The viewer applies backpressure at 64 messages. The pipe decoder retains up to 64 KiB of input per line, marks longer lines as truncated, and resumes at the next delimiter. Carriage-return progress updates and split CRLF lines follow the same limit. Each viewer poll handles at most 64 log messages so continuous output still allows input handling.
+
 The live profiler previously queued an unlimited number of 16 KiB chunks and drained them all before parsing. A disconnect in the same polling interval also discarded complete records. Commit `4c5f097` limits the queue to 64 chunks, applies backpressure to the reader, and assembles one record at a time across chunk boundaries. A record exceeding 64 MiB is discarded through its terminator. Closing the queue wakes a blocked reader before the viewer joins its thread. Eleven profiler, record-reader and Windows local-socket tests passed, including delivery of the last complete frame on disconnect.
 
 The Windows core suite exercised safe state access while switching sessions and closing UI roots. The JSON reader tests exercised bounded reads, a deep valid record, quote handling, excessive nesting and trailing data. The old callback hash was confirmed directly in the checksum-verified crate archive. These checks cover the identified code paths. Independent review of vendored sources and non-Windows platform execution remain open.

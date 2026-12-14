@@ -190,7 +190,7 @@ impl WatchState {
     }
 
     fn drain_logs(&mut self) {
-        while let Ok(event) = self.logs_rx.try_recv() {
+        for event in self.logs_rx.try_iter().take(64) {
             match event {
                 DevOutput::Line(line) => {
                     self.progress = None;
@@ -368,7 +368,7 @@ fn wait_for_connection(state: &mut WatchState) -> Result<bool> {
     while !state.connected {
         {
             let mut out = stdout.lock();
-            while let Ok(event) = state.logs_rx.try_recv() {
+            for event in state.logs_rx.try_iter().take(64) {
                 write_startup_output(&mut out, &mut progress, event)?;
             }
         }

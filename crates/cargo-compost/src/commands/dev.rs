@@ -6,7 +6,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, Sender, channel},
+        mpsc::{Receiver, Sender, SyncSender, channel, sync_channel},
     },
     thread,
     time::{Duration, Instant},
@@ -57,7 +57,7 @@ pub fn execute(
     let listener = crate::commands::profiling::bind_ipc_listener(&ipc_name)?;
     let feature_overrides =
         build_compost_ui_features(profiling_output, Some(&ipc_name), debug_dirty_overlay);
-    let (logs_tx, logs_rx) = channel();
+    let (logs_tx, logs_rx) = sync_channel(64);
     let stop = Arc::new(AtomicBool::new(false));
 
     let package_owned = package.map(str::to_string);
@@ -108,7 +108,7 @@ fn unique_profiler_endpoint() -> String {
 /// pane.
 enum Reporter {
     Console,
-    Tui(Sender<DevOutput>),
+    Tui(SyncSender<DevOutput>),
 }
 
 impl Reporter {
@@ -540,7 +540,7 @@ struct OutputReader {
 }
 
 impl OutputReader {
-    fn new(stream: impl OutputPipe, output: Sender<DevOutput>) -> io::Result<Self> {
+    fn new(stream: impl OutputPipe, output: SyncSender<DevOutput>) -> io::Result<Self> {
         let (stop, stopped) = channel();
         let worker = thread::Builder::new()
             .name("compost-dev-log".to_string())
@@ -565,24 +565,35 @@ impl Drop for OutputReader {
 struct OutputLines {
     pending: Vec<u8>,
     after_cr: bool,
+    truncated: bool,
 }
 
 impl OutputLines {
+    const MAX_LINE_BYTES: usize = 64 * 1024;
+
+    fn append(&mut self, bytes: &[u8]) {
+        let count = bytes.len().min(Self::MAX_LINE_BYTES - self.pending.len());
+        self.pending.extend_from_slice(&bytes[..count]);
+        self.truncated |= count < bytes.len();
+    }
+
     fn push(&mut self, mut chunk: &[u8], mut emit: impl FnMut(DevOutput)) {
         while !chunk.is_empty() {
             if std::mem::take(&mut self.after_cr) && chunk[0] != b'\n' {
                 self.pending.clear();
+                self.truncated = false;
             }
             let Some(end) = chunk.iter().position(|byte| matches!(byte, b'\n' | b'\r')) else {
-                self.pending.extend_from_slice(chunk);
+                self.append(chunk);
                 break;
             };
-            self.pending.extend_from_slice(&chunk[..end]);
+            self.append(&chunk[..end]);
             let delimiter = chunk[end];
             chunk = &chunk[end + 1..];
             if delimiter == b'\n' {
                 emit(DevOutput::Line(self.text().into_owned()));
                 self.pending.clear();
+                self.truncated = false;
             } else {
                 // A CR at the end of a read is already a progress update. Keep
                 // its text until the next byte in case it is a split CRLF.
@@ -596,11 +607,15 @@ impl OutputLines {
 
     fn text(&self) -> std::borrow::Cow<'_, str> {
         // On Unix Cargo can prefix the next message with an erase command.
-        String::from_utf8_lossy(
+        let mut text = String::from_utf8_lossy(
             self.pending
                 .strip_prefix(b"\x1b[K")
                 .unwrap_or(&self.pending),
-        )
+        );
+        if self.truncated {
+            text.to_mut().push_str(" … [line truncated]");
+        }
+        text
     }
 
     fn finish(self) -> Option<DevOutput> {
@@ -614,7 +629,7 @@ impl OutputLines {
     }
 }
 
-fn read_output(mut stream: impl OutputPipe, output: Sender<DevOutput>, stopped: Receiver<()>) {
+fn read_output(mut stream: impl OutputPipe, output: SyncSender<DevOutput>, stopped: Receiver<()>) {
     let mut lines = OutputLines::default();
     let mut chunk = [0; 4096];
     loop {
@@ -679,12 +694,32 @@ mod tests {
 
     #[test]
     fn top_startup_status_aligns_with_cargo() {
-        let (logs, output) = channel();
+        let (logs, output) = sync_channel(64);
         Reporter::Tui(logs).status("Building", "project");
         let DevOutput::Line(line) = output.try_recv().unwrap() else {
             panic!("expected a status line");
         };
         assert_eq!(console::strip_ansi_codes(&line), "    Building project");
+    }
+
+    #[test]
+    fn child_output_bounds_each_line_and_resumes_after_split_crlf() {
+        let mut lines = OutputLines::default();
+        let mut output = Vec::new();
+        let prefix = "x".repeat(OutputLines::MAX_LINE_BYTES);
+        lines.push(prefix.as_bytes(), |event| output.push(event));
+        lines.push(b"ignored\r", |event| output.push(event));
+        lines.push(b"\ncomplete\n", |event| output.push(event));
+        let marked = format!("{prefix} … [line truncated]");
+        assert_eq!(
+            output,
+            [
+                DevOutput::Progress(marked.clone()),
+                DevOutput::Line(marked),
+                DevOutput::Line("complete".into()),
+            ]
+        );
+        assert_eq!(lines.finish(), None);
     }
 
     #[test]
@@ -745,7 +780,7 @@ mod tests {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn().unwrap();
-        let (logs, output) = channel();
+        let (logs, output) = sync_channel(64);
         let reporter = Reporter::Tui(logs);
         let mut owner = ManagedChild::new(child, &reporter);
         drop(reporter);
