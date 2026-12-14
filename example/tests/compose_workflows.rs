@@ -10,38 +10,47 @@ use example_lib::compose_workflows::{hero_browser, team_results, team_results_st
 
 #[test]
 fn cursor_tooltip_times_each_entry_and_stays_visible_during_a_press() {
-    let mut ui = UiTest::new().viewport(300, 240).auto_advance(false).content(|| {
-        compost_components::boxed::boxed().children(|| {
-            compost_compose_lib::hover_tooltip(
-                || {
-                    compost_components::spacer::spacer().modifier(
-                        Modifier::new().size(Dp(30.0), Dp(20.0)).semantics(SemanticsArgs {
-                            label: Some("Hover details".into()),
-                            ..Default::default()
-                        }),
-                    );
-                },
-                || {
-                    compost_components::spacer::spacer()
-                        .modifier(Modifier::new().size(Dp(100.0), Dp(60.0)));
-                },
-            )
-            .modifier(Modifier::new().semantics(SemanticsArgs {
-                label: Some("Tooltip anchor".into()),
-                ..Default::default()
-            }));
+    let mut ui = UiTest::new()
+        .viewport(300, 240)
+        .auto_advance(false)
+        .content(|| {
+            compost_components::boxed::boxed().children(|| {
+                compost_compose_lib::hover_tooltip(
+                    || {
+                        compost_components::spacer::spacer().modifier(
+                            Modifier::new()
+                                .size(Dp(30.0), Dp(20.0))
+                                .semantics(SemanticsArgs {
+                                    label: Some("Hover details".into()),
+                                    ..Default::default()
+                                }),
+                        );
+                    },
+                    || {
+                        compost_components::spacer::spacer()
+                            .modifier(Modifier::new().size(Dp(100.0), Dp(60.0)));
+                    },
+                )
+                .modifier(Modifier::new().semantics(SemanticsArgs {
+                    label: Some("Tooltip anchor".into()),
+                    ..Default::default()
+                }));
+            });
         });
-    });
     let visible = |ui: &mut UiTest<'_>| {
-        ui.inspect_accessibility().unwrap().reading_order().any(|(_, node)| {
-            !node.is_hidden() && node.label() == Some("Hover details")
-        })
+        ui.inspect_accessibility()
+            .unwrap()
+            .reading_order()
+            .any(|(_, node)| !node.is_hidden() && node.label() == Some("Hover details"))
     };
     let inside = PxPosition::from_f32_xy(20.0, 20.0);
     let outside = PxPosition::from_f32_xy(200.0, 150.0);
     ui.frame();
     let anchor = ui.accessibility_node("Tooltip anchor").1.bounds().unwrap();
-    assert_eq!((anchor.x0, anchor.y0, anchor.x1, anchor.y1), (0.0, 0.0, 100.0, 60.0));
+    assert_eq!(
+        (anchor.x0, anchor.y0, anchor.x1, anchor.y1),
+        (0.0, 0.0, 100.0, 60.0)
+    );
     ui.pointer_move(MOUSE_POINTER_ID, inside);
     ui.frame();
     ui.advance(Duration::from_millis(349));
@@ -198,7 +207,10 @@ fn tournament_grid_adds_a_member_row_on_the_first_frame_after_resize() {
     let [narrow_first, narrow_second] = header_tops(&ui);
 
     assert_eq!(narrow_first, wide_first);
-    assert_eq!((narrow_second - narrow_first) - (wide_second - wide_first), 111.0);
+    assert_eq!(
+        (narrow_second - narrow_first) - (wide_second - wide_first),
+        111.0
+    );
 }
 
 #[test]
@@ -206,10 +218,15 @@ fn hero_search_filters_published_results_and_selects_a_match() {
     let mut ui = workflow_test(500).auto_advance(false).content(hero_browser);
     ui.on_node_matching("Alchemist portrait", |node| {
         node.role() == Role::Image && node.label() == Some("Alchemist")
-    }).assert_exists();
-    let search = ui.inspect_accessibility().expect("published hero browser")
-        .reading_order().find(|(_, node)| node.role() == Role::TextInput && !node.is_hidden())
-        .expect("placed hero editor").0;
+    })
+    .assert_exists();
+    let search = ui
+        .inspect_accessibility()
+        .expect("published hero browser")
+        .reading_order()
+        .find(|(_, node)| node.role() == Role::TextInput && !node.is_hidden())
+        .expect("placed hero editor")
+        .0;
     assert!(ui.accessibility_action(search, Action::Focus));
     ui.on_node_matching("Hero editor", |node| node.role() == Role::TextInput)
         .assert_enabled()
@@ -229,23 +246,35 @@ fn hero_search_filters_published_results_and_selects_a_match() {
         .filter_map(|(_, node)| node.label())
         .collect();
     assert_eq!(results, ["Nature's Prophet"]);
-    let (portrait, _) = snapshot.find("Nature's Prophet", Role::Image).expect("filtered portrait");
-    let (tile, _) = snapshot.reading_order().find(|(_, node)| {
-        node.supports_action(Action::Click) && node.children().contains(&portrait)
-    }).expect("clickable portrait tile");
+    let (portrait, _) = snapshot
+        .find("Nature's Prophet", Role::Image)
+        .expect("filtered portrait");
+    let (tile, _) = snapshot
+        .reading_order()
+        .find(|(_, node)| {
+            node.supports_action(Action::Click) && node.children().contains(&portrait)
+        })
+        .expect("clickable portrait tile");
     assert!(ui.accessibility_action(tile, Action::Click));
     ui.frames(1);
 
-    let destination = ui.inspect_accessibility().expect("selected hero destination");
-    assert!(destination.reading_order().any(|(_, node)| {
-        !node.is_hidden()
-            && [node.value(), node.label()].contains(&Some("NATURE'S PROPHET"))
-    }), "the selected hero appears in the breadcrumb");
-    let (label, _) = destination.find("Open in external browser", Role::Label)
+    let destination = ui
+        .inspect_accessibility()
+        .expect("selected hero destination");
+    assert!(
+        destination.reading_order().any(|(_, node)| {
+            !node.is_hidden() && [node.value(), node.label()].contains(&Some("NATURE'S PROPHET"))
+        }),
+        "the selected hero appears in the breadcrumb"
+    );
+    let (label, _) = destination
+        .find("Open in external browser", Role::Label)
         .expect("the browser fallback has an external navigation action");
     assert!(destination.reading_order().any(|(_, node)| {
-        !node.is_hidden() && node.role() == Role::Button
-            && node.supports_action(Action::Click) && node.children().contains(&label)
+        !node.is_hidden()
+            && node.role() == Role::Button
+            && node.supports_action(Action::Click)
+            && node.children().contains(&label)
     }));
     screenshot(&mut ui, "dota-halp-hero-browser.png");
 }

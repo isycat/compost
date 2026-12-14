@@ -29,7 +29,11 @@ use crate::{
 };
 
 fn cursor_width() -> Px {
-    let thickness = if cfg!(target_os = "android") { 2.0 } else { 1.0 };
+    let thickness = if cfg!(target_os = "android") {
+        2.0
+    } else {
+        1.0
+    };
     Px(Dp(thickness).to_pixels_f64().floor().max(1.0) as i32)
 }
 
@@ -2001,7 +2005,12 @@ impl TextEditorController {
             Some(self.edit_state.style),
         );
         let text_data = TextData::from_buffer(buffer);
-        let size = measured_editor_size(&text_data, constraint, self.single_line(), self.text_style());
+        let size = measured_editor_size(
+            &text_data,
+            constraint,
+            self.single_line(),
+            self.text_style(),
+        );
         self.intrinsic_size_cache = Some((
             TextLayoutCacheKey::new(self.text_layout_version(), constraint),
             size,
@@ -3316,7 +3325,9 @@ fn editor_hit_offset(editor: &glyphon::Editor<'_>, x: i32, y: i32) -> Option<usi
 }
 
 pub(super) fn buffer_hit_offset(buffer: &glyphon::Buffer, x: f32, y: f32) -> Option<usize> {
-    let cursor = buffer.hit(x, y).or_else(|| fallback_buffer_hit(buffer, x, y))?;
+    let cursor = buffer
+        .hit(x, y)
+        .or_else(|| fallback_buffer_hit(buffer, x, y))?;
     Some(cursor_to_text_offset_in_buffer(buffer, cursor))
 }
 
@@ -3778,12 +3789,19 @@ impl compost_ui::LayoutPolicy for TextEditLayout {
         selection_rects = clip_and_take_visible(selection_rects, visible_x1, visible_y1);
         composition_rects = clip_and_take_visible(composition_rects, visible_x1, visible_y1);
         let cursor_rect = cursor_rect.map(|mut rect| {
-            rect.x = (rect.x - scroll_horizontal).min(visible_x1 - rect.width).max(Px::ZERO);
+            rect.x = (rect.x - scroll_horizontal)
+                .min(visible_x1 - rect.width)
+                .max(Px::ZERO);
             rect
         });
         let ime_rect = active_ime_rect(&selection_rects, &composition_rects, cursor_rect.clone());
         let computed_data = self.controller.with(|controller| {
-            measured_editor_size(&text_data, &text_constraint, controller.single_line(), controller.text_style())
+            measured_editor_size(
+                &text_data,
+                &text_constraint,
+                controller.single_line(),
+                controller.text_style(),
+            )
         });
         self.controller.with_mut(|c| {
             if self.show_scrollbar {
@@ -3902,7 +3920,8 @@ pub fn text_edit_core(
     compost_ui::layout::layout(policy)
         .draw(draw)
         .child(move || {
-            let epoch = controller.with(|c| c.focus_handler().is_focused().then(|| c.blink_epoch()));
+            let epoch =
+                controller.with(|c| c.focus_handler().is_focused().then(|| c.blink_epoch()));
             if let Some(epoch) = epoch {
                 launch(epoch, async move {
                     use std::time::Duration;

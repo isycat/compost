@@ -230,14 +230,16 @@ pub(super) struct ClipRegions {
 
 impl ComponentNodeMetaData {
     pub(crate) fn allocation_offset(&self) -> PxPosition {
-        self.allocation.zip(self.computed_data).map_or(
-            PxPosition::ZERO,
-            |(allocation, actual)| centered_allocation_offset(actual, allocation),
-        )
+        self.allocation
+            .zip(self.computed_data)
+            .map_or(PxPosition::ZERO, |(allocation, actual)| {
+                centered_allocation_offset(actual, allocation)
+            })
     }
 
     pub(crate) fn parent_baselines(&self) -> TextBaselines {
-        self.baselines.translated(Px(self.allocation_offset().y as i32))
+        self.baselines
+            .translated(Px(self.allocation_offset().y as i32))
     }
 
     pub fn none() -> Self {
@@ -339,7 +341,9 @@ impl ComponentNodeMetaData {
     }
 
     pub(crate) fn nested_clips(&self) -> &[ClipRegion] {
-        self.clip_regions.as_ref().map_or(&[], |regions| regions.nested.as_slice())
+        self.clip_regions
+            .as_ref()
+            .map_or(&[], |regions| regions.nested.as_slice())
     }
 
     pub(crate) fn update_nested_clips(
@@ -1181,12 +1185,18 @@ fn measure_modifier_chain(
             );
         }
         let consumed_insets = std::cell::Cell::new(
-            layout_ctx.layout_ctx.map_or_else(Default::default, |ctx| ctx.consumed_insets.get()),
+            layout_ctx
+                .layout_ctx
+                .map_or_else(Default::default, |ctx| ctx.consumed_insets.get()),
         );
         let mut snapshots = LayoutSnapshotMap::default();
         let mut diagnostics = LayoutDiagnosticsCollector::default();
         let context = LayoutContext::intrinsic_probe(
-            &consumed_insets, &mut snapshots, &mut diagnostics, layout_ctx.layout_ctx, true,
+            &consumed_insets,
+            &mut snapshots,
+            &mut diagnostics,
+            layout_ctx.layout_ctx,
+            true,
         );
         let probe = MeasureLayoutContext {
             tree: layout_ctx.tree,
@@ -1246,17 +1256,23 @@ fn measure_modifier_chain(
     layers.push(bounds);
     Ok(MeasuredNodeLayout {
         size,
-        baselines: child.position.zip(child.last.as_ref()).map_or_else(
-            TextBaselines::default,
-            |(position, child)| child.baselines.translated(Px(position.y.round() as i32)),
-        ),
-        base_text_baselines: child.last.as_ref().map_or_else(TextBaselines::default, |value| value.base_text_baselines),
+        baselines: child
+            .position
+            .zip(child.last.as_ref())
+            .map_or_else(TextBaselines::default, |(position, child)| {
+                child.baselines.translated(Px(position.y.round() as i32))
+            }),
+        base_text_baselines: child
+            .last
+            .as_ref()
+            .map_or_else(TextBaselines::default, |value| value.base_text_baselines),
         placements: child.placements,
         base_placements: child
             .last
             .as_mut()
             .and_then(|measured| measured.base_placements.take()),
-        intrinsic_dependencies: child.probed_intrinsic || input.has_intrinsic_dependencies()
+        intrinsic_dependencies: child.probed_intrinsic
+            || input.has_intrinsic_dependencies()
             || child
                 .last
                 .as_ref()
@@ -1316,7 +1332,12 @@ fn relayout_base_layout(
     let measured_children = children
         .iter()
         .copied()
-        .zip(cached_children.entries().iter().map(|&(_, measure)| measure))
+        .zip(
+            cached_children
+                .entries()
+                .iter()
+                .map(|&(_, measure)| measure),
+        )
         .collect();
     let baselines = placed_text_baselines(
         entry.base_text_baselines,
@@ -1344,9 +1365,16 @@ fn relayout_base_layout(
     };
     // Replay only the wrappers so their content bounds stay synchronized with
     // placement changes without measuring the policy or its child subtree.
-    let mut base = |constraint: &Constraint, layout: &MeasureLayoutContext<'_, '_>, _: &mut ComponentNodeMetaDatas| {
-        if layout.layout_ctx.is_some_and(|context| context.min_intrinsic_height) {
-            return Err(MeasurementError::MeasureFnFailed("intrinsic query requires fresh layout".into()));
+    let mut base = |constraint: &Constraint,
+                    layout: &MeasureLayoutContext<'_, '_>,
+                    _: &mut ComponentNodeMetaDatas| {
+        if layout
+            .layout_ctx
+            .is_some_and(|context| context.min_intrinsic_height)
+        {
+            return Err(MeasurementError::MeasureFnFailed(
+                "intrinsic query requires fresh layout".into(),
+            ));
         }
         if *constraint != entry.draw_layout.base_constraint {
             return Err(MeasurementError::MeasureFnFailed(
@@ -1357,8 +1385,13 @@ fn relayout_base_layout(
     };
     let mut scratch = ComponentNodeMetaDatas::new();
     let measured = measure_with_layout_modifiers(
-        modifiers, layout_ctx, parent_constraint, &mut scratch, &mut base,
-    ).ok()?;
+        modifiers,
+        layout_ctx,
+        parent_constraint,
+        &mut scratch,
+        &mut base,
+    )
+    .ok()?;
     (measured.size == entry.layout_result.size).then_some(measured)
 }
 
@@ -1557,9 +1590,10 @@ pub(crate) fn measure_node(
                         child_size_changed = true;
                         break;
                     }
-                    let baselines = component_node_metadatas
-                        .get(&child_id)
-                        .map_or_else(TextBaselines::default, ComponentNodeMetaData::parent_baselines);
+                    let baselines = component_node_metadatas.get(&child_id).map_or_else(
+                        TextBaselines::default,
+                        ComponentNodeMetaData::parent_baselines,
+                    );
                     if baselines != previous.baselines {
                         if previous.observes_baselines {
                             child_size_changed = true;
@@ -1585,13 +1619,21 @@ pub(crate) fn measure_node(
                         if !changed_baselines.is_empty() {
                             let mut updated = entry.clone();
                             updated.children = updated_children;
-                            let lines = entry.draw_layout.baseline_origin.map_or_else(TextBaselines::default, |origin| {
-                                placed_text_baselines(
-                                    entry.base_text_baselines,
-                                    entry.base_placements.as_deref().unwrap_or_default(),
-                                    updated.children.entries().iter().map(|&(key, child)| (key, child.baselines)),
-                                ).translated(origin)
-                            });
+                            let lines = entry.draw_layout.baseline_origin.map_or_else(
+                                TextBaselines::default,
+                                |origin| {
+                                    placed_text_baselines(
+                                        entry.base_text_baselines,
+                                        entry.base_placements.as_deref().unwrap_or_default(),
+                                        updated
+                                            .children
+                                            .entries()
+                                            .iter()
+                                            .map(|&(key, child)| (key, child.baselines)),
+                                    )
+                                    .translated(origin)
+                                },
+                            );
                             metadata.baselines = lines;
                             updated.layout_result.text_baselines = lines;
                             layout_ctx.insert_snapshot(node_data.instance_key, updated);
@@ -1602,7 +1644,9 @@ pub(crate) fn measure_node(
                         return Ok(reported_size(entry.layout_result.size));
                     }
                     let cached_result = &entry.layout_result;
-                    let needs_relayout = node_self_placement_dirty || !same_constraint || !changed_baselines.is_empty();
+                    let needs_relayout = node_self_placement_dirty
+                        || !same_constraint
+                        || !changed_baselines.is_empty();
                     let relayout = if needs_relayout {
                         let (_, layout_modifiers) =
                             measurement.get_or_insert_with(&prepare_measurement);
@@ -1660,10 +1704,14 @@ pub(crate) fn measure_node(
                         {
                             component_node_metadatas.mark_paint_dirty(node_id);
                         }
-                        if component_node_metadatas.get(&node_id).is_some_and(|metadata| {
-                            metadata.observes_content_coordinates
-                                && metadata.draw_layout.content_bounds() != draw_layout.content_bounds()
-                        }) {
+                        if component_node_metadatas
+                            .get(&node_id)
+                            .is_some_and(|metadata| {
+                                metadata.observes_content_coordinates
+                                    && metadata.draw_layout.content_bounds()
+                                        != draw_layout.content_bounds()
+                            })
+                        {
                             component_node_metadatas.geometry_changed.insert(node_id);
                         }
                         let allocated = reported_size(cached_result.size);
@@ -1752,12 +1800,7 @@ pub(crate) fn measure_node(
         parent_constraint,
         component_node_metadatas,
         &mut |constraint, layout_ctx, metadatas| {
-            measure_base_layout(
-                layout_node,
-                layout_ctx,
-                metadatas,
-                constraint,
-            )
+            measure_base_layout(layout_node, layout_ctx, metadatas, constraint)
         },
     )
     .inspect_err(|_| component_node_metadatas.mark_geometry_dirty(node_id))?;
@@ -1772,14 +1815,19 @@ pub(crate) fn measure_node(
     let allocated = reported_size(size);
     let allocation = (allocated != size).then_some(allocated);
     if previous_size != Some(size)
-        || component_node_metadatas.get(&node_id).is_some_and(|metadata| metadata.allocation != allocation)
+        || component_node_metadatas
+            .get(&node_id)
+            .is_some_and(|metadata| metadata.allocation != allocation)
     {
         component_node_metadatas.mark_geometry_dirty(node_id);
     }
-    if component_node_metadatas.get(&node_id).is_some_and(|metadata| {
-        metadata.observes_content_coordinates
-            && metadata.draw_layout.content_bounds() != measured.draw_layout.content_bounds()
-    }) {
+    if component_node_metadatas
+        .get(&node_id)
+        .is_some_and(|metadata| {
+            metadata.observes_content_coordinates
+                && metadata.draw_layout.content_bounds() != measured.draw_layout.content_bounds()
+        })
+    {
         component_node_metadatas.geometry_changed.insert(node_id);
     }
     let metadata = component_node_metadatas.entry_or_default(node_id);

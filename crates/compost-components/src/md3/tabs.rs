@@ -3,9 +3,7 @@
 //! ## Usage
 //!
 //! Use to organize related destinations into a horizontal tab strip.
-use std::time::Duration;
-
-use std::cell::RefCell;
+use std::{cell::RefCell, time::Duration};
 
 use compost_foundation::{
     modifier::{InteractionState, ModifierExt as _, SemanticsArgs},
@@ -13,8 +11,8 @@ use compost_foundation::{
 };
 use compost_ui::{
     AxisConstraint, Callback, CallbackWith, Color, ComputedData, Constraint, Dp, FocusProperties,
-    FocusRequester, FocusState, LayoutResult, MeasurementError, Modifier,
-    Px, PxPosition, RenderSlot, RenderSlotWith, State,
+    FocusRequester, FocusState, LayoutResult, MeasurementError, Modifier, Px, PxPosition,
+    RenderSlot, RenderSlotWith, State,
     accesskit::Role,
     compost,
     context::provide_context,

@@ -122,9 +122,10 @@ pub(super) fn paragraph_paint_bounds(
     let (mut left, mut top) = (0.0_f32, 0.0_f32);
     let (mut right, mut bottom) = (width as f32, height as f32);
     for run in buffer.layout_runs() {
-        for glyphs in run.glyphs.chunk_by(|a, b| {
-            a.font_id == b.font_id && a.font_weight == b.font_weight
-        }) {
+        for glyphs in run
+            .glyphs
+            .chunk_by(|a, b| a.font_id == b.font_id && a.font_weight == b.font_weight)
+        {
             let first = &glyphs[0];
             let Some(font) = fonts.get_font(first.font_id, first.font_weight) else {
                 continue;
@@ -135,7 +136,9 @@ pub(super) fn paragraph_paint_bounds(
             let Ok(reference) = FontRef::from_index(font.data(), face.index) else {
                 continue;
             };
-            let location = reference.axes().location([(Tag::new(b"wght"), first.font_weight.0 as f32)]);
+            let location = reference
+                .axes()
+                .location([(Tag::new(b"wght"), first.font_weight.0 as f32)]);
             let metrics = reference.glyph_metrics(Size::unscaled(), &location);
             let face_metrics = font.metrics();
             let color = [*b"COLR", *b"CBDT", *b"sbix", *b"SVG "]
@@ -145,9 +148,14 @@ pub(super) fn paragraph_paint_bounds(
                 let extent = if color {
                     face_metrics.bounds
                 } else {
-                    *glyph_bounds.get_or_insert((glyph.font_id, glyph.font_weight, glyph.glyph_id), || {
-                        metrics.bounds(GlyphId::new(u32::from(glyph.glyph_id))).or(face_metrics.bounds)
-                    })
+                    *glyph_bounds.get_or_insert(
+                        (glyph.font_id, glyph.font_weight, glyph.glyph_id),
+                        || {
+                            metrics
+                                .bounds(GlyphId::new(u32::from(glyph.glyph_id)))
+                                .or(face_metrics.bounds)
+                        },
+                    )
                 };
                 let Some(extent) = extent else { continue };
                 let scale = glyph.font_size / f32::from(face_metrics.units_per_em);
@@ -183,17 +191,16 @@ impl LineFaces {
                 continue;
             }
             previous = Some((face, glyph.font_size));
-            let (ascent, descent) = if let Some((_, metrics)) =
-                self.extents.iter().find(|(id, _)| *id == face)
-            {
-                *metrics
-            } else if let Some(font) = fonts.get_font(face.0, face.1) {
-                let metrics = line_extents(&font);
-                self.extents.push((face, metrics));
-                metrics
-            } else {
-                continue;
-            };
+            let (ascent, descent) =
+                if let Some((_, metrics)) = self.extents.iter().find(|(id, _)| *id == face) {
+                    *metrics
+                } else if let Some(font) = fonts.get_font(face.0, face.1) {
+                    let metrics = line_extents(&font);
+                    self.extents.push((face, metrics));
+                    metrics
+                } else {
+                    continue;
+                };
             visit(ascent * glyph.font_size, descent * glyph.font_size);
             found = true;
         }

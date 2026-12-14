@@ -1,6 +1,12 @@
-use std::{cell::RefCell, future::{Future, poll_fn}, pin::pin, rc::Rc, task::{Poll, Waker}, time::Duration};
+use std::{
+    cell::RefCell,
+    future::{Future, poll_fn},
+    pin::pin,
+    rc::Rc,
+    task::{Poll, Waker},
+    time::Duration,
+};
 
-use compost_compose_lib::BrowserPage;
 use compost_components::{
     alignment::{Alignment, CrossAxisAlignment},
     boxed::boxed,
@@ -11,6 +17,7 @@ use compost_components::{
     },
     modifier::ModifierExt as _,
 };
+use compost_compose_lib::BrowserPage;
 use compost_foundation::modifier::ModifierExt as _;
 use compost_ui::{
     CallbackWith, CursorEventContent, DownRequirement, Dp, Modifier, PointerEventPass, compost,
@@ -51,7 +58,9 @@ pub(super) fn halp_browser(
 ) {
     let material = compost_ui::use_context::<MaterialTheme>().expect("Dota Material theme");
     let frame = modifier
-        .unwrap_or_else(|| Modifier::new().background(material.with(|theme| theme.color_scheme.background)))
+        .unwrap_or_else(|| {
+            Modifier::new().background(material.with(|theme| theme.color_scheme.background))
+        })
         .fill_max_size();
     let url = url.trim().to_owned();
     match presentation.unwrap_or(DotaBrowserPresentation::Ready) {
@@ -132,7 +141,8 @@ fn dota_browser_loading(url: String, modifier: Option<Modifier>) {
                                     CursorEventContent::Pressed(_) => {
                                         pressed.insert(change.pointer_id);
                                     }
-                                    CursorEventContent::Released(_) | CursorEventContent::Cancelled(_) => {
+                                    CursorEventContent::Released(_)
+                                    | CursorEventContent::Cancelled(_) => {
                                         pressed.remove(&change.pointer_id);
                                     }
                                     _ => {}
@@ -170,9 +180,15 @@ fn dota_browser_document(
     use compost_compose_lib::platform_browser;
 
     let facets = compost_ui::use_context::<HeroFacets>()
-        .and_then(|facets| facets.with(|facets| {
-            facets.0.iter().find(|(hero, _)| Some(*hero) == current_hero).map(|(_, facets)| *facets)
-        }))
+        .and_then(|facets| {
+            facets.with(|facets| {
+                facets
+                    .0
+                    .iter()
+                    .find(|(hero, _)| Some(*hero) == current_hero)
+                    .map(|(_, facets)| *facets)
+            })
+        })
         .unwrap_or_default();
     let document_start = remember(|| None::<(BrowserPage, u64)>);
     let awaiting_initial_document = remember(|| true);
@@ -229,11 +245,17 @@ fn dota_browser_document(
             }
         });
         compost_ui::launch(
-            (generation, reported_url.clone(), selected_position, current_hero),
+            (
+                generation,
+                reported_url.clone(),
+                selected_position,
+                current_hero,
+            ),
             async move {
                 if let Some(position) = selected_position.filter(|position| *position < 5) {
                     if is_protracker_hero_url(&reported_url) {
-                        apply_hero_choices(&page, position, suggested_facet, game_facet, facets).await;
+                        apply_hero_choices(&page, position, suggested_facet, game_facet, facets)
+                            .await;
                     }
                 }
             },
@@ -398,7 +420,9 @@ async fn evaluate(page: &BrowserPage, script: &str, timeout: Duration) -> Option
                 pending.0 = Some(value);
                 pending.1.take()
             };
-            if let Some(wake) = wake { wake.wake(); }
+            if let Some(wake) = wake {
+                wake.wake();
+            }
         }
     }) {
         return None;
@@ -414,7 +438,8 @@ async fn evaluate(page: &BrowserPage, script: &str, timeout: Duration) -> Option
         }
         pending.1 = Some(cx.waker().clone());
         Poll::Pending
-    }).await
+    })
+    .await
 }
 
 fn normalize_script_result(raw: Option<&str>) -> &str {
@@ -431,7 +456,10 @@ mod tests {
 
     #[test]
     fn browser_injection_results_accept_plain_and_wrapped_tokens() {
-        assert_eq!(normalize_script_result(Some("  \"injected\"\n")), "injected");
+        assert_eq!(
+            normalize_script_result(Some("  \"injected\"\n")),
+            "injected"
+        );
         assert_eq!(normalize_script_result(Some("'already'")), "already");
         assert_eq!(normalize_script_result(Some("ran")), "ran");
         assert_eq!(normalize_script_result(Some("'\"")), "'\"");
@@ -440,9 +468,18 @@ mod tests {
 
     #[test]
     fn bundled_browser_rules_cover_patch_and_protracker_routes() {
-        assert_eq!(registered_scripts("https://www.dota2.com/patches/7.40").len(), 1);
-        assert_eq!(registered_scripts("https://dota2protracker.com/heroes").len(), 2);
-        assert_eq!(registered_scripts("http://www.dota2protracker.com/hero/Axe").len(), 2);
+        assert_eq!(
+            registered_scripts("https://www.dota2.com/patches/7.40").len(),
+            1
+        );
+        assert_eq!(
+            registered_scripts("https://dota2protracker.com/heroes").len(),
+            2
+        );
+        assert_eq!(
+            registered_scripts("http://www.dota2protracker.com/hero/Axe").len(),
+            2
+        );
         assert!(registered_scripts("https://dota2protracker.com.invalid/hero/Axe").is_empty());
     }
 }
@@ -532,10 +569,18 @@ async fn apply_hero_choices(
     let position = position + 1;
     let suggested = suggested_facet.unwrap_or(0);
     let game = game_facet.unwrap_or(0);
-    let metadata = facets.iter().map(|facet| format!(
-        "{{id:{},name:{},displayName:{}}}",
-        facet.id, js_string(facet.name.unwrap_or_default()), js_string(facet.display_name.unwrap_or_default()),
-    )).collect::<Vec<_>>().join(",");
+    let metadata = facets
+        .iter()
+        .map(|facet| {
+            format!(
+                "{{id:{},name:{},displayName:{}}}",
+                facet.id,
+                js_string(facet.name.unwrap_or_default()),
+                js_string(facet.display_name.unwrap_or_default()),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
     let apply_position =
         include_str!("../assets/halp/dota-webview/dota2protracker-hero-position.js");
     let _ = page.evaluate_script(&format!(
@@ -617,9 +662,12 @@ fn dota_browser_error(
                                 text("Copy error details");
                             });
                         let details = details.clone();
-                        compost_components::md3::selection_container::selection_container(move || {
-                            text(details.clone()).style(theme.typography.body_small);
-                        }).scroll_controller(scroll);
+                        compost_components::md3::selection_container::selection_container(
+                            move || {
+                                text(details.clone()).style(theme.typography.body_small);
+                            },
+                        )
+                        .scroll_controller(scroll);
                     }
                 });
         });

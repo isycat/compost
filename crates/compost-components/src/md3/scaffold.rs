@@ -446,17 +446,28 @@ mod tests {
 
     #[test]
     fn scaffold_keeps_empty_and_multiple_bar_children_in_their_own_slots() {
-        let ui = compost_ui::testing::UiTest::new().viewport(100, 80).auto_advance(false);
+        let ui = compost_ui::testing::UiTest::new()
+            .viewport(100, 80)
+            .auto_advance(false);
         let show_bottom = ui.state(false);
         let mut ui = ui.content(move || {
             scaffold()
                 .top_bar(|| {
-                    fixed_test_box().tag("title".to_owned()).width(100).height(8);
-                    fixed_test_box().tag("overlay".to_owned()).width(100).height(12);
+                    fixed_test_box()
+                        .tag("title".to_owned())
+                        .width(100)
+                        .height(8);
+                    fixed_test_box()
+                        .tag("overlay".to_owned())
+                        .width(100)
+                        .height(12);
                 })
                 .bottom_bar(move || {
                     if show_bottom.get() {
-                        fixed_test_box().tag("footer".to_owned()).width(100).height(9);
+                        fixed_test_box()
+                            .tag("footer".to_owned())
+                            .width(100)
+                            .height(9);
                     }
                 })
                 .content(|| {

@@ -517,11 +517,9 @@ fn attach_controller(
     let completed_browser = browser.clone();
     let starting_browser = browser.clone();
     let starting = NavigationStartingEventHandler::create(Box::new(move |sender, args| {
-        if let (Some(state), Some(web), Some(args)) = (
-            current_browser(&starting_browser, generation),
-            sender,
-            args,
-        ) {
+        if let (Some(state), Some(web), Some(args)) =
+            (current_browser(&starting_browser, generation), sender, args)
+        {
             let mut navigation = 0;
             unsafe { args.NavigationId(&mut navigation)? };
             let (started, document_started, document) = {
@@ -552,8 +550,7 @@ fn attach_controller(
             current_browser(&completed_browser, generation),
             sender,
             args,
-        )
-        {
+        ) {
             let mut navigation = 0;
             unsafe { args.NavigationId(&mut navigation)? };
             let (load, document) = {

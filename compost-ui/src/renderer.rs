@@ -3,9 +3,9 @@
 //! handling, and rendering pipeline for cross-platform UI applications.
 
 pub(crate) mod core;
-mod viewport;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod desktop_geometry;
+mod viewport;
 
 #[cfg(target_os = "macos")]
 mod macos_titlebar;
@@ -204,10 +204,15 @@ struct RuntimePendingWork {
 pub(crate) const MAX_FRAME_SETTLING_RETRIES: usize = 8;
 
 pub(crate) fn frame_settling_can_progress(pending_keyboard_retry: bool) -> bool {
-    has_ready_build_invalidations() || has_pending_layout_invalidations()
-        || (pending_keyboard_retry && !CompostRuntime::with(|runtime| {
-            runtime.component_tree.focus_owner().awaiting_keyboard_effects()
-        }))
+    has_ready_build_invalidations()
+        || has_pending_layout_invalidations()
+        || (pending_keyboard_retry
+            && !CompostRuntime::with(|runtime| {
+                runtime
+                    .component_tree
+                    .focus_owner()
+                    .awaiting_keyboard_effects()
+            }))
 }
 
 impl RuntimePendingWork {
@@ -1658,13 +1663,18 @@ where
             .chain(surface_retry)
             .min()
             .filter(|deadline| {
-                if *deadline > now { return true; }
+                if *deadline > now {
+                    return true;
+                }
                 self.request_redraw_now();
                 false
             });
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         if let Some(dialog) = &mut self.owned_dialog {
-            return deadline.into_iter().chain(dialog.renderer.next_timer_redraw(now)).min();
+            return deadline
+                .into_iter()
+                .chain(dialog.renderer.next_timer_redraw(now))
+                .min();
         }
         deadline
     }
@@ -2894,7 +2904,8 @@ where
             crate::window_insets::platform::refresh(app.window(), event_loop);
         }
         let deadline = self.next_timer_redraw(Instant::now());
-        let flow = if cfg!(target_os = "ios") && self.redraw_request_pending.load(Ordering::Acquire) {
+        let flow = if cfg!(target_os = "ios") && self.redraw_request_pending.load(Ordering::Acquire)
+        {
             ControlFlow::Poll
         } else {
             deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
@@ -3670,7 +3681,9 @@ mod tests {
         }
 
         let probe = ColdProbe::default();
-        let mut session = UiTest::new().viewport(800, 600).content(|| cold_geometry_fixture(probe.clone()));
+        let mut session = UiTest::new()
+            .viewport(800, 600)
+            .content(|| cold_geometry_fixture(probe.clone()));
         let _guard = WakerGuard;
         crate::runtime::install_redraw_waker(std::sync::Arc::new({
             let wakes = probe.wakes.clone();

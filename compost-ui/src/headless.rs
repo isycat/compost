@@ -188,7 +188,10 @@ impl HeadlessRenderer {
 
     /// Waits until submitted GPU work completes without copying the rendered pixels to the CPU.
     pub fn wait_for_gpu(&self) -> Result<(), wgpu::PollError> {
-        self.core.device().poll(wgpu::PollType::wait_indefinitely()).map(|_| ())
+        self.core
+            .device()
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map(|_| ())
     }
 
     /// Waits for GPU completion and reports held resource handles and allocator usage.
@@ -415,9 +418,16 @@ impl HeadlessRenderer {
         delta_x: f32,
         delta_y: f32,
     ) {
-        self.pointer_scroll_event(pointer_id, position, ScrollEventContent {
-            delta_x, delta_y, unit: ScrollDeltaUnit::Pixel, source: ScrollEventSource::Wheel,
-        });
+        self.pointer_scroll_event(
+            pointer_id,
+            position,
+            ScrollEventContent {
+                delta_x,
+                delta_y,
+                unit: ScrollDeltaUnit::Pixel,
+                source: ScrollEventSource::Wheel,
+            },
+        );
     }
 
     /// Queues a scroll sample with its original wheel units and input source.

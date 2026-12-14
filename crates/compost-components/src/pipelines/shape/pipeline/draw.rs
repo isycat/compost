@@ -114,7 +114,10 @@ impl ShapePipeline {
             0.0,
         );
         let sampled = self.sampled_shadow.as_ref().filter(|_| {
-            context.commands.iter().all(|(command, _)| command.sample_region().is_some())
+            context
+                .commands
+                .iter()
+                .all(|(command, _)| command.sample_region().is_some())
         });
         let instances = self.batches.append_instances(
             context.graphics,
@@ -124,8 +127,13 @@ impl ShapePipeline {
                 let origin = geometry.window_origin();
                 let scale = geometry.local_to_window.scale();
                 let [width, height] = match command {
-                    ShapeCommand::Shadow { falloff: Some(falloff), .. } => falloff.projected_size
-                        .map_or_else(|| geometry.window_size(), |size| size.map(|value| value * scale)),
+                    ShapeCommand::Shadow {
+                        falloff: Some(falloff),
+                        ..
+                    } => falloff.projected_size.map_or_else(
+                        || geometry.window_size(),
+                        |size| size.map(|value| value * scale),
+                    ),
                     _ => geometry.window_size(),
                 };
                 uniforms.position = Vec4::new(origin.x, origin.y, width, height);

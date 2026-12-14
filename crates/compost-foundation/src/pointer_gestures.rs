@@ -150,7 +150,8 @@ async fn wait_for_tap(
         let within = event.is_pointer_inside();
         for change in event.changes {
             if change.pointer_id != down.change.pointer_id
-                || (change.content.is_navigation_button() && !down.change.content.is_navigation_button())
+                || (change.content.is_navigation_button()
+                    && !down.change.content.is_navigation_button())
             {
                 continue;
             }
@@ -183,7 +184,8 @@ async fn wait_for_tap(
                 || final_event.changes.iter().any(|change| {
                     change.pointer_id == down.change.pointer_id
                         && change.is_consumed()
-                        && (!change.content.is_navigation_button() || down.change.content.is_navigation_button())
+                        && (!change.content.is_navigation_button()
+                            || down.change.content.is_navigation_button())
                 })
             {
                 return LongPressResult::Cancelled;

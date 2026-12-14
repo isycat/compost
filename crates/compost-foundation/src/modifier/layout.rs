@@ -25,7 +25,9 @@ impl LayoutModifier for MinIntrinsicHeightModifierNode {
         child: &mut dyn LayoutModifierChild,
     ) -> Result<LayoutResult, MeasurementError> {
         let parent = input.layout_input.parent_constraint();
-        let height = parent.height().clamp(child.min_intrinsic_height(parent.width().max)?);
+        let height = parent
+            .height()
+            .clamp(child.min_intrinsic_height(parent.width().max)?);
         let size = child.measure(&Constraint::new(parent.width(), height))?;
         child.place(PxPosition::ZERO);
         Ok(LayoutResult::new(size))
@@ -323,8 +325,14 @@ impl LayoutModifier for MinimumInteractiveModifierNode {
             return Ok(LayoutResult::new(child_size));
         }
         let min_px: Px = MIN_SIZE.into();
-        let width = child_size.width.max(min_px).max(parent_constraint.width.min);
-        let height = child_size.height.max(min_px).max(parent_constraint.height.min);
+        let width = child_size
+            .width
+            .max(min_px)
+            .max(parent_constraint.width.min);
+        let height = child_size
+            .height
+            .max(min_px)
+            .max(parent_constraint.height.min);
         let center = |extra: Px| extra - extra / 2;
         let x = center(width - child_size.width);
         let y = center(height - child_size.height);

@@ -73,7 +73,10 @@ struct TextInputKeyboardModifierNode {
 impl KeyboardInputModifierNode for TextInputKeyboardModifierNode {
     fn on_keyboard_input(&self, mut input: KeyboardInput<'_>) {
         if let Some(anchor) = self.args.dropdown_anchor {
-            use winit::{event::ElementState, keyboard::{Key, NamedKey}};
+            use winit::{
+                event::ElementState,
+                keyboard::{Key, NamedKey},
+            };
 
             if self.args.enabled && input.keyboard_events.iter().any(|event| {
                 event.state == ElementState::Released
@@ -185,7 +188,10 @@ fn apply_text_input_input_modifiers(
 ) -> Modifier {
     if args.dropdown_anchor.is_some() {
         return base
-            .push_semantics(TextInputSemanticsModifierNode { args: args.clone(), controller })
+            .push_semantics(TextInputSemanticsModifierNode {
+                args: args.clone(),
+                controller,
+            })
             .push_keyboard_input(TextInputKeyboardModifierNode { args, controller });
     }
     let modifier = if args.enabled {
@@ -578,23 +584,26 @@ pub fn text_input(
         });
     }
     let inner = RenderSlot::new(move || {
-            let args = editor_args.get();
-            let mut text_input_surface = create_surface_args(&args, &controller, &scheme);
-            if let Some(coordinates) = coordinates {
-                text_input_surface.modifier = text_input_surface.modifier.on_layout_coordinates(move |inner| {
-                    coordinates.with_mut(|geometry| geometry.inner = inner);
-                });
-            }
-            surface()
-                .style(text_input_surface.style)
-                .shape(text_input_surface.shape)
-                .block_input(text_input_surface.block_input)
-                .modifier(text_input_surface.modifier)
-                .child(move || {
-                    text_input_padded_content()
-                        .props(editor_args)
-                        .controller(controller);
-                });
+        let args = editor_args.get();
+        let mut text_input_surface = create_surface_args(&args, &controller, &scheme);
+        if let Some(coordinates) = coordinates {
+            text_input_surface.modifier =
+                text_input_surface
+                    .modifier
+                    .on_layout_coordinates(move |inner| {
+                        coordinates.with_mut(|geometry| geometry.inner = inner);
+                    });
+        }
+        surface()
+            .style(text_input_surface.style)
+            .shape(text_input_surface.shape)
+            .block_input(text_input_surface.block_input)
+            .modifier(text_input_surface.modifier)
+            .child(move || {
+                text_input_padded_content()
+                    .props(editor_args)
+                    .controller(controller);
+            });
     });
     let container = layout(Stack).modifier(modifier);
     if let Some(decoration) = decoration {
@@ -861,14 +870,19 @@ async fn async_text_input(
         if event.is_cancelled() {
             return;
         }
-        let outer_size = ComputedData { width: event.size.width, height: event.size.height };
-        let inside = event.cursor_position.is_some_and(|position| {
-            is_position_inside_bounds(outer_size, position)
-        });
+        let outer_size = ComputedData {
+            width: event.size.width,
+            height: event.size.height,
+        };
+        let inside = event
+            .cursor_position
+            .is_some_and(|position| is_position_inside_bounds(outer_size, position));
         let inner = args.decoration_coordinates.map(|coords| coords.get().inner);
         let cursor = event.cursor_position.map(|position| {
             inner.map_or(position, |inner| {
-                inner.local_to_window.inverse_point(event.local_to_window.map_point(position))
+                inner
+                    .local_to_window
+                    .inverse_point(event.local_to_window.map_point(position))
             })
         });
         let size = inner.map_or(outer_size, |inner| ComputedData {
@@ -885,15 +899,13 @@ async fn async_text_input(
                     if !controller.with(|s| s.focus_handler().is_focused()) {
                         controller.with(|s| *s.focus_handler()).request_focus();
                     }
-                    let position = click_selection_pointer_position(
-                        cursor,
-                        &args,
-                        &controller,
-                        size,
-                    );
-                    let window = change
-                        .position()
-                        .unwrap_or_else(|| inner.map_or(event.local_to_window, |geometry| geometry.local_to_window).map_point(cursor));
+                    let position =
+                        click_selection_pointer_position(cursor, &args, &controller, size);
+                    let window = change.position().unwrap_or_else(|| {
+                        inner
+                            .map_or(event.local_to_window, |geometry| geometry.local_to_window)
+                            .map_point(cursor)
+                    });
                     let kind =
                         controller.with_mut(|s| s.handle_click(position, window, change.timestamp));
                     observing_value_change(controller, args.on_value_change, || match kind {
@@ -935,7 +947,8 @@ async fn async_text_input(
                 }
                 CursorEventContent::Released(_) | CursorEventContent::Cancelled(_)
                     if !change.content.is_navigation_button()
-                        && active.is_some_and(|(pointer, _, _, _)| pointer == change.pointer_id) =>
+                        && active
+                            .is_some_and(|(pointer, _, _, _)| pointer == change.pointer_id) =>
                 {
                     controller.with_mut(|s| s.stop_drag());
                     active = None;
@@ -1414,21 +1427,27 @@ fn current_ime_request(
             },
         )
     });
-    let coordinates = args.decoration_coordinates.map(|coordinates| coordinates.get());
+    let coordinates = args
+        .decoration_coordinates
+        .map(|coordinates| coordinates.get());
     let size = coordinates.map_or(computed_data, |coordinates| ComputedData {
         width: coordinates.inner.local_size.width,
         height: coordinates.inner.local_size.height,
     });
     let mut request = build_ime_request(text_content_origin(args), size, ime_rect);
     if let Some(transform) = coordinates.and_then(|coordinates| {
-        coordinates.inner.local_to_window.relative_to(coordinates.outer.local_to_window)
+        coordinates
+            .inner
+            .local_to_window
+            .relative_to(coordinates.outer.local_to_window)
     }) {
         let rect = compost_ui::FloatRect::from_position_size(request.local_position, request.size);
         let rect = transform.map_rect(rect);
         request.local_position = PxPosition::from_f32_xy(rect.x, rect.y);
         request.size = PxSize::new(Px::from_f32(rect.width), Px::from_f32(rect.height));
     }
-    request.with_text_state(state)
+    request
+        .with_text_state(state)
         .with_options(winit::window::ImeOptions {
             purpose: args.ime_purpose.unwrap_or(if args.is_secure {
                 winit::window::ImePurpose::Password
@@ -2696,7 +2715,9 @@ mod tests {
                 });
             });
         let has_caret = |ui: &UiTest<'_>| {
-            ui.read_pixels().chunks_exact(4).any(|p| p == [255, 0, 255, 255])
+            ui.read_pixels()
+                .chunks_exact(4)
+                .any(|p| p == [255, 0, 255, 255])
         };
         session.frames(2);
         let editor = session.accessibility_node("Editor").0;
@@ -2758,7 +2779,9 @@ mod tests {
         #[test]
         fn text_input_reports_selection_and_composition_without_text_changes() {
             use compost_ui::{
-                accesskit::Action, testing::TestProbe, winit::event::{Ime, ImeTextState},
+                accesskit::Action,
+                testing::TestProbe,
+                winit::event::{Ime, ImeTextState},
             };
 
             use super::super::TextInputValue;

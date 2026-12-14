@@ -31,7 +31,8 @@ fn circular_clips_match_reference_corner_coverage_with_and_without_msaa() {
                         boxed()
                             .modifier(Modifier::new().fill_max_size().background(Color::BLACK))
                             .children(|| {
-                                for (index, radius) in [2.0, 4.0, 6.0, 12.0].into_iter().enumerate() {
+                                for (index, radius) in [2.0, 4.0, 6.0, 12.0].into_iter().enumerate()
+                                {
                                     use compost_foundation::shape_def::RoundedCorner;
                                     let corner = RoundedCorner::manual(Dp(radius), 2.0);
                                     let shape = Shape::RoundedRectangle {
@@ -52,17 +53,32 @@ fn circular_clips_match_reference_corner_coverage_with_and_without_msaa() {
                                         )
                                         .children(move || {
                                             boxed().modifier(
-                                                Modifier::new().fill_max_size().background(Color::WHITE),
+                                                Modifier::new()
+                                                    .fill_max_size()
+                                                    .background(Color::WHITE),
                                             );
                                             if index % 2 == 1 {
                                                 crate::md3::text::text("A")
-                                                    .modifier(Modifier::new().offset(Dp(24.0), Dp(18.0)))
+                                                    .modifier(
+                                                        Modifier::new().offset(Dp(24.0), Dp(18.0)),
+                                                    )
                                                     .color(Color::BLACK);
                                             }
                                             if index >= 2 {
-                                                crate::canvas::canvas(|scope: crate::canvas::DrawScope| {
-                                                    scope.draw_circle([3.0, 3.0], 2.0, Color::BLACK);
-                                                }).modifier(Modifier::new().offset(Dp(16.0), Dp(16.0)).size(Dp(6.0), Dp(6.0)));
+                                                crate::canvas::canvas(
+                                                    |scope: crate::canvas::DrawScope| {
+                                                        scope.draw_circle(
+                                                            [3.0, 3.0],
+                                                            2.0,
+                                                            Color::BLACK,
+                                                        );
+                                                    },
+                                                )
+                                                .modifier(
+                                                    Modifier::new()
+                                                        .offset(Dp(16.0), Dp(16.0))
+                                                        .size(Dp(6.0), Dp(6.0)),
+                                                );
                                             }
                                         });
                                 }
@@ -71,14 +87,29 @@ fn circular_clips_match_reference_corner_coverage_with_and_without_msaa() {
                 ui.frames(2);
                 let actual = ui.read_pixels();
                 for (x, y, gray) in [
-                    (6, 6, 0), (7, 6, 149), (8, 6, 242), (54, 6, 255),
-                    (99, 6, 242), (100, 6, 149), (101, 6, 0),
-                    (129, 6, 117), (127, 7, 35), (131, 6, 249),
-                    (11, 126, 78), (12, 126, 163), (14, 126, 251),
-                    (138, 126, 40), (139, 126, 110), (143, 126, 253),
+                    (6, 6, 0),
+                    (7, 6, 149),
+                    (8, 6, 242),
+                    (54, 6, 255),
+                    (99, 6, 242),
+                    (100, 6, 149),
+                    (101, 6, 0),
+                    (129, 6, 117),
+                    (127, 7, 35),
+                    (131, 6, 249),
+                    (11, 126, 78),
+                    (12, 126, 163),
+                    (14, 126, 251),
+                    (138, 126, 40),
+                    (139, 126, 110),
+                    (143, 126, 253),
                 ] {
                     let index = (y * 240 + x) * 4;
-                    assert_eq!(&actual[index..index + 4], &[gray, gray, gray, 255], "{samples} samples at ({x}, {y})");
+                    assert_eq!(
+                        &actual[index..index + 4],
+                        &[gray, gray, gray, 255],
+                        "{samples} samples at ({x}, {y})"
+                    );
                 }
             }
         },
@@ -93,20 +124,44 @@ fn rectangular_child_clips_preserve_the_outer_soft_edge_and_the_color_boundary()
         || {
             for samples in [1, 4] {
                 let mut ui = UiTest::new()
-                    .viewport(96, 96).samples(samples).scale_factor(1.5)
+                    .viewport(96, 96)
+                    .samples(samples)
+                    .scale_factor(1.5)
                     .rendered(crate::CompostComponents)
                     .content(|| {
-                        boxed().modifier(Modifier::new().fill_max_size().background(Color::BLACK)).children(|| {
-                            let corner = compost_foundation::shape_def::RoundedCorner::manual(Dp(2.0), 2.0);
-                            let shape = Shape::RoundedRectangle { top_left: corner, top_right: corner, bottom_left: corner, bottom_right: corner };
-                            crate::row::row().modifier(Modifier::new().clip_shape(shape)).children(|| {
-                                for tint in [Color::RED, Color::BLUE] {
-                                    boxed().modifier(Modifier::new().size(Dp(32.0), Dp(64.0)).clip_to_bounds()).children(move || {
-                                        boxed().modifier(Modifier::new().fill_max_size().background(tint));
+                        boxed()
+                            .modifier(Modifier::new().fill_max_size().background(Color::BLACK))
+                            .children(|| {
+                                let corner = compost_foundation::shape_def::RoundedCorner::manual(
+                                    Dp(2.0),
+                                    2.0,
+                                );
+                                let shape = Shape::RoundedRectangle {
+                                    top_left: corner,
+                                    top_right: corner,
+                                    bottom_left: corner,
+                                    bottom_right: corner,
+                                };
+                                crate::row::row()
+                                    .modifier(Modifier::new().clip_shape(shape))
+                                    .children(|| {
+                                        for tint in [Color::RED, Color::BLUE] {
+                                            boxed()
+                                                .modifier(
+                                                    Modifier::new()
+                                                        .size(Dp(32.0), Dp(64.0))
+                                                        .clip_to_bounds(),
+                                                )
+                                                .children(move || {
+                                                    boxed().modifier(
+                                                        Modifier::new()
+                                                            .fill_max_size()
+                                                            .background(tint),
+                                                    );
+                                                });
+                                        }
                                     });
-                                }
                             });
-                        });
                     });
                 ui.frames(2);
                 let pixels = ui.read_pixels();
@@ -223,8 +278,10 @@ fn elevation_shadow_leaves_the_casters_interior_untinted() {
                 assert_eq!(pixel(80, 65), &[0, 0, 255, 255]);
                 let penumbra = pixel(80, 96);
                 assert!(penumbra[1] > 0);
-                assert!((i32::from(penumbra[1]) + i32::from(penumbra[2]) - 255).abs() <= 3,
-                    "sRGB source-over on blue in scene srgb={srgb}: {penumbra:?}");
+                assert!(
+                    (i32::from(penumbra[1]) + i32::from(penumbra[2]) - 255).abs() <= 3,
+                    "sRGB source-over on blue in scene srgb={srgb}: {penumbra:?}"
+                );
                 assert_eq!(pixel(179, 159), &[0, 0, 255, 255]);
             }
         },
@@ -254,7 +311,9 @@ fn rounded_ambient_shadow_reaches_the_inner_edges_around_an_open_center() {
                         .modifier(Modifier::new().fill_max_size().background(Color::BLACK))
                         .children(move || {
                             boxed().modifier(crate::modifier::elevation_shadow(
-                                Modifier::new().offset(Dp(40.0), Dp(40.0)).size(Dp(100.0), Dp(50.0)),
+                                Modifier::new()
+                                    .offset(Dp(40.0), Dp(40.0))
+                                    .size(Dp(100.0), Dp(50.0)),
                                 Dp(24.0),
                                 shape,
                                 Color::GREEN,
@@ -304,7 +363,9 @@ fn fractional_round_rect_scales_its_extent_and_preserves_asymmetric_corners() {
                     .children(move || {
                         scaled_box(scale).child(|| {
                             boxed().modifier(
-                                Modifier::new().size(Dp(20.0), Dp(16.0)).push_draw(FractionalTrack),
+                                Modifier::new()
+                                    .size(Dp(20.0), Dp(16.0))
+                                    .push_draw(FractionalTrack),
                             );
                         });
                     });
@@ -401,34 +462,46 @@ fn updating_and_moving_a_nested_blurred_layer_matches_a_full_render() {
                     .rendered(crate::CompostComponents);
                 let ink = view.state(Color::RED);
                 let x = view.state(16.0);
-                let mut view = view.content(|| {
-                    boxed()
-                        .modifier(Modifier::new().fill_max_size().background(Color::WHITE))
-                        .children(move || {
-                            boxed()
-                                .modifier(Modifier::new().push_placement(crate::test_utils::PixelOffset(x.get(), 18.0)))
-                                .children(move || {
-                                    compost_ui::geometry::rotated_box(25.0)
-                                        .modifier(Modifier::new().size(Dp(40.0), Dp(32.0)).alpha(0.7))
-                                        .child(move || {
-                                            boxed()
-                                                .modifier(Modifier::new().fill_max_size().blur_unbounded(Dp(4.0)))
-                                                .children(move || {
-                                                    boxed().modifier(
-                                                        Modifier::new().offset(Dp(3.0), Dp(6.0))
-                                                            .size(Dp(18.0), Dp(8.0))
-                                                            .push_draw(PaintPatch(ink)),
-                                                    );
-                                                });
-                                        });
-                                });
-                            boxed().modifier(
-                                Modifier::new().offset(Dp(110.0), Dp(15.0))
-                                    .size(Dp(32.0), Dp(20.0))
-                                    .blur_unbounded(Dp(3.0)).background(Color::BLACK),
-                            );
-                        });
-                });
+                let mut view =
+                    view.content(|| {
+                        boxed()
+                            .modifier(Modifier::new().fill_max_size().background(Color::WHITE))
+                            .children(move || {
+                                boxed()
+                                    .modifier(Modifier::new().push_placement(
+                                        crate::test_utils::PixelOffset(x.get(), 18.0),
+                                    ))
+                                    .children(move || {
+                                        compost_ui::geometry::rotated_box(25.0)
+                                            .modifier(
+                                                Modifier::new().size(Dp(40.0), Dp(32.0)).alpha(0.7),
+                                            )
+                                            .child(move || {
+                                                boxed()
+                                                    .modifier(
+                                                        Modifier::new()
+                                                            .fill_max_size()
+                                                            .blur_unbounded(Dp(4.0)),
+                                                    )
+                                                    .children(move || {
+                                                        boxed().modifier(
+                                                            Modifier::new()
+                                                                .offset(Dp(3.0), Dp(6.0))
+                                                                .size(Dp(18.0), Dp(8.0))
+                                                                .push_draw(PaintPatch(ink)),
+                                                        );
+                                                    });
+                                            });
+                                    });
+                                boxed().modifier(
+                                    Modifier::new()
+                                        .offset(Dp(110.0), Dp(15.0))
+                                        .size(Dp(32.0), Dp(20.0))
+                                        .blur_unbounded(Dp(3.0))
+                                        .background(Color::BLACK),
+                                );
+                            });
+                    });
                 view.frames(2);
                 let mut previous = view.read_pixels();
                 for step in 0..3 {
@@ -444,7 +517,8 @@ fn updating_and_moving_a_nested_blurred_layer_matches_a_full_render() {
                     view.frames(1);
                     let fresh = view.read_pixels();
                     assert_eq!(
-                        retained.iter().zip(&fresh).filter(|(a, b)| a != b).count(), 0,
+                        retained.iter().zip(&fresh).filter(|(a, b)| a != b).count(),
+                        0,
                         "partial and full images differ at step {step}, samples {samples}"
                     );
                     previous = retained;
@@ -625,20 +699,30 @@ fn resized_scene_uses_logical_viewport_for_fractional_clips() {
                         damage_fixture(TestProbe::default());
                         boxed()
                             .modifier(
-                                Modifier::new().offset(Dp(46.0), Dp(34.0))
+                                Modifier::new()
+                                    .offset(Dp(46.0), Dp(34.0))
                                     .size(Dp(32.0), Dp(16.0))
                                     .vertical_alpha_mask(0.1, 0.9)
                                     .clip_shape(Shape::Ellipse),
                             )
                             .children(|| {
-                                boxed().modifier(Modifier::new().fill_max_size().background(Color::RED));
+                                boxed().modifier(
+                                    Modifier::new().fill_max_size().background(Color::RED),
+                                );
                             });
                     })
             };
             for sample_count in [1, 4] {
                 let mut resized = create(200, 128, sample_count);
                 resized.frames(2);
-                for (width, height) in [(256, 128), (201, 133), (251, 253), (129, 135), (385, 259), (83, 61)] {
+                for (width, height) in [
+                    (256, 128),
+                    (201, 133),
+                    (251, 253),
+                    (129, 135),
+                    (385, 259),
+                    (83, 61),
+                ] {
                     resized.resize(width, height);
                     resized.frames(2);
                     let mut exact = create(width, height, sample_count);

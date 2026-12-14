@@ -238,22 +238,28 @@ mod tests {
             crate::column::column().children(move || {
                 let record = layout_bounds.clone();
                 let click = actions.clone();
-                boxed().modifier(Modifier::new().size(Dp(40.0), Dp(40.0)).clip_to_bounds())
+                boxed()
+                    .modifier(Modifier::new().size(Dp(40.0), Dp(40.0)).clip_to_bounds())
                     .children(move || {
                         let record = record.clone();
                         let click = click.clone();
                         crate::md3::button::button()
-                            .modifier(Modifier::new().required_size(Dp(48.0), Dp(48.0))
-                                .on_layout_coordinates(move |coords: LayoutCoordinates| {
-                                    record.with_mut(|bounds| bounds.push(coords.window_bounds()));
-                                }))
+                            .modifier(
+                                Modifier::new()
+                                    .required_size(Dp(48.0), Dp(48.0))
+                                    .on_layout_coordinates(move |coords: LayoutCoordinates| {
+                                        record
+                                            .with_mut(|bounds| bounds.push(coords.window_bounds()));
+                                    }),
+                            )
                             .accessibility_label("Required button")
                             .on_click(move || click.with_mut(|actions| actions.push("button")))
                             .child(|| {});
                     });
                 let record = layout_bounds.clone();
                 let toggle = actions.clone();
-                boxed().modifier(Modifier::new().size(Dp(40.0), Dp(40.0)).clip_to_bounds())
+                boxed()
+                    .modifier(Modifier::new().size(Dp(40.0), Dp(40.0)).clip_to_bounds())
                     .children(move || {
                         let record = record.clone();
                         let toggle = toggle.clone();
@@ -284,14 +290,30 @@ mod tests {
         ui.frames(2).node("after_touch_targets").position(0, 80);
 
         let bounds = layout_bounds.get();
-        assert!(bounds.contains(&FloatRect { x: -4.0, y: -4.0, width: 48.0, height: 48.0 }));
-        assert!(bounds.iter().any(|bounds| {
-            bounds.y == 36.0 && bounds.height == 48.0 && bounds.x + bounds.width / 2.0 == 20.0
-        }), "{bounds:?}");
+        assert!(bounds.contains(&FloatRect {
+            x: -4.0,
+            y: -4.0,
+            width: 48.0,
+            height: 48.0
+        }));
+        assert!(
+            bounds.iter().any(|bounds| {
+                bounds.y == 36.0 && bounds.height == 48.0 && bounds.x + bounds.width / 2.0 == 20.0
+            }),
+            "{bounds:?}"
+        );
 
         let (button, node) = ui.accessibility_node("Required button");
         let button_bounds = node.bounds().unwrap();
-        assert_eq!((button_bounds.x0, button_bounds.y0, button_bounds.x1, button_bounds.y1), (0.0, 0.0, 40.0, 40.0));
+        assert_eq!(
+            (
+                button_bounds.x0,
+                button_bounds.y0,
+                button_bounds.x1,
+                button_bounds.y1
+            ),
+            (0.0, 0.0, 40.0, 40.0)
+        );
         assert!(ui.accessibility_action(button, compost_ui::accesskit::Action::Focus));
         ui.frame();
         assert!(actions.get().is_empty());

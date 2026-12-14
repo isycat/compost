@@ -151,13 +151,10 @@ pub(super) struct MenuHierarchyPointer(pub MenuCascade);
 impl PointerInputModifierNode for MenuHierarchyPointer {
     fn on_pointer_input(&self, input: PointerInput<'_>) {
         if input.pass == PointerEventPass::Initial
-            && input
-                .pointer_changes
-                .iter()
-                .any(|change| {
-                    matches!(change.content, CursorEventContent::Pressed(_))
-                        && !change.content.is_navigation_button()
-                })
+            && input.pointer_changes.iter().any(|change| {
+                matches!(change.content, CursorEventContent::Pressed(_))
+                    && !change.content.is_navigation_button()
+            })
             && let Some(controller) = input
                 .cursor_position_abs()
                 .and_then(|point| self.0.panel_at(point))

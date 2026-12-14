@@ -347,7 +347,9 @@ pub(crate) fn resume_frame_waiters() {
 pub(crate) fn resume_input_frame_waiters() {
     let tasks = crate::local_runtime_resource::<UiTasks>();
     let resumed = resume_frame_waiters_from(&tasks, &tasks.input_frame_waiters);
-    tasks.resumed_last_frame.set(tasks.resumed_last_frame.get() + resumed);
+    tasks
+        .resumed_last_frame
+        .set(tasks.resumed_last_frame.get() + resumed);
 }
 
 fn resume_frame_waiters_from(tasks: &UiTasks, waiters: &FrameWaiters) -> usize {

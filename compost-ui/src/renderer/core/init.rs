@@ -446,7 +446,8 @@ impl RenderCore {
         } else {
             sample_count
         };
-        let viewport = crate::renderer::viewport::SurfaceViewport::for_window(window.as_deref(), size);
+        let viewport =
+            crate::renderer::viewport::SurfaceViewport::for_window(window.as_deref(), size);
         #[cfg(target_os = "windows")]
         let compositor_scales_scene = windows_platform_views.as_ref().is_some_and(|host| {
             host.borrow_mut().configure_scene_geometry(
@@ -739,11 +740,7 @@ impl RenderCore {
             });
 
         let pipelines = RenderPipelines {
-            clipper: super::clip::ShapeClipper::new(
-                &device,
-                draw_config.format,
-                sample_count,
-            ),
+            clipper: super::clip::ShapeClipper::new(&device, draw_config.format, sample_count),
             drawer,
             compute_registry: ComputePipelineRegistry::new(),
         };
@@ -907,7 +904,8 @@ impl RenderCore {
     }
 
     pub(crate) fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
-        let viewport = crate::renderer::viewport::SurfaceViewport::for_window(self.window.as_deref(), size);
+        let viewport =
+            crate::renderer::viewport::SurfaceViewport::for_window(self.window.as_deref(), size);
         if self.size == size && self.viewport == viewport {
             return;
         }
@@ -940,15 +938,19 @@ impl RenderCore {
             #[cfg(target_os = "windows")]
             let (surface_size, retain_surface) = {
                 let viewport = self.viewport;
-                self.compositor_scales_scene = self.windows_platform_views.as_ref().is_some_and(|host| {
-                    host.borrow_mut().configure_scene_geometry(
-                        viewport.raster.into(),
-                        viewport.layer.into(),
-                        viewport.origin.into(),
-                    )
-                });
+                self.compositor_scales_scene =
+                    self.windows_platform_views.as_ref().is_some_and(|host| {
+                        host.borrow_mut().configure_scene_geometry(
+                            viewport.raster.into(),
+                            viewport.layer.into(),
+                            viewport.origin.into(),
+                        )
+                    });
                 if self.compositor_scales_scene {
-                    (viewport.raster, retain_surface && viewport.raster == viewport.layer)
+                    (
+                        viewport.raster,
+                        retain_surface && viewport.raster == viewport.layer,
+                    )
                 } else {
                     (surface_size, false)
                 }
@@ -983,7 +985,10 @@ impl RenderCore {
         #[cfg(target_os = "windows")]
         let result = if let Some(host) = &self.windows_platform_views {
             let visual = host.borrow().base_visual_ptr();
-            unsafe { self.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CompositionVisual(visual)) }
+            unsafe {
+                self.instance
+                    .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CompositionVisual(visual))
+            }
         } else {
             self.instance.create_surface(window)
         };

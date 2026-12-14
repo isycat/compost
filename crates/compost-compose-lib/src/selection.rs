@@ -472,7 +472,8 @@ mod tests {
         ui.frame();
         ui.on_node_matching("All formats button", |node| {
             node.role() == Role::Button && node.label() == Some("All formats")
-        }).perform_click();
+        })
+        .perform_click();
         ui.frames(16);
         let row = option_position(&ui, "M-B");
 

@@ -33,9 +33,15 @@ fn aligned_children_fixture(
     });
     let frame = Modifier::new().size(Dp(100.0), Dp(50.0));
     if vertical {
-        column().modifier(frame).cross_axis_alignment(alignment.get()).children_shared(children);
+        column()
+            .modifier(frame)
+            .cross_axis_alignment(alignment.get())
+            .children_shared(children);
     } else {
-        row().modifier(frame).cross_axis_alignment(alignment.get()).children_shared(children);
+        row()
+            .modifier(frame)
+            .cross_axis_alignment(alignment.get())
+            .children_shared(children);
     }
 }
 
@@ -50,10 +56,14 @@ fn child_alignment_overrides_the_parent_on_the_cross_axis() {
             let frame = session.frame();
             if vertical {
                 frame.node("explicit").position(88, 0);
-                frame.node("inherited").position(if centered { 44 } else { 0 }, 10);
+                frame
+                    .node("inherited")
+                    .position(if centered { 44 } else { 0 }, 10);
             } else {
                 frame.node("explicit").position(0, 40);
-                frame.node("inherited").position(12, if centered { 20 } else { 0 });
+                frame
+                    .node("inherited")
+                    .position(12, if centered { 20 } else { 0 });
             }
             parent.get().unwrap().set(CrossAxisAlignment::Center);
         }

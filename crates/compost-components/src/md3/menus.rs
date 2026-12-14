@@ -300,7 +300,11 @@ struct MenuScrollClip {
 
 impl DrawModifierNode for MenuScrollClip {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
-        let size = ctx.render_input.metadata_mut().computed_data().expect("measured menu viewport");
+        let size = ctx
+            .render_input
+            .metadata_mut()
+            .computed_data()
+            .expect("measured menu viewport");
         let overflow = self
             .controller
             .with(|scroll| scroll.child_size().height > size.height);
@@ -308,18 +312,20 @@ impl DrawModifierNode for MenuScrollClip {
         // content at the viewport's top and bottom edges.
         let margin = Dp(16.0).to_pixels_f32();
         let vertical_margin = if overflow { 0.0 } else { margin };
-        ctx.render_input.draw_clipped(Some(ClipRegion {
-            position: PxPosition::from_f32_xy(-margin, -vertical_margin),
-            size: [
-                size.width.to_f32() + 2.0 * margin,
-                size.height.to_f32() + 2.0 * vertical_margin,
-            ],
-            shape: ClipShape::RoundedRectangle {
-                radii: [0.0; 4],
-                exponents: [2.0; 4],
-            },
-        }), content);
-
+        ctx.render_input.draw_clipped(
+            Some(ClipRegion {
+                position: PxPosition::from_f32_xy(-margin, -vertical_margin),
+                size: [
+                    size.width.to_f32() + 2.0 * margin,
+                    size.height.to_f32() + 2.0 * vertical_margin,
+                ],
+                shape: ClipShape::RoundedRectangle {
+                    radii: [0.0; 4],
+                    exponents: [2.0; 4],
+                },
+            }),
+            content,
+        );
     }
 }
 
@@ -1461,13 +1467,13 @@ fn menu_item_surface(
                                                 current: label_color,
                                             },
                                             move || {
-                                                provide_context(label_style, move || content.render());
+                                                provide_context(label_style, move || {
+                                                    content.render()
+                                                });
                                             },
                                         );
                                     } else {
-                                        text(label.clone())
-                                            .style(label_style)
-                                            .color(label_color);
+                                        text(label.clone()).style(label_style).color(label_color);
                                     }
                                     if let Some(supporting) = supporting.as_ref() {
                                         text(supporting.clone())

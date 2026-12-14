@@ -892,7 +892,11 @@ impl LayoutModifier for ScrollLayoutModifierNode {
         // Virtualized content lays out its own visible window and needs the real
         // upper bound. The viewport itself owns the minimum on a scrolling axis.
         let content_axis = |axis: AxisConstraint| {
-            if self.apply_child_offset { AxisConstraint::NONE } else { axis.without_min() }
+            if self.apply_child_offset {
+                AxisConstraint::NONE
+            } else {
+                axis.without_min()
+            }
         };
         if self.vertical {
             child_constraint.height = content_axis(child_constraint.height);
@@ -2615,29 +2619,54 @@ mod scroll_tests {
         let point = PxPosition::from_f32_xy(220.0, 600.0);
         ui.pointer_move(MOUSE_POINTER_ID, point);
         ui.frames(24);
-        assert_eq!(ui.run(|| viewport.with(|v| v.visible_size().height)), Px(868));
+        assert_eq!(
+            ui.run(|| viewport.with(|v| v.visible_size().height)),
+            Px(868)
+        );
 
         let reference = [9, 34, 77, 102, 145, 170, 213, 238, 281, 306, 349, 375];
         for direction in [-1.0, 1.0] {
             for step in 1..=12 {
-                ui.pointer_scroll_event(MOUSE_POINTER_ID, point, ScrollEventContent {
-                    delta_x: 0.0,
-                    delta_y: direction,
-                    unit: ScrollDeltaUnit::Line,
-                    source: ScrollEventSource::Wheel,
-                });
+                ui.pointer_scroll_event(
+                    MOUSE_POINTER_ID,
+                    point,
+                    ScrollEventContent {
+                        delta_x: 0.0,
+                        delta_y: direction,
+                        unit: ScrollDeltaUnit::Line,
+                        source: ScrollEventSource::Wheel,
+                    },
+                );
                 ui.frames(1);
-                let expected = if direction < 0.0 { -43.4 * step as f32 } else { -43.4 * (12 - step) as f32 };
+                let expected = if direction < 0.0 {
+                    -43.4 * step as f32
+                } else {
+                    -43.4 * (12 - step) as f32
+                };
                 let actual = ui.run(|| viewport.with(|v| v.target_position().y));
-                assert!((actual - expected).abs() < 0.011, "notch {step}, direction {direction}: {actual} vs {expected}");
+                assert!(
+                    (actual - expected).abs() < 0.011,
+                    "notch {step}, direction {direction}: {actual} vs {expected}"
+                );
                 let position = ui.run(|| viewport.with(|v| v.child_position().y));
-                let displacement = if direction < 0.0 { -position } else { 520.8 + position };
-                assert_eq!(displacement.round() as i32, reference[step - 1], "displayed notch {step}, direction {direction}");
+                let displacement = if direction < 0.0 {
+                    -position
+                } else {
+                    520.8 + position
+                };
+                assert_eq!(
+                    displacement.round() as i32,
+                    reference[step - 1],
+                    "displayed notch {step}, direction {direction}"
+                );
             }
             ui.frames(36);
             let expected = if direction < 0.0 { -520.8 } else { 0.0 };
             let actual = ui.run(|| viewport.with(|v| v.child_position().y));
-            assert!((actual - expected).abs() < 0.011, "settled direction {direction}: {actual} vs {expected}");
+            assert!(
+                (actual - expected).abs() < 0.011,
+                "settled direction {direction}: {actual} vs {expected}"
+            );
         }
     }
 

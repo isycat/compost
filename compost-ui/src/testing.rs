@@ -399,16 +399,25 @@ impl<'a> UiTest<'a> {
         delta_x: f32,
         delta_y: f32,
     ) {
-        self.pointer_scroll_event(pointer, position, crate::ScrollEventContent {
+        self.pointer_scroll_event(
+            pointer,
+            position,
+            crate::ScrollEventContent {
                 delta_x,
                 delta_y,
                 unit: crate::ScrollDeltaUnit::Pixel,
                 source: crate::ScrollEventSource::Wheel,
-        });
+            },
+        );
     }
 
     /// Queues a scroll sample with its original wheel units and input source.
-    pub fn pointer_scroll_event(&mut self, pointer: crate::PointerId, position: PxPosition, scroll: crate::ScrollEventContent) {
+    pub fn pointer_scroll_event(
+        &mut self,
+        pointer: crate::PointerId,
+        position: PxPosition,
+        scroll: crate::ScrollEventContent,
+    ) {
         self.pointer_change(pointer, position, crate::CursorEventContent::Scroll(scroll));
     }
 
@@ -422,9 +431,9 @@ impl<'a> UiTest<'a> {
     /// Moves a touch contact, scrolling after touch slop is crossed.
     pub fn touch_move(&mut self, touch: u64, position: PxPosition) {
         let _session = self.session.enter();
-        if let Some(scroll) = self
-            .cursor
-            .handle_touch_move_at(touch, position, self.frame_origin + self.time)
+        if let Some(scroll) =
+            self.cursor
+                .handle_touch_move_at(touch, position, self.frame_origin + self.time)
         {
             self.cursor.push_event(scroll);
         }
@@ -433,13 +442,15 @@ impl<'a> UiTest<'a> {
     /// Ends a touch contact.
     pub fn touch_end(&mut self, touch: u64) {
         let _session = self.session.enter();
-        self.cursor.finish_touch_at(touch, false, self.frame_origin + self.time);
+        self.cursor
+            .finish_touch_at(touch, false, self.frame_origin + self.time);
     }
 
     /// Cancels a touch contact without producing a tap or fling.
     pub fn touch_cancel(&mut self, touch: u64) {
         let _session = self.session.enter();
-        self.cursor.finish_touch_at(touch, true, self.frame_origin + self.time);
+        self.cursor
+            .finish_touch_at(touch, true, self.frame_origin + self.time);
     }
 
     /// Queues an owned or native keyboard sample.
@@ -1437,7 +1448,10 @@ mod tests {
     impl crate::modifier::PointerInputModifierNode for ConstraintSlotPress {
         fn on_pointer_input(&self, input: crate::PointerInput<'_>) {
             for change in input.pointer_changes.iter() {
-                if matches!(change.content, crate::CursorEventContent::Pressed(crate::PressKeyEventType::Left)) {
+                if matches!(
+                    change.content,
+                    crate::CursorEventContent::Pressed(crate::PressKeyEventType::Left)
+                ) {
                     self.counts.with_mut(|counts| counts[self.branch] += 1);
                 }
             }
@@ -1449,16 +1463,24 @@ mod tests {
         let counts = remember(|| [0; 2]);
         probe.set(Some(counts));
         crate::layout::constraint_box(move |constraint: crate::Constraint| {
-            let wide = constraint.width.resolve_max().is_some_and(|width| width >= Px(160));
+            let wide = constraint
+                .width
+                .resolve_max()
+                .is_some_and(|width| width >= Px(160));
             crate::layout::layout(FixedSizePolicy {
                 width: if wide { 40 } else { 20 },
                 height: 20,
             })
-            .modifier(Modifier::new()
-                .push_pointer_input(ConstraintSlotPress { counts, branch: if wide { 1 } else { 0 } })
-                .push_semantics(TestTagSemanticsModifier {
-                    tag: "adaptive-button".into(),
-                }));
+            .modifier(
+                Modifier::new()
+                    .push_pointer_input(ConstraintSlotPress {
+                        counts,
+                        branch: if wide { 1 } else { 0 },
+                    })
+                    .push_semantics(TestTagSemanticsModifier {
+                        tag: "adaptive-button".into(),
+                    }),
+            );
         });
     }
 
@@ -2727,7 +2749,9 @@ mod tests {
                             if event.is_cancelled() {
                                 break;
                             }
-                            if event.changes.iter().any(|change| matches!(change.content, CursorEventContent::Scroll(_))) {
+                            if event.changes.iter().any(|change| {
+                                matches!(change.content, CursorEventContent::Scroll(_))
+                            }) {
                                 let mut events = trace.get();
                                 events.push(("wheel", crate::runtime::frame_nanos_since_origin()));
                                 trace.set(events);
@@ -2741,7 +2765,9 @@ mod tests {
         }
 
         let trace = super::TestProbe::default();
-        let mut ui = UiTest::new().viewport(30, 30).content(|| fixture(trace.clone()));
+        let mut ui = UiTest::new()
+            .viewport(30, 30)
+            .content(|| fixture(trace.clone()));
         ui.frames(3);
         let point = PxPosition::new(Px(15), Px(15));
         trace.set(Vec::new());
@@ -2769,14 +2795,15 @@ mod tests {
                 transform: false,
             })
             .child(move || {
-                crate::layout::layout(crate::layout::Stack)
-                    .modifier(Modifier::new().pointer_input_once({
+                crate::layout::layout(crate::layout::Stack).modifier(
+                    Modifier::new().pointer_input_once({
                         let samples = samples.clone();
                         move |mut scope| {
                             let samples = samples.clone();
                             async move {
                                 loop {
-                                    let event = scope.await_pointer_event(PointerEventPass::Main).await;
+                                    let event =
+                                        scope.await_pointer_event(PointerEventPass::Main).await;
                                     if event.is_cancelled() {
                                         break;
                                     }
@@ -2795,7 +2822,8 @@ mod tests {
                                 }
                             }
                         }
-                    }));
+                    }),
+                );
             });
         }
 
@@ -2852,9 +2880,11 @@ mod tests {
                         if event.is_cancelled() {
                             break;
                         }
-                        if event.changes.iter().any(|change| {
-                            matches!(change.content, CursorEventContent::Scroll(_))
-                        }) {
+                        if event
+                            .changes
+                            .iter()
+                            .any(|change| matches!(change.content, CursorEventContent::Scroll(_)))
+                        {
                             wheels.set(wheels.get() + 1);
                         }
                     }

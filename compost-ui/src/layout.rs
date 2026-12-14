@@ -201,7 +201,9 @@ impl LayoutChild {
             instance_key: self.instance_key,
             width: size.width,
             height: size.height,
-            baselines: metadatas.get(&self.node_id).map_or_else(TextBaselines::default, |value| value.baselines),
+            baselines: metadatas
+                .get(&self.node_id)
+                .map_or_else(TextBaselines::default, |value| value.baselines),
         })
     }
 
@@ -361,7 +363,8 @@ impl<'a> MeasureScope<'a> {
 
     /// Returns whether this pass is querying the minimum height at a width.
     pub fn is_min_intrinsic_height(&self) -> bool {
-        self.layout_ctx.is_some_and(|context| context.min_intrinsic_height)
+        self.layout_ctx
+            .is_some_and(|context| context.min_intrinsic_height)
     }
 
     /// Returns copyable child identities. Measurement borrows this scope by
@@ -448,10 +451,10 @@ impl<'a> MeasureScope<'a> {
             self.metadatas,
             self.layout_ctx,
         )?;
-        let baselines = self
-            .metadatas
-            .get(&node_id)
-            .map_or_else(TextBaselines::default, ComponentNodeMetaData::parent_baselines);
+        let baselines = self.metadatas.get(&node_id).map_or_else(
+            TextBaselines::default,
+            ComponentNodeMetaData::parent_baselines,
+        );
         self.probes.insert(
             node_id,
             ChildProbe {
@@ -680,13 +683,19 @@ impl LayoutResult {
         Self {
             size,
             placements: Vec::new(),
-            text_baselines: TextBaselines { first: None, last: None },
+            text_baselines: TextBaselines {
+                first: None,
+                last: None,
+            },
         }
     }
 
     /// Declares text baselines relative to this layout's local origin.
     pub const fn with_text_baselines(mut self, first: Px, last: Px) -> Self {
-        self.text_baselines = TextBaselines { first: Some(first), last: Some(last) };
+        self.text_baselines = TextBaselines {
+            first: Some(first),
+            last: Some(last),
+        };
         self
     }
 
@@ -879,11 +888,19 @@ impl<'a> RenderInput<'a> {
         });
         region.position = region.position + bounds.position;
         let start = self.recorded_op_count();
-        let fragment = &self.metadatas.get(&self.current_node_id).expect("record metadata").fragment;
+        let fragment = &self
+            .metadatas
+            .get(&self.current_node_id)
+            .expect("record metadata")
+            .fragment;
         let mut scope = crate::render_graph::FragmentClip {
-            region, rectangular, start, end: start,
+            region,
+            rectangular,
+            start,
+            end: start,
             encloses_children: !fragment.has_recorded_children(),
-            enter_order: self.clip_event_count, exit_order: 0,
+            enter_order: self.clip_event_count,
+            exit_order: 0,
         };
         self.clip_event_count += 1;
         let index = self.clip_scopes.len();
@@ -892,34 +909,58 @@ impl<'a> RenderInput<'a> {
         scope.end = self.recorded_op_count();
         scope.exit_order = self.clip_event_count;
         self.clip_event_count += 1;
-        scope.encloses_children &= self.metadatas.get(&self.current_node_id)
-            .expect("record metadata").fragment.has_recorded_children();
+        scope.encloses_children &= self
+            .metadatas
+            .get(&self.current_node_id)
+            .expect("record metadata")
+            .fragment
+            .has_recorded_children();
         self.clip_scopes[index] = scope;
     }
 
     pub(crate) fn finish_scoped_clips(&mut self) -> bool {
-        let metadata = self.metadatas.get_mut(&self.current_node_id).expect("record metadata");
+        let metadata = self
+            .metadatas
+            .get_mut(&self.current_node_id)
+            .expect("record metadata");
         let global = metadata.clips_children;
-        let mut child_clips = self.clip_scopes.iter().filter(|scope| scope.encloses_children);
+        let mut child_clips = self
+            .clip_scopes
+            .iter()
+            .filter(|scope| scope.encloses_children);
         if !global && let Some(scope) = child_clips.next() {
             metadata.clips_children = true;
-            if !scope.rectangular || scope.region.position != PxPosition::ZERO ||
-                metadata.computed_data.is_none_or(|size|
-                    scope.region.size != [size.width.to_f32(), size.height.to_f32()])
+            if !scope.rectangular
+                || scope.region.position != PxPosition::ZERO
+                || metadata.computed_data.is_none_or(|size| {
+                    scope.region.size != [size.width.to_f32(), size.height.to_f32()]
+                })
             {
                 metadata.set_clip_region(Some(scope.region));
             }
         }
         let changed = metadata.update_nested_clips(child_clips.map(|scope| scope.region));
-        metadata.fragment.apply_clip_scopes(&self.clip_scopes, global, self.child_clip_order.unwrap_or(self.clip_event_count));
+        metadata.fragment.apply_clip_scopes(
+            &self.clip_scopes,
+            global,
+            self.child_clip_order.unwrap_or(self.clip_event_count),
+        );
         changed
     }
 
     /// Draws content into an isolated layer and then applies a layer effect.
-    pub fn draw_layer(&mut self, mask: crate::render::AlphaMask, content: &mut dyn crate::modifier::DrawModifierContent) {
-        self.metadata_mut().fragment_mut().push_layer_boundary(crate::render::Command::AlphaMaskPush(mask));
+    pub fn draw_layer(
+        &mut self,
+        mask: crate::render::AlphaMask,
+        content: &mut dyn crate::modifier::DrawModifierContent,
+    ) {
+        self.metadata_mut()
+            .fragment_mut()
+            .push_layer_boundary(crate::render::Command::AlphaMaskPush(mask));
         content.draw(self);
-        self.metadata_mut().fragment_mut().push_layer_boundary(crate::render::Command::AlphaMaskPop);
+        self.metadata_mut()
+            .fragment_mut()
+            .push_layer_boundary(crate::render::Command::AlphaMaskPop);
     }
 
     pub(crate) fn draw_layers(&self) -> &[Option<DrawLayoutBounds>] {
@@ -1359,7 +1400,8 @@ impl DrawModifierNode for VerticalAlphaMask {
         ctx: &mut crate::modifier::DrawModifierContext<'_, '_>,
         content: &mut dyn crate::modifier::DrawModifierContent,
     ) {
-        ctx.render_input.draw_layer(crate::render::AlphaMask::Vertical(self.0), content);
+        ctx.render_input
+            .draw_layer(crate::render::AlphaMask::Vertical(self.0), content);
     }
 }
 

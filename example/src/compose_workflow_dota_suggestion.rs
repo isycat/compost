@@ -3,7 +3,11 @@ use compost_components::{
     boxed::boxed,
     canvas::{CanvasBitmap, DrawScope, draw_behind},
     column::column,
-    md3::{modifier::ModifierExt as _, ripple_state::RippleState, text::{TextAlign, text}},
+    md3::{
+        modifier::ModifierExt as _,
+        ripple_state::RippleState,
+        text::{TextAlign, text},
+    },
     modifier::{Brush, ModifierExt as _, elevation_shadow},
     row::row,
     spacer::spacer,
@@ -136,7 +140,9 @@ pub(super) fn suggestion_card(
         .item_spacing(Dp(12.0))
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .modifier(
-            Modifier::new().fill_max_width().min_intrinsic_height()
+            Modifier::new()
+                .fill_max_width()
+                .min_intrinsic_height()
                 .background(Brush::linear_gradient(
                     [0.0, 0.0],
                     [250.0, 80.0],
@@ -151,78 +157,91 @@ pub(super) fn suggestion_card(
                         (1.0, Color::TRANSPARENT),
                     ],
                 ))
-            .clickable(ClickableArgs {
-                enabled: portrait.with(Option::is_some),
-                ..material_click_args(
-                    compost_ui::Callback::new({
-                        let navigate = navigate.clone();
-                        move || navigate.call(hero)
-                    }),
-                    interaction,
-                    ripple,
-                )
-            })
-            .ripple_indication(interaction, ripple, srgb(0xbf, 0x1f, 0x1f))
-            .hoverable(interaction, true)
-            .padding(Insets::new(Dp(8.0), Dp(16.0), Dp(16.0), Dp(16.0))),
+                .clickable(ClickableArgs {
+                    enabled: portrait.with(Option::is_some),
+                    ..material_click_args(
+                        compost_ui::Callback::new({
+                            let navigate = navigate.clone();
+                            move || navigate.call(hero)
+                        }),
+                        interaction,
+                        ripple,
+                    )
+                })
+                .ripple_indication(interaction, ripple, srgb(0xbf, 0x1f, 0x1f))
+                .hoverable(interaction, true)
+                .padding(Insets::new(Dp(8.0), Dp(16.0), Dp(16.0), Dp(16.0))),
         )
         .children({
             let suggestion = suggestion.clone();
             let navigate = on_hero_click.clone();
             move || {
                 column()
-                    .modifier(Modifier::new().width(Dp(24.0)).align(Alignment::Center).offset(Dp::ZERO, Dp(-2.0)))
+                    .modifier(
+                        Modifier::new()
+                            .width(Dp(24.0))
+                            .align(Alignment::Center)
+                            .offset(Dp::ZERO, Dp(-2.0)),
+                    )
                     .children(move || {
-                        text(rank.to_string()).style(theme.typography.title_medium)
+                        text(rank.to_string())
+                            .style(theme.typography.title_medium)
                             .modifier(Modifier::new().align(Alignment::CenterEnd));
                     });
-                let portrait_frame =
-                    elevation_shadow(
-                        Modifier::new()
-                            .fill_max_height().aspect_ratio(PORTRAIT_RATIO),
-                        Dp(16.0), rounded(16.0), tint, tint, true,
-                    )
-                    .border_with_shape(Dp(1.0), hue.with_alpha(0.55), rounded(4.0))
-                    .clip_shape(rounded(4.0));
+                let portrait_frame = elevation_shadow(
+                    Modifier::new()
+                        .fill_max_height()
+                        .aspect_ratio(PORTRAIT_RATIO),
+                    Dp(16.0),
+                    rounded(16.0),
+                    tint,
+                    tint,
+                    true,
+                )
+                .border_with_shape(Dp(1.0), hue.with_alpha(0.55), rounded(4.0))
+                .clip_shape(rounded(4.0));
                 boxed().modifier(match portrait.get() {
                     Some(bitmap) => draw_behind(portrait_frame, move |scope: DrawScope| {
-                        scope.draw_image(&bitmap, [0.0, 0.0], [scope.width.trunc(), scope.height.trunc()]);
+                        scope.draw_image(
+                            &bitmap,
+                            [0.0, 0.0],
+                            [scope.width.trunc(), scope.height.trunc()],
+                        );
                     }),
                     None => portrait_frame,
                 });
                 column().children(move || {
                     text(hero).style(theme.typography.title_medium);
                     if let Some(facet) = suggestion.facet {
-                        let label = facet.name.map_or_else(
-                            || format!("Facet {}", facet.slot),
-                            str::to_owned,
-                        );
-                        text(label).style(theme.typography.body_small).color(facet_ink);
+                        let label = facet
+                            .name
+                            .map_or_else(|| format!("Facet {}", facet.slot), str::to_owned);
+                        text(label)
+                            .style(theme.typography.body_small)
+                            .color(facet_ink);
                     }
                 });
                 spacer().modifier(Modifier::new().width(Dp(16.0)));
                 lane_matchup_section(suggestion.lane_matchups.to_vec(), navigate.clone());
                 spacer().modifier(Modifier::new().weight(1.0));
-                column()
-                    .item_spacing(Dp(4.0))
-                    .children({
-                        let reason = suggestion.reason.clone();
-                        move || {
-                            let win_rate = suggestion.empirical_win_rate.unwrap_or(0.0) * 100.0;
-                            text(format!("{win_rate:.1}%"))
-                                .modifier(Modifier::new().align(Alignment::CenterEnd))
-                                .color(if suggestion.confidence < 0.5 {
-                                    theme.color_scheme.error
-                                } else {
-                                    srgb(0x18, 0xb8, 0x1f)
-                                })
-                                .style(theme.typography.title_small);
-                            text(reason.clone())
-                                .modifier(Modifier::new().align(Alignment::CenterEnd))
-                                .color(theme.color_scheme.on_surface_variant)
-                                .style(theme.typography.body_medium);
-                        }
-                    });
+                column().item_spacing(Dp(4.0)).children({
+                    let reason = suggestion.reason.clone();
+                    move || {
+                        let win_rate = suggestion.empirical_win_rate.unwrap_or(0.0) * 100.0;
+                        text(format!("{win_rate:.1}%"))
+                            .modifier(Modifier::new().align(Alignment::CenterEnd))
+                            .color(if suggestion.confidence < 0.5 {
+                                theme.color_scheme.error
+                            } else {
+                                srgb(0x18, 0xb8, 0x1f)
+                            })
+                            .style(theme.typography.title_small);
+                        text(reason.clone())
+                            .modifier(Modifier::new().align(Alignment::CenterEnd))
+                            .color(theme.color_scheme.on_surface_variant)
+                            .style(theme.typography.body_medium);
+                    }
+                });
             }
         });
 }
@@ -263,7 +282,8 @@ fn indicator_color(win_rate: f64, muted: Color) -> Color {
 
 #[compost]
 fn lane_matchup_section(entries: Vec<LaneMatchup>, on_hero_click: CallbackWith<&'static str>) {
-    let (allies, opponents): (Vec<_>, Vec<_>) = entries.into_iter()
+    let (allies, opponents): (Vec<_>, Vec<_>) = entries
+        .into_iter()
         .filter(|entry| !indicator_text(entry.win_rate).is_empty())
         .partition(|entry| entry.with);
     if allies.is_empty() && opponents.is_empty() {
@@ -299,17 +319,25 @@ fn lane_matchup_group(
         .children(move || {
             let entries = entries.clone();
             let navigate = on_hero_click.clone();
-            row().item_spacing(Dp(6.0))
+            row()
+                .item_spacing(Dp(6.0))
                 .cross_axis_alignment(CrossAxisAlignment::Center)
                 .children(move || {
                     if !ally {
                         let theme = material.get();
-                        text("vs").style(theme.typography.label_small).color(theme.color_scheme.on_surface_variant);
+                        text("vs")
+                            .style(theme.typography.label_small)
+                            .color(theme.color_scheme.on_surface_variant);
                     }
                     let entries = entries.clone();
                     let navigate = navigate.clone();
-                    column().item_spacing(Dp(4.0))
-                        .cross_axis_alignment(if ally { CrossAxisAlignment::End } else { CrossAxisAlignment::Start })
+                    column()
+                        .item_spacing(Dp(4.0))
+                        .cross_axis_alignment(if ally {
+                            CrossAxisAlignment::End
+                        } else {
+                            CrossAxisAlignment::Start
+                        })
                         .children(move || {
                             for &entry in &entries {
                                 lane_matchup_indicator(entry, navigate.clone());
@@ -334,33 +362,45 @@ fn lane_matchup_indicator(entry: LaneMatchup, on_hero_click: CallbackWith<&'stat
     });
     let interaction = remember(InteractionState::new);
     let ripple = remember(RippleState::new);
-    row().modifier(Modifier::new().padding(Insets::new(Dp::ZERO, Dp(2.0), Dp::ZERO, Dp::ZERO)))
+    row()
+        .modifier(Modifier::new().padding(Insets::new(Dp::ZERO, Dp(2.0), Dp::ZERO, Dp::ZERO)))
         .item_spacing(Dp(4.0))
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
             if entry.with {
-                text(arrows).style(theme.typography.body_small).color(ink).text_align(TextAlign::End);
+                text(arrows)
+                    .style(theme.typography.body_small)
+                    .color(ink)
+                    .text_align(TextAlign::End);
             }
             let navigate = on_hero_click.clone();
-            let frame =
-                Modifier::new().size(Dp(32.0), Dp(18.0)).clip_shape(shape)
-                    .border_with_shape(Dp(0.5), theme.color_scheme.outline, shape)
-                    .clickable(ClickableArgs {
-                        ..material_click_args(
-                            compost_ui::Callback::new(move || navigate.call(entry.target)),
-                            interaction,
-                            ripple,
-                        )
-                    })
-                    .ripple_indication(interaction, ripple, theme.color_scheme.on_surface);
+            let frame = Modifier::new()
+                .size(Dp(32.0), Dp(18.0))
+                .clip_shape(shape)
+                .border_with_shape(Dp(0.5), theme.color_scheme.outline, shape)
+                .clickable(ClickableArgs {
+                    ..material_click_args(
+                        compost_ui::Callback::new(move || navigate.call(entry.target)),
+                        interaction,
+                        ripple,
+                    )
+                })
+                .ripple_indication(interaction, ripple, theme.color_scheme.on_surface);
             boxed().modifier(match portrait.get() {
                 Some(bitmap) => draw_behind(frame, move |scope: DrawScope| {
-                    scope.draw_image(&bitmap, [0.0, 0.0], [scope.width.trunc(), scope.height.trunc()]);
+                    scope.draw_image(
+                        &bitmap,
+                        [0.0, 0.0],
+                        [scope.width.trunc(), scope.height.trunc()],
+                    );
                 }),
                 None => frame,
             });
             if !entry.with {
-                text(arrows).style(theme.typography.body_small).color(ink).text_align(TextAlign::Start);
+                text(arrows)
+                    .style(theme.typography.body_small)
+                    .color(ink)
+                    .text_align(TextAlign::Start);
             }
         });
 }
