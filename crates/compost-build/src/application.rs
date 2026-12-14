@@ -268,6 +268,12 @@ pub(super) fn generate(
     ));
     if target_os == "windows" && is_application {
         let mut resource = String::from("#pragma code_page(65001)\n");
+        let manifest = output.join("application.manifest");
+        fs::write(&manifest, include_bytes!("windows-application.manifest"))?;
+        resource.push_str(&format!(
+            "1 24 \"{}\"\n",
+            manifest.to_string_lossy().replace('\\', "/")
+        ));
         let ico = output.join("app-icon.ico");
         source.write_ico(&ico)?;
         resource.push_str(&format!(
@@ -321,7 +327,7 @@ END
         );
         let rc = output.join("application.rc");
         fs::write(&rc, resource)?;
-        embed_resource::compile(&rc, embed_resource::NONE).manifest_required()?;
+        embed_resource::compile_for_everything(&rc, embed_resource::NONE).manifest_required()?;
     }
     Ok(quote! {
         /// Returns application defaults from `compost.toml`.
