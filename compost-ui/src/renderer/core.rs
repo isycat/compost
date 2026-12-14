@@ -132,6 +132,10 @@ struct BlitState {
 
 /// Render core holding device, surface, pipelines, and frame resources.
 pub struct RenderCore {
+    #[cfg(target_os = "windows")]
+    first_window_present: bool,
+    #[cfg(target_os = "windows")]
+    opaque_window: bool,
     graphics: crate::render::GraphicsDevice,
     #[allow(unused)]
     window: Option<Arc<Window>>,

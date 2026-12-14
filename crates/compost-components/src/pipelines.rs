@@ -8,6 +8,7 @@
 pub(crate) mod blur;
 pub(crate) mod checkmark;
 pub(crate) mod contrast;
+pub mod cpu;
 pub(crate) mod divider;
 pub(crate) mod fluid_glass;
 pub(crate) mod image;

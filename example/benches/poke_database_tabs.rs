@@ -1,3 +1,6 @@
+#[path = "support/renderer.rs"]
+mod renderer;
+
 use std::time::Instant;
 
 use compost_ui::{
@@ -20,20 +23,16 @@ fn tab_center(scene: &HeadlessRenderer, index: usize) -> PxPosition {
 }
 
 fn main() {
-    let mut scene = example_lib::workflow_entry_for(Some("poke"))
-        .into_headless(HeadlessConfig {
-            width: 1778,
-            height: 1144,
-            scale_factor: 1.5,
-            ..Default::default()
-        })
-        .unwrap();
+    let mut scene = renderer::database(HeadlessConfig {
+        width: 1778,
+        height: 1144,
+        scale_factor: 1.5,
+        ..Default::default()
+    });
     scene.render_frames(24);
-    let adapter = scene.resource_snapshot().unwrap();
-    eprintln!("GPU {} ({})", adapter["adapter"], adapter["backend"]);
     for visit in 0..25 {
         for (index, destination, marker) in [
-            (2, "Settings", "Launch PokéHALP! TV"),
+            (2, "Settings", "Launch PokÃ©HALP! TV"),
             (0, "Database", "Abomasnow"),
         ] {
             let point = tab_center(&scene, index);

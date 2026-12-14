@@ -82,6 +82,17 @@ impl EntryPoint {
         crate::headless::HeadlessRenderer::new(self.entry, self.registry.finish(), config)
     }
 
+    /// Creates an offscreen session without requesting a graphics adapter.
+    #[cfg(all(feature = "headless", not(target_family = "wasm")))]
+    pub fn into_cpu_headless(
+        self,
+        config: crate::headless::HeadlessConfig,
+        renderer: impl crate::render::CpuRenderer + 'static,
+    ) -> crate::headless::HeadlessRenderer {
+        let _session = self.session.enter();
+        crate::headless::HeadlessRenderer::new_cpu(self.entry, config, Box::new(renderer))
+    }
+
     /// Runs the entry point on desktop platforms.
     #[cfg(not(any(target_os = "android", target_os = "ios", target_family = "wasm")))]
     pub fn run_desktop(self) -> Result<(), winit::error::EventLoopError> {

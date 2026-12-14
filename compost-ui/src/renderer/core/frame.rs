@@ -247,6 +247,8 @@ impl RenderCore {
         }
 
         self.last_render_breakdown = None;
+        #[cfg(target_os = "windows")]
+        let empty_window = self.opaque_window && graph.is_empty_scene();
         #[cfg(target_os = "android")]
         let android_host = self
             .android_platform_view_host
@@ -335,6 +337,13 @@ impl RenderCore {
                     return;
                 }
                 wgpu::CurrentSurfaceTexture::Occluded => {
+                    #[cfg(target_os = "windows")]
+                    if self.first_window_present && self.window().is_visible() == Some(false) {
+                        let window = self.window();
+                        window.set_visible(true);
+                        window.request_redraw();
+                        return;
+                    }
                     self.surface_retry = SurfaceRetry::default();
                     warn!("Surface occluded. Frame will be dropped.");
                     return;
@@ -633,13 +642,35 @@ impl RenderCore {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
 
-        self.render_into_view(
-            graph,
-            &output_view,
-            #[cfg(feature = "debug-dirty-overlay")]
-            dirty_overlay_rects,
-            acquire,
-        );
+        #[cfg(target_os = "windows")]
+        let fallback = empty_window.then(|| {
+            super::super::windows_startup::surface_color(self.window(), output_view.texture().format())
+        });
+        #[cfg(not(target_os = "windows"))]
+        let fallback: Option<wgpu::Color> = None;
+        if let Some(color) = fallback {
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Empty window background"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &output_view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(color), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            }));
+            self.queue.submit(Some(encoder.finish()));
+            self.previous_graph = None;
+        } else {
+            self.render_into_view(
+                graph,
+                &output_view,
+                #[cfg(feature = "debug-dirty-overlay")]
+                dirty_overlay_rects,
+                acquire,
+            );
+        }
 
         let present_start = Instant::now();
         self.queue.present(output_frame);
@@ -653,6 +684,11 @@ impl RenderCore {
             if let Err(error) = host.borrow().commit() {
                 warn!(%error, "Failed to commit DirectComposition frame");
             }
+        }
+        #[cfg(target_os = "windows")]
+        if std::mem::take(&mut self.first_window_present) {
+            super::super::windows_startup::finish(self.window());
+            self.window().set_visible(true);
         }
         if reconfigure_after_present {
             self.resize_surface();

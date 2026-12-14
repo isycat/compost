@@ -1006,7 +1006,7 @@ impl TextData {
         self.paragraph_bounds = Some(bounds);
     }
 
-    fn text_area(&'_ self, start_pos: PxPosition, scale: f32) -> glyphon::TextArea<'_> {
+    pub(crate) fn text_area(&'_ self, start_pos: PxPosition, scale: f32) -> glyphon::TextArea<'_> {
         let local = self.paint_bounds();
         let pad = (3.0 * self.shadow_sigma * scale).ceil();
         let bounds = glyphon::TextBounds {

@@ -153,13 +153,21 @@ impl Default for HeadlessConfig {
     }
 }
 
+enum Backend {
+    Gpu(RenderCore),
+    Cpu {
+        renderer: Box<dyn crate::render::CpuRenderer>,
+        frame: Result<(), String>,
+    },
+}
+
 /// A deterministic, non-interactive Compost renderer session.
 ///
 /// Frames advance on a virtual clock, so a fixed input script always produces
 /// the same output regardless of wall-clock timing.
 pub struct HeadlessRenderer {
     session: crate::RuntimeSession,
-    core: RenderCore,
+    backend: Backend,
     entry: Rc<dyn Fn()>,
     cursor: CursorState,
     keyboard: KeyboardState,
@@ -182,13 +190,22 @@ pub struct HeadlessRenderer {
 
 impl HeadlessRenderer {
     /// Returns the GPU instance for resource observations across renderer lifetimes.
+    ///
+    /// # Panics
+    /// Panics for CPU sessions.
     pub fn gpu_instance(&self) -> &wgpu::Instance {
-        &self.core.instance
+        let Backend::Gpu(core) = &self.backend else {
+            panic!("CPU sessions have no GPU instance");
+        };
+        &core.instance
     }
 
     /// Waits until submitted GPU work completes without copying the rendered pixels to the CPU.
     pub fn wait_for_gpu(&self) -> Result<(), wgpu::PollError> {
-        self.core.device().poll(wgpu::PollType::wait_indefinitely()).map(|_| ())
+        if let Backend::Gpu(core) = &self.backend {
+            core.device().poll(wgpu::PollType::wait_indefinitely())?;
+        }
+        Ok(())
     }
 
     /// Waits for GPU completion and reports held resource handles and allocator usage.
@@ -196,12 +213,15 @@ impl HeadlessRenderer {
     /// Allocator reservations include unused capacity and are not resident VRAM.
     /// Unsupported byte counters and allocator reports are null.
     pub fn resource_snapshot(&self) -> Result<Value, wgpu::PollError> {
-        let device = self.core.device();
+        let Backend::Gpu(core) = &self.backend else {
+            return Ok(serde_json::json!({"backend": "Cpu", "graphics_work": self.graphics_work()}));
+        };
+        let device = core.device();
         self.wait_for_gpu()?;
         let adapter = device.adapter_info();
         let byte_counters = matches!(adapter.backend, wgpu::Backend::Vulkan | wgpu::Backend::Dx12);
         let counters = device.get_internal_counters().hal;
-        let resources = self.core.instance.generate_report();
+        let resources = core.instance.generate_report();
         let allocator = device.generate_allocator_report().map(|report| {
             json!({
                 "allocated_bytes": report.total_allocated_bytes,
@@ -231,7 +251,10 @@ impl HeadlessRenderer {
 
     /// Captures cumulative resource creation and uploads performed by pipelines.
     pub fn graphics_work(&self) -> crate::render::GraphicsWorkDiagnostics {
-        self.core.resources().graphics.diagnostics()
+        match &self.backend {
+            Backend::Gpu(core) => core.resources().graphics.diagnostics(),
+            Backend::Cpu { .. } => Default::default(),
+        }
     }
 
     /// Returns actual resource operations performed in the last completed frame.
@@ -288,6 +311,32 @@ impl HeadlessRenderer {
             }
         }
 
+        Ok(Self::with_backend(session, entry, config, Backend::Gpu(core)))
+    }
+
+    pub(crate) fn new_cpu(
+        entry: Box<dyn Fn()>,
+        config: HeadlessConfig,
+        renderer: Box<dyn crate::render::CpuRenderer>,
+    ) -> Self {
+        let session = crate::RuntimeSession::for_root();
+        session.activate();
+        set_scale_factor(normalize_scale_factor(config.scale_factor));
+        Self::with_backend(session, entry, config, Backend::Cpu {
+            renderer,
+            frame: Err("no CPU frame rendered".into()),
+        })
+    }
+
+    fn with_backend<Output: 'static>(
+        session: crate::RuntimeSession,
+        entry: Box<dyn Fn() -> Output>,
+        config: HeadlessConfig,
+        backend: Backend,
+    ) -> Self {
+        let width = config.width.max(1);
+        let height = config.height.max(1);
+        let physical_size = winit::dpi::PhysicalSize::new(width, height);
         reset_headless_runtime(physical_size);
 
         info!(
@@ -295,9 +344,9 @@ impl HeadlessRenderer {
             width, height, config.sample_count, config.format
         );
 
-        Ok(Self {
+        Self {
             session,
-            core,
+            backend,
             entry: Rc::new(move || {
                 entry();
             }),
@@ -318,7 +367,7 @@ impl HeadlessRenderer {
 
             #[cfg(feature = "profiling")]
             profile_summary: false,
-        })
+        }
     }
 
     /// Returns the current offscreen size in physical pixels.
@@ -541,9 +590,7 @@ impl HeadlessRenderer {
         let wait_timer = Instant::now();
         // Offscreen rendering has no swapchain to bound frames in flight.
         if submit_gpu && self.frame_index.is_multiple_of(2) {
-            self.core
-                .device()
-                .poll(wgpu::PollType::wait_indefinitely())
+            self.wait_for_gpu()
                 .expect("headless GPU frame completion failed");
         }
         #[cfg(feature = "profiling")]
@@ -651,20 +698,28 @@ impl HeadlessRenderer {
 
         #[cfg(feature = "profiling")]
         let render_timer = Instant::now();
-        if submit_gpu {
-            #[cfg(feature = "debug-dirty-overlay")]
-            self.core.render(graph, &[]);
-            #[cfg(not(feature = "debug-dirty-overlay"))]
-            self.core.render(graph);
-        } else {
-            self.core.invalidate_previous_graph();
+        match &mut self.backend {
+            Backend::Gpu(core) if submit_gpu => {
+                #[cfg(feature = "debug-dirty-overlay")]
+                core.render(graph, &[]);
+                #[cfg(not(feature = "debug-dirty-overlay"))]
+                core.render(graph);
+            }
+            Backend::Gpu(core) => core.invalidate_previous_graph(),
+            Backend::Cpu { renderer, frame } if submit_gpu => {
+                *frame = renderer.render(&graph, self.physical_size.width, self.physical_size.height);
+            }
+            Backend::Cpu { .. } => {}
         }
         #[cfg(feature = "profiling")]
         let render_duration = render_timer.elapsed();
         self.cursor.frame_cleanup();
         #[cfg(feature = "profiling")]
         {
-            let breakdown = self.core.last_render_breakdown();
+            let breakdown = match &self.backend {
+                Backend::Gpu(core) => core.last_render_breakdown(),
+                Backend::Cpu { .. } => None,
+            };
             let metadata_timer = tracing::enabled!(tracing::Level::DEBUG).then(Instant::now);
             let nodes = if self.profile_summary {
                 Vec::new()
@@ -680,7 +735,10 @@ impl HeadlessRenderer {
             }
             let frame_duration = frame_timer.elapsed();
             #[cfg(not(target_arch = "wasm32"))]
-            let render_gpu_ns = self.core.read_gpu_time().map(|time| time.as_nanos());
+            let render_gpu_ns = match &mut self.backend {
+                Backend::Gpu(core) => core.read_gpu_time().map(|time| time.as_nanos()),
+                Backend::Cpu { .. } => None,
+            };
             #[cfg(target_arch = "wasm32")]
             let render_gpu_ns = None;
             let metadata = FrameMeta {
@@ -745,7 +803,13 @@ impl HeadlessRenderer {
     /// Reads the last rendered frame back as tightly packed RGBA8 pixels.
     pub fn read_pixels(&self) -> Result<Vec<u8>, HeadlessError> {
         let _session = self.session.enter();
-        Ok(self.core.read_offscreen_rgba()?)
+        match &self.backend {
+            Backend::Gpu(core) => Ok(core.read_offscreen_rgba()?),
+            Backend::Cpu { renderer, frame } => {
+                frame.as_ref().map_err(|error| std::io::Error::other(error.clone()))?;
+                Ok(renderer.pixels().to_vec())
+            }
+        }
     }
 
     /// Resizes the offscreen target and updates the runtime window size.
@@ -756,8 +820,13 @@ impl HeadlessRenderer {
         let physical_size = winit::dpi::PhysicalSize::new(width, height);
         self.physical_size = physical_size;
         self.size = PxSize::new(Px(width as i32), Px(height as i32));
-        self.core.resize(physical_size);
-        self.core.resize_surface();
+        match &mut self.backend {
+            Backend::Gpu(core) => {
+                core.resize(physical_size);
+                core.resize_surface();
+            }
+            Backend::Cpu { frame, .. } => *frame = Err("render a frame after resizing".into()),
+        }
         CompostRuntime::with_mut(|runtime| runtime.window_size = [width, height]);
     }
 

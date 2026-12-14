@@ -12,6 +12,8 @@ mod macos_titlebar;
 #[cfg(target_os = "windows")]
 mod windows_icon;
 #[cfg(target_os = "windows")]
+mod windows_startup;
+#[cfg(target_os = "windows")]
 mod windows_wheel;
 
 use std::{
@@ -2737,7 +2739,11 @@ where
             ));
         }
 
-        // Now show the window after AccessKit is initialized
+        #[cfg(target_os = "windows")]
+        if !self.config.window.transparent {
+            windows_startup::install_background(&window, event_loop.system_theme());
+        }
+        #[cfg(not(target_os = "windows"))]
         window.set_visible(true);
         self.update_native_window_shape(&window);
 
@@ -2809,6 +2815,9 @@ where
                 let _session = self.session.enter();
                 crate::plugin::plugins_resumed(context);
             }
+            // Hidden HWNDs need not receive a paint event before they are shown.
+            #[cfg(target_os = "windows")]
+            self.handle_redraw_requested(event_loop);
         }
     }
 
@@ -2983,6 +2992,10 @@ where
         let mut redraw_reasons = Vec::new();
         match event {
             WindowEvent::ThemeChanged(theme) => {
+                #[cfg(target_os = "windows")]
+                if !self.config.window.transparent && let Some(app) = &self.app {
+                    windows_startup::install_background(app.window(), event_loop.system_theme());
+                }
                 crate::local_runtime_resource::<SystemTheme>()
                     .value
                     .set_if_changed(Some(theme));
