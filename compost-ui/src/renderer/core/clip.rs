@@ -5,6 +5,7 @@
 //! Apply rounded or elliptical clipping across scene draw passes.
 
 use bytemuck::{Pod, Zeroable};
+use wgpu::util::DeviceExt as _;
 
 use crate::{
     PxSize,
@@ -24,10 +25,13 @@ struct MaskInstance {
     segments: u32,
 }
 
+const MAX_CORNER_SEGMENTS: u16 = 2048;
+
 pub(super) struct ShapeClipper {
     push_pipeline: wgpu::RenderPipeline,
     pop_pipeline: wgpu::RenderPipeline,
     buffer: wgpu::Buffer,
+    fan_indices: Option<wgpu::Buffer>,
     capacity: usize,
     instances: Vec<MaskInstance>,
     stack: Vec<Option<u32>>,
@@ -93,6 +97,7 @@ impl ShapeClipper {
             push_pipeline: pipeline(wgpu::StencilOperation::IncrementClamp),
             pop_pipeline: pipeline(wgpu::StencilOperation::DecrementClamp),
             buffer,
+            fan_indices: None,
             capacity: 1,
             instances: Vec::new(),
             stack: Vec::new(),
@@ -129,6 +134,15 @@ impl ShapeClipper {
             self.buffer = Self::buffer(device, self.capacity);
         }
         if !self.instances.is_empty() {
+            self.fan_indices.get_or_insert_with(|| {
+                let edges = 4 * (MAX_CORNER_SEGMENTS + 1);
+                let indices: Vec<u16> = (1..=edges).flat_map(|edge| [0, edge, edge + 1]).collect();
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("Clip mask fan indices"),
+                    contents: bytemuck::cast_slice(&indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                })
+            });
             queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&self.instances));
         }
     }
@@ -166,7 +180,10 @@ impl ShapeClipper {
         };
         // Subdivide in physical pixels so small masks need fewer vertices.
         // Fixed-function triangle coverage samples the same contour on every backend.
-        let segments = (curvature * 64.0).sqrt().ceil().clamp(1.0, 2048.0) as u32;
+        let segments = (curvature * 64.0)
+            .sqrt()
+            .ceil()
+            .clamp(1.0, f32::from(MAX_CORNER_SEGMENTS)) as u32;
         MaskInstance {
             bounds: [region.position.x, region.position.y, size[0], size[1]],
             radii,
@@ -232,6 +249,11 @@ impl ShapeClipper {
         let offset = u64::from(index) * stride;
         pass.set_vertex_buffer(0, self.buffer.slice(offset..offset + stride));
         let segments = self.instances[index as usize].segments;
-        pass.draw(0..12 * (segments + 1), 0..1);
+        let indices = self
+            .fan_indices
+            .as_ref()
+            .expect("prepared clip mask indices");
+        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
+        pass.draw_indexed(0..12 * (segments + 1), 0, 0..1);
     }
 }
