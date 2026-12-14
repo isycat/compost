@@ -49,6 +49,8 @@ An empty desktop window linked against the preceding release build's resolved `c
 
 The generated Hello Compost starter linked against the before and after workspace libraries with the same compiler, flags, source and component package measured 17,228,288 and 17,017,856 bytes respectively. Its smaller component count yielded a 1.22% reduction, compared with 12.63% for the gallery.
 
+Optimizing the example package for size (`opt-level = "s"`) reduced the Windows gallery from 76,552,704 to 65,249,792 bytes with the same source, features and assets. The machine-code section decreased from 47,262,720 to 36,908,032 bytes. This experiment used the normal optimization level for framework and dependency packages. These figures precede embedding the Windows Common Controls activation manifest.
+
 The target is a 5 MB executable with all live gallery controls. Track the release gallery, gallery reference assets, and empty-window baseline independently. Compare equivalent workloads and total distributable sizes with Compose Multiplatform. Test renderer feature changes with the same Windows GPU and fallback coverage before selecting a size optimization.
 
 Start size optimization once tab switching, slider dragging and scrolling each reach the 10× Compose minimum on both hardware and software renderers. Then pursue smaller binaries and further performance improvements in parallel. Measure a fresh basic-template release alongside the empty window and gallery. Attribute shipped bytes to linked code, dependency features and embedded assets, then check interaction performance and rendering coverage after each reduction.

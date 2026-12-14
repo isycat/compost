@@ -164,6 +164,9 @@ codegen-units = 16
 lto = "thin"
 strip = true
 
+[profile.release.package.example]
+opt-level = "s"
+
 [profile.dev]
 opt-level = 1
 
