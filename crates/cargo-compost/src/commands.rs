@@ -7,6 +7,7 @@ pub mod build;
 pub mod check;
 pub mod dev;
 pub mod headless;
+mod json_record;
 pub mod new;
 pub mod package;
 pub mod plugin;
