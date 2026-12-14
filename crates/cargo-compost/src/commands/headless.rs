@@ -5,7 +5,7 @@
 
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, Write},
+    io::{BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
@@ -39,14 +39,13 @@ pub fn execute(
     let mut next_session_id: u64 = 1;
 
     let stdin = std::io::stdin();
-    let reader = BufReader::new(stdin.lock());
+    let mut reader = BufReader::new(stdin.lock());
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
 
     write_line(&mut out, json!({"event": "ready"}))?;
 
-    for line in reader.lines() {
-        let line = line?;
+    while let Some(line) = super::json_record::read(&mut reader)? {
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -244,6 +243,8 @@ impl Drop for WorkerProcess {
 
 #[cfg(test)]
 mod tests {
+    use std::io::BufRead;
+
     use super::*;
 
     #[test]
@@ -320,17 +321,15 @@ impl Session {
         self.stdin.write_all(b"\n")?;
         self.stdin.flush()?;
 
-        let mut line = String::new();
-        if self.stdout.read_line(&mut line)? == 0 {
-            bail!("headless worker `{}` closed its stdout", self.name);
-        }
-        // Snapshots nest one level per component, which easily exceeds the
-        // default serde_json recursion limit.
-        let mut deserializer = serde_json::Deserializer::from_str(line.trim());
-        deserializer.disable_recursion_limit();
-        let value = Value::deserialize(&mut deserializer)?;
-        deserializer.end()?;
-        Ok(value)
+        let line = match super::json_record::read(&mut self.stdout) {
+            Ok(Some(line)) => line,
+            Ok(None) => bail!("headless worker `{}` closed its stdout", self.name),
+            Err(error) => {
+                self.terminate();
+                return Err(error.into());
+            }
+        };
+        super::json_record::parse(&line)
     }
 
     fn terminate(&mut self) {
@@ -480,8 +479,7 @@ fn launch_worker(
         .ok_or_else(|| anyhow!("failed to capture worker stdout"))?;
 
     let mut stdout = BufReader::new(stdout);
-    let mut ready = String::new();
-    if stdout.read_line(&mut ready)? == 0 {
+    if super::json_record::read(&mut stdout)?.is_none() {
         let _ = child.kill();
         let _ = child.wait();
         bail!("headless worker `{name}` exited during startup");
