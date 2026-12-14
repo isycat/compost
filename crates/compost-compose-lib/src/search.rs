@@ -90,7 +90,9 @@ pub fn search_field(
     };
     value.synchronize(controller);
     let focused = controller.with(TextInputController::is_focused);
-    let clear = on_clear.unwrap_or_else(|| {
+    let clear = if let Some(clear) = on_clear {
+        clear
+    } else {
         Callback::new(move || {
             let next = TextInputValue::default();
             match value {
@@ -105,7 +107,7 @@ pub fn search_field(
                 callback.call(String::new());
             }
         })
-    });
+    };
     let editor = text_input()
         .controller(controller)
         .modifier(
@@ -238,7 +240,7 @@ fn search_decoration(
                             .modifier(
                                 Modifier::new()
                                     .size(Dp(18.0), Dp(18.0))
-                                    .clickable(crate::selection::material_click_args(
+                                    .then(crate::selection::material_click(
                                         clear,
                                         interaction,
                                         ripple,

@@ -109,8 +109,12 @@ where
     where
         F: Fn(T) -> R + 'static,
     {
+        Self::from_handle(remember_callback_with_handle(handler))
+    }
+
+    pub(crate) fn from_handle(handle: FunctorHandle) -> Self {
         Self {
-            repr: CallbackWithRepr::Handle(remember_callback_with_handle(handler)),
+            repr: CallbackWithRepr::Handle(handle),
         }
     }
 

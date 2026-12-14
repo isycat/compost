@@ -364,6 +364,22 @@ impl ModifierBuildContext {
         crate::runtime::modifier_state(self.instance, &self.path, ordinal, init)
     }
 
+    /// Binds an event handler to this modifier attachment.
+    pub fn callback_with<T: 'static, R: 'static>(
+        &mut self,
+        handler: impl Fn(T) -> R + 'static,
+    ) -> CallbackWith<T, R> {
+        struct CallbackPosition;
+        let kind = TypeId::of::<(CallbackPosition, fn(T) -> R)>();
+        let ordinal = next_type_position(&mut self.state_positions, kind);
+        CallbackWith::from_handle(crate::runtime::modifier_callback_with(
+            self.instance,
+            &self.path,
+            ordinal,
+            handler,
+        ))
+    }
+
     /// Runs `future` on the UI session while this capability stays attached.
     ///
     /// A running task keeps running when the capability attaches again; a

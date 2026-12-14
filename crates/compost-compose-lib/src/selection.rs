@@ -26,28 +26,43 @@ use compost_ui::{
 
 use crate::decoration::TintGradient;
 
-pub(crate) fn material_click_args(
+pub(crate) fn material_click(
     on_click: Callback,
     interaction: compost_ui::State<InteractionState>,
     ripple: compost_ui::State<RippleState>,
-) -> ClickableArgs {
-    ClickableArgs {
+) -> Modifier {
+    Modifier::new().push_build(MaterialClick {
         on_click,
-        interaction_state: Some(interaction),
-        on_press: Some(CallbackWith::new(move |event: PointerEventContext| {
-            ripple.with_mut(|state| {
-                state.start_animation_with_spec(
-                    event.normalized_pos,
-                    event.size,
-                    RippleSpec::default(),
-                    event.timestamp,
-                )
-            });
-        })),
-        on_release: Some(CallbackWith::new(move |_| {
-            ripple.with_mut(RippleState::release)
-        })),
-        ..Default::default()
+        interaction,
+        ripple,
+    })
+}
+
+struct MaterialClick {
+    on_click: Callback,
+    interaction: compost_ui::State<InteractionState>,
+    ripple: compost_ui::State<RippleState>,
+}
+
+impl compost_ui::BuildModifierNode for MaterialClick {
+    fn materialize(&self, context: &mut compost_ui::ModifierBuildContext) -> Option<Modifier> {
+        let ripple = self.ripple;
+        Some(Modifier::new().clickable(ClickableArgs {
+            on_click: self.on_click,
+            interaction_state: Some(self.interaction),
+            on_press: Some(context.callback_with(move |event: PointerEventContext| {
+                ripple.with_mut(|state| {
+                    state.start_animation_with_spec(
+                        event.normalized_pos,
+                        event.size,
+                        RippleSpec::default(),
+                        event.timestamp,
+                    )
+                });
+            })),
+            on_release: Some(context.callback_with(move |_| ripple.with_mut(RippleState::release))),
+            ..Default::default()
+        }))
     }
 }
 
@@ -133,7 +148,7 @@ pub fn select_chip(
         let ripple = remember(RippleState::new);
         let frame = frame
             .border_with_shape(Dp(1.0), outline, shape)
-            .clickable(material_click_args(on_select, interaction, ripple))
+            .then(material_click(on_select, interaction, ripple))
             .ripple_indication(interaction, ripple, ripple_color)
             .padding_symmetric(Dp(16.0), Dp::ZERO);
         boxed().modifier(outer).children(move || {

@@ -306,11 +306,7 @@ pub fn collapsible_section(
                         .fill_max_width()
                         .hoverable(interaction, true)
                         .background(scheme.surface)
-                        .clickable(crate::selection::material_click_args(
-                            click,
-                            interaction,
-                            ripple,
-                        ))
+                        .then(crate::selection::material_click(click, interaction, ripple))
                         .ripple_indication(interaction, ripple, accent.unwrap_or(scheme.primary))
                         .padding(title_padding.unwrap_or(Padding::new(
                             Dp(16.0),
@@ -381,18 +377,15 @@ pub fn breadcrumbs(
                     if show_root {
                         let interaction = remember(InteractionState::new);
                         let ripple = remember(RippleState::new);
-                        let click = crate::selection::material_click_args(
-                            on_root_click,
-                            interaction,
-                            ripple,
-                        );
+                        let click =
+                            crate::selection::material_click(on_root_click, interaction, ripple);
                         text(root_text.to_uppercase())
                             .style(style)
                             .color(scheme.primary)
                             .modifier(
                                 Modifier::new()
                                     .height(Dp(32.0))
-                                    .clickable(click)
+                                    .then(click)
                                     .ripple_indication(interaction, ripple, scheme.on_surface)
                                     .padding_symmetric(Dp(8.0), Dp(4.0)),
                             );
@@ -406,16 +399,13 @@ pub fn breadcrumbs(
                         let item = item.clone();
                         let interaction = remember(InteractionState::new);
                         let ripple = remember(RippleState::new);
-                        let click = crate::selection::material_click_args(
-                            item.activate,
-                            interaction,
-                            ripple,
-                        );
+                        let click =
+                            crate::selection::material_click(item.activate, interaction, ripple);
                         row()
                             .modifier(
                                 Modifier::new()
                                     .height(Dp(32.0))
-                                    .clickable(click)
+                                    .then(click)
                                     .ripple_indication(interaction, ripple, scheme.on_surface)
                                     .padding_symmetric(Dp(8.0), Dp::ZERO),
                             )
