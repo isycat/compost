@@ -766,13 +766,18 @@ impl RenderGraph {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    pub(crate) fn is_empty_scene(&self) -> bool {
+        self.data.scene.is_none() && self.data.flat().ops.is_empty()
+    }
+
     pub(crate) fn for_damage(&self, damage: PxRect) -> Option<Self> {
-        // The pass planner replays isolated sources in their own coordinate space.
-        // Pruning scene branches by window damage here would discard source pixels.
-        if !self.data.supports_partial_redraw() {
+        let scene = self.data.scene.as_ref()?;
+        // Intersecting filters need their complete sources in layer coordinates.
+        // Filters outside the damaged region can be left in the retained target.
+        if !scene.permits_damage(damage) {
             return None;
         }
-        let scene = self.data.scene.as_ref()?;
         let mut builder = RenderGraphBuilder::new();
         scene.emit(&mut builder, Some(damage));
         Some(builder.finish())
@@ -780,6 +785,23 @@ impl RenderGraph {
 
     pub(crate) fn supports_partial_redraw(&self) -> bool {
         self.data.supports_partial_redraw()
+    }
+
+    /// Borrows commands in paint order with their target geometry.
+    pub fn commands(&self) -> impl Iterator<Item = (&Command, DrawGeometry)> {
+        self.data.flat().ops.iter().map(|op| (&*op.command, op.geometry))
+    }
+
+    /// Returns a conservative repaint rectangle and the commands needed to
+    /// replace its pixels. The caller must clip writes to the rectangle.
+    /// A missing result requires a complete redraw.
+    #[must_use]
+    pub fn repaint_since(&self, previous: &Self) -> Option<(PxRect, Self)> {
+        let damage = self.damage_since(Some(previous))?;
+        if damage.width <= Px::ZERO || damage.height <= Px::ZERO {
+            return Some((PxRect::ZERO, Self::default()));
+        }
+        Some((damage, self.for_damage(damage)?))
     }
 
     /// Returns ops in the graph.

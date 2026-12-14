@@ -779,6 +779,10 @@ impl RenderCore {
         .then(|| super::gpu_timing::GpuTimingProbe::new(&device, &queue));
 
         Self {
+            #[cfg(target_os = "windows")]
+            first_window_present: window.is_some(),
+            #[cfg(target_os = "windows")]
+            opaque_window: window.is_some() && !window_transparent,
             window,
             graphics: crate::render::GraphicsDevice::new(
                 device.clone(),

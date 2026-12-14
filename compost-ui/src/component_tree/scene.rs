@@ -1312,7 +1312,7 @@ mod tests {
         );
 
         let damage = graph.damage_since(Some(&previous)).expect("local damage");
-        let regional = graph.for_damage(damage);
+        let regional = graph.for_damage(damage).expect("disjoint damage can be pruned");
         assert!(!graph.has_platform_views());
         assert_eq!(graph.cached_op_count(), None, "determining damage must not flatten the full scene");
         let target = wgpu::Extent3d {
@@ -1323,7 +1323,7 @@ mod tests {
         use crate::render_pass::{ClipOps, DrawOrClip, RenderPassGraph};
 
         let plan = RenderPassGraph::build(
-            regional.as_ref().unwrap_or(&graph).ordered_ops(None),
+            regional.ordered_ops(None),
             target,
             crate::render::SceneBlendSpace::Linear,
             Some(damage),

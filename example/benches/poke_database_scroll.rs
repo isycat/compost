@@ -1,3 +1,6 @@
+#[path = "support/renderer.rs"]
+mod renderer;
+
 use std::{
     collections::HashSet,
     fs,
@@ -98,16 +101,12 @@ fn main() {
         .lines()
         .filter_map(|line| line.split('\t').nth(1))
         .collect();
-    let mut scene = example_lib::workflow_entry_for(Some("poke"))
-        .into_headless(HeadlessConfig {
-            width: WIDTH,
-            height: HEIGHT,
-            scale_factor: 1.5,
-            ..Default::default()
-        })
-        .unwrap();
-    let adapter = scene.resource_snapshot().unwrap();
-    eprintln!("GPU {} ({})", adapter["adapter"], adapter["backend"]);
+    let mut scene = renderer::database(HeadlessConfig {
+        width: WIDTH,
+        height: HEIGHT,
+        scale_factor: 1.5,
+        ..Default::default()
+    });
     scene.render_frames(24);
     let point = PxPosition::from_f32_xy(220.0, 600.0);
     scene.pointer_move(MOUSE_POINTER_ID, PxPosition::from_f32_xy(218.0, 598.0));

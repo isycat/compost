@@ -29,6 +29,15 @@
 pub(crate) mod compute;
 pub(crate) mod drawer;
 
+/// A synchronous renderer for targets without a graphics device.
+pub trait CpuRenderer {
+    /// Paints the complete scene into a physical-pixel surface.
+    fn render(&mut self, graph: &RenderGraph, width: u32, height: u32) -> Result<(), String>;
+
+    /// Returns the last completed frame as premultiplied sRGB RGBA8 rows.
+    fn pixels(&self) -> &[u8];
+}
+
 /// Converts a positive physical Gaussian blur radius to standard deviation.
 pub fn blur_radius_to_sigma(radius_px: f32) -> f32 {
     if radius_px.is_finite() && radius_px > 0.0 {
