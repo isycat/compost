@@ -128,6 +128,7 @@ impl MaskLayer {
         clip: Option<&PxRect>,
         blur_candidate: Option<&DrawCommandWithMetadata<'_>>,
         frame: u64,
+        defer_resolve: bool,
     ) -> bool {
         let (bounds, sigma) = self.filter_bounds();
         if bounds.width <= 0.0 || bounds.height <= 0.0 {
@@ -228,6 +229,9 @@ impl MaskLayer {
                 },
             ],
         });
+        let resolve_target = parent.msaa_view.as_ref()
+            .filter(|_| !defer_resolve)
+            .map(|_| &parent.offscreen);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Composite isolated alpha mask"),
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -240,7 +244,7 @@ impl MaskLayer {
             }),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: parent.msaa_view.as_ref().unwrap_or(&parent.offscreen),
-                resolve_target: parent.msaa_view.as_ref().map(|_| &parent.offscreen),
+                resolve_target,
                 depth_slice: None,
                 ops: wgpu::Operations {
                     load: if clear {
@@ -264,7 +268,7 @@ impl MaskLayer {
             scissor.height.positive(),
         );
         pass.draw(0..3, 0..1);
-        if parent.msaa_view.is_some() {
+        if resolve_target.is_some() {
             // GLES resolves with a framebuffer blit that inherits the last scissor.
             let size = parent.offscreen.texture().size();
             pass.set_scissor_rect(0, 0, size.width, size.height);

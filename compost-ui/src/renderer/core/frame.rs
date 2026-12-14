@@ -1019,10 +1019,16 @@ impl RenderCore {
                         ),
                         None => (state.targets, &mut scene_written, state.target_size(), damage),
                     };
+                    // A non-sampling draw loads the same MSAA attachment and resolves
+                    // it at the end of its pass. No earlier reader needs these pixels.
+                    let defer_resolve = matches!(
+                        passes.peek(),
+                        Some(RenderPassRef::Draw { draws, reads_scene: false }) if !draws.is_empty()
+                    );
                     if layer.written && layer.composite(
                         state.graphics, state.device, &state.blit.alpha_mask,
                         targets, viewport_size, &mut encoder, parent_damage, !*written, &state.pipelines.clipper, clip_stack.levels.last(),
-                        blur_candidate.take(), current_frame,
+                        blur_candidate.take(), current_frame, defer_resolve,
                     ) {
                         *written = true;
                     }
