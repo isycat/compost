@@ -108,7 +108,12 @@ pub fn search_field(
     });
     let editor = text_input()
         .controller(controller)
-        .modifier(modifier.unwrap_or_default().fill_max_width().height(height.unwrap_or(Dp(40.0))))
+        .modifier(
+            modifier
+                .unwrap_or_default()
+                .fill_max_width()
+                .height(height.unwrap_or(Dp(40.0))),
+        )
         .single_line(true)
         .enabled(enabled.unwrap_or(true))
         .show_scrollbar(false)
@@ -175,62 +180,72 @@ fn search_decoration(
     let tint = accent
         .filter(|_| focused)
         .unwrap_or(scheme.on_surface_variant);
-    boxed().modifier(Modifier::new().fill_max_size()).children(move || {
-        if let Some(color) = accent.filter(|_| focused) {
-            boxed().modifier(Modifier::new().match_parent_size()
-                .blur_unbounded(Dp(10.0)).background_with_shape(color.with_alpha(0.13), shape));
-        }
-        let style = style.clone();
-        let placeholder = placeholder.clone();
-        row()
-            .modifier(
-                frame
-                    .clone()
-                    .border_with_shape(
-                        Dp(if focused && accent.is_some() {
-                            1.5
-                        } else {
-                            1.0
-                        }),
-                        border,
-                        shape,
-                    )
-                    .padding_symmetric(Dp(10.0), Dp::ZERO),
-            )
-            .cross_axis_alignment(CrossAxisAlignment::Center)
-            .children(move || {
-                icon().painter(filled::SEARCH_SVG).size(Dp(18.0)).tint(tint);
-                spacer().modifier(Modifier::new().width(Dp(8.0)));
-                boxed()
-                    .modifier(Modifier::new().weight(1.0))
-                    .children({
+    boxed()
+        .modifier(Modifier::new().fill_max_size())
+        .children(move || {
+            if let Some(color) = accent.filter(|_| focused) {
+                boxed().modifier(
+                    Modifier::new()
+                        .match_parent_size()
+                        .blur_unbounded(Dp(10.0))
+                        .background_with_shape(color.with_alpha(0.13), shape),
+                );
+            }
+            let style = style.clone();
+            let placeholder = placeholder.clone();
+            row()
+                .modifier(
+                    frame
+                        .clone()
+                        .border_with_shape(
+                            Dp(if focused && accent.is_some() {
+                                1.5
+                            } else {
+                                1.0
+                            }),
+                            border,
+                            shape,
+                        )
+                        .padding_symmetric(Dp(10.0), Dp::ZERO),
+                )
+                .cross_axis_alignment(CrossAxisAlignment::Center)
+                .children(move || {
+                    icon().painter(filled::SEARCH_SVG).size(Dp(18.0)).tint(tint);
+                    spacer().modifier(Modifier::new().width(Dp(8.0)));
+                    boxed().modifier(Modifier::new().weight(1.0)).children({
                         let placeholder = placeholder.clone();
                         move || {
                             if empty {
-                                text(placeholder.clone()).style(style).color(scheme.on_surface_variant);
+                                text(placeholder.clone())
+                                    .style(style)
+                                    .color(scheme.on_surface_variant);
                             }
                             inner.render();
                         }
                     });
-                if !empty {
-                    use compost_components::md3::{
-                        modifier::ModifierExt as _, ripple_state::RippleState,
-                    };
+                    if !empty {
+                        use compost_components::md3::{
+                            modifier::ModifierExt as _, ripple_state::RippleState,
+                        };
 
-                    let interaction = remember(InteractionState::new);
-                    let ripple = remember(RippleState::new);
-                    spacer().modifier(Modifier::new().width(Dp(6.)));
-                    icon()
-                        .painter(filled::CLEAR_SVG)
-                        .content_description("Clear search")
-                        .tint(scheme.on_surface_variant)
-                        .modifier(
-                            Modifier::new()
-                                .size(Dp(18.0), Dp(18.0))
-                                .clickable(crate::selection::material_click_args(clear, interaction, ripple))
-                                .ripple_indication(interaction, ripple, scheme.on_surface),
-                        );
-                }
-            });
-    });
+                        let interaction = remember(InteractionState::new);
+                        let ripple = remember(RippleState::new);
+                        spacer().modifier(Modifier::new().width(Dp(6.)));
+                        icon()
+                            .painter(filled::CLEAR_SVG)
+                            .content_description("Clear search")
+                            .tint(scheme.on_surface_variant)
+                            .modifier(
+                                Modifier::new()
+                                    .size(Dp(18.0), Dp(18.0))
+                                    .clickable(crate::selection::material_click_args(
+                                        clear,
+                                        interaction,
+                                        ripple,
+                                    ))
+                                    .ripple_indication(interaction, ripple, scheme.on_surface),
+                            );
+                    }
+                });
+        });
 }

@@ -1,7 +1,8 @@
 use compost_ui::{Dp, Px, PxPosition, State, time::Instant, with_frame_time};
 
-use super::{LazyListController, ListScrollGeometry};
 use crate::{animation::Animatable, lazy_shared::LazyAxis, md3::scrollable::ScrollableController};
+
+use super::{LazyListController, ListScrollGeometry};
 
 const SEARCH_TARGET: Dp = Dp(2500.0);
 const SEARCH_BOUND: Dp = Dp(1500.0);

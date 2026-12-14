@@ -17,9 +17,8 @@ pub use clickable_modifier::clickable_modifier;
 pub use cooldown::CooldownFunction;
 pub use exposed_dropdown::exposed_dropdown;
 pub use fuzzy_search::fuzzy_score;
-pub use tab_cycle::{TabCycleShortcut, tab_cycle_shortcut};
-pub use tooltip::hover_tooltip;
-
 pub use layout::*;
 pub use search::{SearchValue, search_field};
 pub use selection::*;
+pub use tab_cycle::{TabCycleShortcut, tab_cycle_shortcut};
+pub use tooltip::hover_tooltip;

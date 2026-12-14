@@ -1082,10 +1082,15 @@ impl FocusOwner {
 
     pub(crate) fn finish_layout(&mut self) {
         self.keyboard_barrier = match self.keyboard_barrier {
-            KeyboardLayoutBarrier::Layout => crate::dispatcher::pending_task_batch()
-                .map_or(KeyboardLayoutBarrier::None, KeyboardLayoutBarrier::PendingEffects),
+            KeyboardLayoutBarrier::Layout => crate::dispatcher::pending_task_batch().map_or(
+                KeyboardLayoutBarrier::None,
+                KeyboardLayoutBarrier::PendingEffects,
+            ),
             KeyboardLayoutBarrier::PendingEffects(batch)
-                if crate::dispatcher::pending_task_batch() != Some(batch) => KeyboardLayoutBarrier::None,
+                if crate::dispatcher::pending_task_batch() != Some(batch) =>
+            {
+                KeyboardLayoutBarrier::None
+            }
             barrier => barrier,
         };
     }

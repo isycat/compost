@@ -4,7 +4,6 @@
 //!
 //! Navigate related views with arrows and activate them with Enter or Space.
 
-
 use compost_ui::{
     AccessibilityNode, Callback, FocusRequester, KeyboardInput, KeyboardInputModifierNode,
     SemanticsModifierNode, State, focus,

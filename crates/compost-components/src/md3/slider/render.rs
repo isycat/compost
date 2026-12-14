@@ -12,8 +12,9 @@ use crate::{
 };
 
 use super::{
-    SliderColors, SliderConfig, SliderLayout, SliderOrientation, slider_layout_with_handle_width,
+    SliderColors, SliderConfig, SliderLayout, SliderOrientation,
     indicator::{ValueIndicator, value_indicator},
+    slider_layout_with_handle_width,
 };
 
 #[derive(Clone, PartialEq)]

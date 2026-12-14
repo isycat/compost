@@ -31,9 +31,10 @@ fn configured_lines(rotation: f32, setting: SYSTEM_PARAMETERS_INFO_ACTION) -> f3
     if result.is_err() {
         return rotation;
     }
-    rotation * if amount == u32::MAX {
-        crate::scroll::WHEEL_LINES_PER_VIEWPORT
-    } else {
-        amount as f32
-    }
+    rotation
+        * if amount == u32::MAX {
+            crate::scroll::WHEEL_LINES_PER_VIEWPORT
+        } else {
+            amount as f32
+        }
 }

@@ -3,46 +3,46 @@
 use std::sync::LazyLock;
 
 use compost_components::{
-    alignment::CrossAxisAlignment,
+    alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
+    boxed::boxed,
     column::column,
     flow_row::flow_row,
     image::image,
     md3::{
         button::button,
         checkbox::checkbox,
+        divider::horizontal_divider,
+        icon::icon,
+        icon_button::icon_button,
         lazy_list::{LazyListController, lazy_column},
+        material_icons::filled,
         modifier::ModifierExt as _,
         ripple_state::{RippleSpec, RippleState},
         scrollable::ScrollableController,
+        slider::slider,
         surface::surface,
+        switch::switch,
         tabs::{tab, tabs},
         text::{TextAlign, TextOverflow, text},
         text_field::text_field,
         theme::{MaterialColorScheme, MaterialTheme, material_theme},
     },
+    modifier::ModifierExt as _,
     row::row,
     spacer::spacer,
 };
-use compost_components::{
-    alignment::{Alignment, MainAxisAlignment},
-    boxed::boxed,
-    md3::{
-        divider::horizontal_divider, icon::icon, icon_button::icon_button, material_icons::filled,
-        slider::slider, switch::switch,
-    },
-    modifier::ModifierExt as _,
+use compost_foundation::modifier::{
+    ClickableArgs, InteractionState, ModifierExt as _, PointerEventContext,
 };
-use compost_foundation::modifier::{ClickableArgs, InteractionState, ModifierExt as _, PointerEventContext};
-use compost_ui::State;
-use compost_ui::{Color, Dp, Modifier, RenderSlot, RenderSlotWith, compost, remember};
+use compost_ui::{Color, Dp, Modifier, RenderSlot, RenderSlotWith, State, compost, remember};
 
 #[path = "compose_workflow_images.rs"]
 mod images;
 use images::HERO_GROUPS;
-#[path = "compose_workflow_team_preferences.rs"]
-mod team_preferences;
 #[path = "compose_workflow_sprite.rs"]
 mod sprite;
+#[path = "compose_workflow_team_preferences.rs"]
+mod team_preferences;
 
 #[path = "compose_workflow_badges.rs"]
 mod badges;
@@ -56,16 +56,17 @@ mod dota_suggestion;
 #[path = "compose_workflow_poke_search.rs"]
 mod poke_search;
 #[cfg(feature = "workflow-comparisons")]
-#[path = "compose_workflow_pokemon_usage.rs"]
-mod pokemon_usage;
-#[cfg(feature = "workflow-comparisons")]
 #[path = "compose_workflow_poke_windows.rs"]
 pub(crate) mod poke_windows;
+#[cfg(feature = "workflow-comparisons")]
+#[path = "compose_workflow_pokemon_usage.rs"]
+mod pokemon_usage;
 #[cfg(all(test, feature = "workflow-comparisons"))]
 #[path = "compose_workflow_window_tests.rs"]
 mod window_tests;
-pub(crate) use badges::PILL_FONTS;
 use badges::{move_pill, type_badges, type_icon_group};
+
+pub(crate) use badges::PILL_FONTS;
 
 fn srgb(r: u8, g: u8, b: u8) -> Color {
     Color::from_srgba8(r, g, b, 255)
@@ -192,7 +193,11 @@ struct PokeHeartbeat {
 
 #[cfg(feature = "workflow-comparisons")]
 impl compost_ui::DrawModifierNode for PokeHeartbeat {
-    fn draw(&self, context: &mut compost_ui::DrawModifierContext<'_, '_>, content: &mut dyn compost_ui::DrawModifierContent) {
+    fn draw(
+        &self,
+        context: &mut compost_ui::DrawModifierContext<'_, '_>,
+        content: &mut dyn compost_ui::DrawModifierContent,
+    ) {
         self.pulse.get();
         if let Some(record) = self.on_paint {
             record.call();
@@ -213,7 +218,11 @@ fn poke_ui_alive_probe(on_paint: Option<compost_ui::Callback>) {
             pulse.with_mut(|value| *value = value.wrapping_add(1));
         }
     });
-    boxed().modifier(Modifier::new().size(Dp(1.0), Dp(1.0)).push_draw(PokeHeartbeat { pulse, on_paint }));
+    boxed().modifier(
+        Modifier::new()
+            .size(Dp(1.0), Dp(1.0))
+            .push_draw(PokeHeartbeat { pulse, on_paint }),
+    );
 }
 
 #[cfg(feature = "workflow-comparisons")]
@@ -221,7 +230,9 @@ fn poke_ui_alive_probe(on_paint: Option<compost_ui::Callback>) {
 fn poke_fatal_error_screen(error: PokeFatalError, on_dismiss: compost_ui::Callback) {
     use compost_components::md3::selection_container::selection_container;
 
-    let typography = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography);
+    let typography = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.typography);
     let mut title_style = typography.title_large;
     title_style.font_weight = 700;
     let mut trace_style = compost_ui::use_context::<compost_components::md3::theme::TextStyle>()
@@ -251,7 +262,10 @@ fn poke_fatal_error_screen(error: PokeFatalError, on_dismiss: compost_ui::Callba
                         .style(typography.body_medium)
                         .color(srgb(0xff, 0xb3, 0xc1))
                         .modifier(Modifier::new().padding(compost_ui::Insets::new(
-                            Dp::ZERO, Dp(4.0), Dp::ZERO, Dp(12.0),
+                            Dp::ZERO,
+                            Dp(4.0),
+                            Dp::ZERO,
+                            Dp(12.0),
                         )));
                     selection_container({
                         let trace = trace.clone();
@@ -262,30 +276,34 @@ fn poke_fatal_error_screen(error: PokeFatalError, on_dismiss: compost_ui::Callba
                                 .modifier(Modifier::new().vertical_scroll(scroll));
                         }
                     })
-                        .scroll_controller(scroll)
-                        .modifier(
-                            Modifier::new()
-                                .weight(1.0)
-                                .fill_max_width()
-                                .background_with_shape(
-                                    srgb(0x0e, 0x0a, 0x0c),
-                                    badges::rounded(8.0),
-                                )
-                                .padding_all(Dp(12.0)),
-                        );
+                    .scroll_controller(scroll)
+                    .modifier(
+                        Modifier::new()
+                            .weight(1.0)
+                            .fill_max_width()
+                            .background_with_shape(srgb(0x0e, 0x0a, 0x0c), badges::rounded(8.0))
+                            .padding_all(Dp(12.0)),
+                    );
                     let on_dismiss = on_dismiss.clone();
                     let trace = trace.clone();
                     row()
                         .modifier(Modifier::new().padding(compost_ui::Insets::new(
-                            Dp::ZERO, Dp(12.0), Dp::ZERO, Dp::ZERO,
+                            Dp::ZERO,
+                            Dp(12.0),
+                            Dp::ZERO,
+                            Dp::ZERO,
                         )))
                         .item_spacing(Dp(8.0))
                         .children(move || {
                             let trace = trace.clone();
-                            button().on_click(move || compost_platform::clipboard::set_text(&trace))
-                                .child(|| { text("Copy"); });
-                            button().on_click_shared(on_dismiss.clone())
-                                .child(|| { text("Dismiss"); });
+                            button()
+                                .on_click(move || compost_platform::clipboard::set_text(&trace))
+                                .child(|| {
+                                    text("Copy");
+                                });
+                            button().on_click_shared(on_dismiss.clone()).child(|| {
+                                text("Dismiss");
+                            });
                             text("logged to ~/.pokehalp/crash.log")
                                 .style(typography.body_small)
                                 .modifier(Modifier::new().align(Alignment::CenterStart))
@@ -307,33 +325,31 @@ pub(crate) fn dota_window() {
 #[compost]
 pub(crate) fn comparisons() {
     let selection = remember(|| 0);
-    material_theme()
-        .theme(poke_theme)
-        .child(move || {
-            column()
-                .modifier(Modifier::new().fill_max_size())
-                .children(move || {
-                    tabs(selection.get())
-                        .modifier(Modifier::new().fill_max_width())
-                        .container_color(srgb(0x20, 0x20, 0x20))
-                        .min_tab_height(Dp(29.0))
-                        .tab_padding(Dp::ZERO)
-                        .on_select(move |index| selection.set(index))
-                        .content(move |row| {
-                            tab(row).label("PokéHALP!");
-                            tab(row).label("DotaHALP!");
-                        });
-                    boxed()
-                        .modifier(Modifier::new().weight(1.0).fill_max_size())
-                        .children(move || {
-                            if selection.get() == 0 {
-                                poke_window();
-                            } else {
-                                dota_window();
-                            }
-                        });
-                });
-        });
+    material_theme().theme(poke_theme).child(move || {
+        column()
+            .modifier(Modifier::new().fill_max_size())
+            .children(move || {
+                tabs(selection.get())
+                    .modifier(Modifier::new().fill_max_width())
+                    .container_color(srgb(0x20, 0x20, 0x20))
+                    .min_tab_height(Dp(29.0))
+                    .tab_padding(Dp::ZERO)
+                    .on_select(move |index| selection.set(index))
+                    .content(move |row| {
+                        tab(row).label("PokéHALP!");
+                        tab(row).label("DotaHALP!");
+                    });
+                boxed()
+                    .modifier(Modifier::new().weight(1.0).fill_max_size())
+                    .children(move || {
+                        if selection.get() == 0 {
+                            poke_window();
+                        } else {
+                            dota_window();
+                        }
+                    });
+            });
+    });
 }
 
 #[cfg(feature = "workflow-comparisons")]
@@ -364,21 +380,25 @@ fn poke_halp(
     };
     complete_poke_fixture_action(replay.rebuilding);
     let teams_query = remember(|| None::<String>);
-    let tv_settings = if let Some(settings) = video_settings { settings } else { PokeTvSettings {
-        capture_devices: remember(Vec::new),
-        selected_capture_device: remember(|| None),
-        saved_capture_device: None,
-        max_fps: remember(|| 0),
-        detection_interval: remember(|| 200.0),
-        audio_enabled: remember(|| true),
-        audio_devices: remember(Vec::new),
-        selected_audio_device: remember(|| None),
-        audio_level: remember(|| 0.0),
-        audio_volume: remember(|| 1.0),
-        overlay_enabled: remember(|| true),
-        refreshing_data: remember(|| false),
-        actions: None,
-    } };
+    let tv_settings = if let Some(settings) = video_settings {
+        settings
+    } else {
+        PokeTvSettings {
+            capture_devices: remember(Vec::new),
+            selected_capture_device: remember(|| None),
+            saved_capture_device: None,
+            max_fps: remember(|| 0),
+            detection_interval: remember(|| 200.0),
+            audio_enabled: remember(|| true),
+            audio_devices: remember(Vec::new),
+            selected_audio_device: remember(|| None),
+            audio_level: remember(|| 0.0),
+            audio_volume: remember(|| 1.0),
+            overlay_enabled: remember(|| true),
+            refreshing_data: remember(|| false),
+            actions: None,
+        }
+    };
     complete_poke_fixture_action(tv_settings.refreshing_data);
     let search_style = compost_ui::use_context::<MaterialTheme>()
         .expect("Poké Material theme")
@@ -394,7 +414,8 @@ fn poke_halp(
         search_value: remember(compost_components::md3::text_input::TextInputValue::default),
         search_controller: remember(|| {
             compost_components::md3::text_input::TextInputController::new(
-                search_style.font_size, search_style.line_height,
+                search_style.font_size,
+                search_style.line_height,
             )
         }),
         focus: remember(compost_ui::FocusRequester::new).get(),
@@ -450,19 +471,25 @@ fn poke_halp(
         compost_compose_lib::AppTab {
             title: None,
             icon: Some(RenderSlot::new(|| {
-                icon().painter(filled::STORAGE_SVG).content_description("Database");
+                icon()
+                    .painter(filled::STORAGE_SVG)
+                    .content_description("Database");
             })),
         },
         compost_compose_lib::AppTab {
             title: None,
             icon: Some(RenderSlot::new(|| {
-                icon().painter(filled::GROUPS_SVG).content_description("Teams");
+                icon()
+                    .painter(filled::GROUPS_SVG)
+                    .content_description("Teams");
             })),
         },
         compost_compose_lib::AppTab {
             title: None,
             icon: Some(RenderSlot::new(|| {
-                icon().painter(filled::SETTINGS_SVG).content_description("Settings");
+                icon()
+                    .painter(filled::SETTINGS_SVG)
+                    .content_description("Settings");
             })),
         },
     ];
@@ -471,13 +498,19 @@ fn poke_halp(
             if !initial_tv || !companion.with(|link| link.send(poke_windows::WindowAction::Focus)) {
                 tv_open.set(false);
             }
-        }).capture_optional(tv_capture).draft_optional(tv_draft)
-          .save_screenshot_optional(save_screenshot)
-          .on_navigate(move |destination| {
+        })
+        .capture_optional(tv_capture)
+        .draft_optional(tv_draft)
+        .save_screenshot_optional(save_screenshot)
+        .on_navigate(move |destination| {
             if initial_tv {
                 let action = match &destination {
-                    PokeTvNavigation::Pokemon(entry) => poke_windows::WindowAction::Pokemon(entry.name.to_owned()),
-                    PokeTvNavigation::Team(query) => poke_windows::WindowAction::Team(query.clone()),
+                    PokeTvNavigation::Pokemon(entry) => {
+                        poke_windows::WindowAction::Pokemon(entry.name.to_owned())
+                    }
+                    PokeTvNavigation::Team(query) => {
+                        poke_windows::WindowAction::Team(query.clone())
+                    }
                 };
                 if companion.with(|link| link.send(action)) {
                     return;
@@ -510,8 +543,12 @@ fn poke_halp(
                         }
                         for change in event.changes {
                             let direction = match change.content {
-                                CursorEventContent::Pressed(PressKeyEventType::Back) => PokeNavigationDirection::Back,
-                                CursorEventContent::Pressed(PressKeyEventType::Forward) => PokeNavigationDirection::Forward,
+                                CursorEventContent::Pressed(PressKeyEventType::Back) => {
+                                    PokeNavigationDirection::Back
+                                }
+                                CursorEventContent::Pressed(PressKeyEventType::Forward) => {
+                                    PokeNavigationDirection::Forward
+                                }
                                 _ => continue,
                             };
                             travel_poke_history(history, selected, database, direction);
@@ -521,7 +558,9 @@ fn poke_halp(
                 .push_keyboard_preview_input(PokeTabShortcuts(selected)),
         )
         .children(move || {
-            let scheme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.clone());
+            let scheme = compost_ui::use_context::<MaterialTheme>()
+                .expect("Poké Material theme")
+                .with(|theme| theme.color_scheme.clone());
             compost_compose_lib::app_layout(
                 items.clone(),
                 selected.get(),
@@ -531,23 +570,36 @@ fn poke_halp(
                         poke_database(show_number, database).index_status_optional(index_status);
                     }
                     1 => {
-                        teams_screen(false).pending_query(teams_query).navigate(move |entry| {
-                            database.select(Some(entry));
-                            selected.set(0);
-                        });
+                        teams_screen(false)
+                            .pending_query(teams_query)
+                            .navigate(move |entry| {
+                                database.select(Some(entry));
+                                selected.set(0);
+                            });
                     }
                     _ => {
-                        poke_settings(show_number, replay, tv_settings.refreshing_data, move || {
-                            if initial_tv || !companion.with(|link| link.send(poke_windows::WindowAction::Focus)) {
-                                tv_open.set(true);
-                            }
-                        }).index_status_optional(index_status);
+                        poke_settings(
+                            show_number,
+                            replay,
+                            tv_settings.refreshing_data,
+                            move || {
+                                if initial_tv
+                                    || !companion
+                                        .with(|link| link.send(poke_windows::WindowAction::Focus))
+                                {
+                                    tv_open.set(true);
+                                }
+                            },
+                        )
+                        .index_status_optional(index_status);
                     }
                 },
             )
             .container(scheme.background)
             .accent(scheme.primary);
-            if let Some(error) = startup_error && let Some(message) = error.get() {
+            if let Some(error) = startup_error
+                && let Some(message) = error.get()
+            {
                 halp_alert("Startup error", message, move || error.set(None));
             }
         });
@@ -643,7 +695,8 @@ impl compost_ui::KeyboardInputModifierNode for PokeTabShortcuts {
             } else {
                 return true;
             };
-            self.0.with_mut(|tab| *tab = (*tab as isize + step).rem_euclid(3) as usize);
+            self.0
+                .with_mut(|tab| *tab = (*tab as isize + step).rem_euclid(3) as usize);
             false
         });
     }
@@ -698,7 +751,11 @@ impl DatabaseEntry {
         if species.binary_search(&self.id).is_err() {
             return false;
         }
-        let slug = POKEMON_FORMS.slug_by_name.get(self.name).copied().unwrap_or_default();
+        let slug = POKEMON_FORMS
+            .slug_by_name
+            .get(self.name)
+            .copied()
+            .unwrap_or_default();
         if !(slug.contains("-mega") || slug.contains("-primal")) {
             return true;
         }
@@ -708,8 +765,11 @@ impl DatabaseEntry {
         match label {
             "M-A" => M_A_MEGAS.contains(&self.id),
             "M-B" => M_A_MEGAS.contains(&self.id) || M_B_ADDITIONS.contains(&self.id),
-            "M-C" => M_A_MEGAS.contains(&self.id) || M_B_ADDITIONS.contains(&self.id)
-                || M_C_ADDITIONS.contains(&self.id),
+            "M-C" => {
+                M_A_MEGAS.contains(&self.id)
+                    || M_B_ADDITIONS.contains(&self.id)
+                    || M_C_ADDITIONS.contains(&self.id)
+            }
             "M-D" => M_D_MEGAS.contains(&self.id),
             _ => false,
         }
@@ -738,17 +798,14 @@ impl DatabaseEntry {
 const FORMATS: &[(&str, &[u16])] = include!("../assets/halp/regulation-pools.rs");
 const FORMAT_IDS: &[&str] = &["reg-m-a", "reg-m-b", "reg-m-c", "reg-m-d", "reg-i", "reg-h"];
 const M_A_MEGAS: &[u16] = &[
-    3, 6, 9, 15, 18, 36, 65, 71, 80, 94, 115, 121, 127, 130, 142, 149, 154,
-    160, 181, 208, 212, 214, 227, 229, 248, 282, 302, 306, 308, 310, 319, 323, 334, 354,
-    358, 359, 362, 428, 445, 448, 460, 475, 478, 500, 530, 531, 609, 623, 652, 655, 658,
-    670, 678, 701, 740, 780, 952, 970,
+    3, 6, 9, 15, 18, 36, 65, 71, 80, 94, 115, 121, 127, 130, 142, 149, 154, 160, 181, 208, 212,
+    214, 227, 229, 248, 282, 302, 306, 308, 310, 319, 323, 334, 354, 358, 359, 362, 428, 445, 448,
+    460, 475, 478, 500, 530, 531, 609, 623, 652, 655, 658, 670, 678, 701, 740, 780, 952, 970,
 ];
 const M_B_ADDITIONS: &[u16] = &[
     26, 254, 257, 260, 303, 376, 398, 545, 560, 604, 668, 687, 689, 691, 870,
 ];
-const M_C_ADDITIONS: &[u16] = &[
-    373, 768, 998,
-];
+const M_C_ADDITIONS: &[u16] = &[373, 768, 998];
 const M_D_MEGAS: &[u16] = &[
     3, 6, 9, 15, 18, 26, 36, 65, 71, 80, 94, 115, 121, 127, 130, 142, 149, 154, 160, 181, 208, 212,
     214, 227, 229, 248, 254, 257, 260, 282, 302, 303, 306, 308, 310, 319, 323, 334, 354, 358, 359,
@@ -756,9 +813,7 @@ const M_D_MEGAS: &[u16] = &[
     609, 623, 652, 655, 658, 668, 670, 678, 687, 689, 691, 701, 740, 768, 780, 870, 952, 970, 978,
     998,
 ];
-const M_D_Z_MEGAS: &[u16] = &[
-    359, 445, 448,
-];
+const M_D_Z_MEGAS: &[u16] = &[359, 445, 448];
 static DATABASE_ENTRIES: std::sync::LazyLock<Vec<DatabaseEntry>> = std::sync::LazyLock::new(|| {
     include_str!("../assets/halp/database.tsv")
         .lines()
@@ -774,7 +829,12 @@ static DATABASE_ENTRIES: std::sync::LazyLock<Vec<DatabaseEntry>> = std::sync::La
                 id: number(3),
                 dex_number: fields[15].parse().expect("bundled Pokédex form number"),
                 affinity: fields[4],
-                usage_percent_bits: (!fields[5].is_empty()).then(|| fields[5].parse::<f64>().expect("bundled usage percentage").to_bits()),
+                usage_percent_bits: (!fields[5].is_empty()).then(|| {
+                    fields[5]
+                        .parse::<f64>()
+                        .expect("bundled usage percentage")
+                        .to_bits()
+                }),
                 generation: usize::from(number(6)),
                 stats: std::array::from_fn(|i| number(7 + i)),
                 weight_hectograms: 0,
@@ -787,7 +847,8 @@ static DATABASE_ENTRIES: std::sync::LazyLock<Vec<DatabaseEntry>> = std::sync::La
 
 #[cfg(feature = "workflow-comparisons")]
 static DATABASE_GENERATIONS: LazyLock<Vec<usize>> = LazyLock::new(|| {
-    let mut generations: Vec<_> = DATABASE_ENTRIES.iter()
+    let mut generations: Vec<_> = DATABASE_ENTRIES
+        .iter()
         .filter(|entry| entry.kind == 1 && entry.generation > 0)
         .map(|entry| entry.generation)
         .collect();
@@ -803,31 +864,48 @@ fn find_entry(kind: usize, name: &str) -> Option<DatabaseEntry> {
             let group = &mut index[entry.kind - 1];
             group.entry(entry.name.to_ascii_lowercase()).or_insert(row);
             if entry.sort_name != entry.name {
-                group.entry(entry.sort_name.to_ascii_lowercase()).or_insert(row);
+                group
+                    .entry(entry.sort_name.to_ascii_lowercase())
+                    .or_insert(row);
             }
         }
         index
     });
     let group = BY_NAME.get(kind.checked_sub(1)?)?;
-    group.get(&name.to_ascii_lowercase()).map(|&row| DATABASE_ENTRIES[row])
+    group
+        .get(&name.to_ascii_lowercase())
+        .map(|&row| DATABASE_ENTRIES[row])
 }
 
 #[compost]
-fn entry_tooltip(entry: DatabaseEntry, content: compost_ui::RenderSlot, modifier: Option<Modifier>) {
+fn entry_tooltip(
+    entry: DatabaseEntry,
+    content: compost_ui::RenderSlot,
+    modifier: Option<Modifier>,
+) {
     use compost_components::modifier::Brush;
 
     compost_compose_lib::hover_tooltip(
         move || {
-            let scheme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.clone());
+            let scheme = compost_ui::use_context::<MaterialTheme>()
+                .expect("Poké Material theme")
+                .with(|theme| theme.color_scheme.clone());
             let shape = badges::rounded(12.0);
             let mut types = entry.affinity.split('/').filter(|kind| {
-                entry.kind != 3 && badges::TYPES.iter().any(|known| known.eq_ignore_ascii_case(kind))
+                entry.kind != 3
+                    && badges::TYPES
+                        .iter()
+                        .any(|known| known.eq_ignore_ascii_case(kind))
             });
             let gradient = match (types.next(), types.next()) {
-                (Some(first), Some(second)) => [(0.0, badges::type_color(first).with_alpha(0.38)),
-                                               (1.0, badges::type_color(second).with_alpha(0.38))],
-                (Some(first), None) => [(0.0, badges::type_color(first).with_alpha(0.30)),
-                                       (1.0, scheme.surface)],
+                (Some(first), Some(second)) => [
+                    (0.0, badges::type_color(first).with_alpha(0.38)),
+                    (1.0, badges::type_color(second).with_alpha(0.38)),
+                ],
+                (Some(first), None) => [
+                    (0.0, badges::type_color(first).with_alpha(0.30)),
+                    (1.0, scheme.surface),
+                ],
                 _ => [(0.0, scheme.surface), (1.0, scheme.surface)],
             };
             surface()
@@ -837,17 +915,29 @@ fn entry_tooltip(entry: DatabaseEntry, content: compost_ui::RenderSlot, modifier
                 .elevation(Dp(8.0))
                 .child(move || {
                     column()
-                        .modifier(Modifier::new().clip_shape(shape)
-                            .background(Brush::linear_gradient([0.0; 2], [f32::INFINITY; 2], gradient))
-                            .size_in(None, Some(Dp(320.0)), None, None).padding_all(Dp(12.0)))
+                        .modifier(
+                            Modifier::new()
+                                .clip_shape(shape)
+                                .background(Brush::linear_gradient(
+                                    [0.0; 2],
+                                    [f32::INFINITY; 2],
+                                    gradient,
+                                ))
+                                .size_in(None, Some(Dp(320.0)), None, None)
+                                .padding_all(Dp(12.0)),
+                        )
                         .children(move || match entry.kind {
-                            1 => { pokemon_mini(entry); }
+                            1 => {
+                                pokemon_mini(entry);
+                            }
                             2 => {
                                 move_mini(entry).stats_optional(
                                     find_entry(2, entry.name).and_then(move_detail_fixture),
                                 );
                             }
-                            _ => { ability_mini(entry); }
+                            _ => {
+                                ability_mini(entry);
+                            }
                         });
                 });
         },
@@ -859,96 +949,151 @@ fn entry_tooltip(entry: DatabaseEntry, content: compost_ui::RenderSlot, modifier
 
 #[compost]
 fn pokemon_mini(entry: DatabaseEntry) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let mut title = theme.typography.title_small;
     title.font_weight = 700;
-    row().cross_axis_alignment(CrossAxisAlignment::Center).children(move || {
-        if entry.id != 0 {
-            database_sprite(entry, Dp(64.0));
-        }
-        spacer().modifier(Modifier::new().width(Dp(8.0)));
-        column().children(move || {
-            text(entry.name).style(title);
+    row()
+        .cross_axis_alignment(CrossAxisAlignment::Center)
+        .children(move || {
             if entry.id != 0 {
-                text(format!("#{}", entry.dex_number)).style(theme.typography.body_small)
-                    .color(theme.color_scheme.on_surface_variant);
-                spacer().modifier(Modifier::new().height(Dp(4.0)));
-                type_badges(entry.affinity);
+                database_sprite(entry, Dp(64.0));
             }
+            spacer().modifier(Modifier::new().width(Dp(8.0)));
+            column().children(move || {
+                text(entry.name).style(title);
+                if entry.id != 0 {
+                    text(format!("#{}", entry.dex_number))
+                        .style(theme.typography.body_small)
+                        .color(theme.color_scheme.on_surface_variant);
+                    spacer().modifier(Modifier::new().height(Dp(4.0)));
+                    type_badges(entry.affinity);
+                }
+            });
         });
-    });
     if entry.id == 0 {
         return;
     }
     spacer().modifier(Modifier::new().height(Dp(8.0)));
     column().item_spacing(Dp(3.0)).children(move || {
-        for (label, value) in ["HP", "Atk", "Def", "SpA", "SpD", "Spe"].into_iter().zip(entry.stats) {
+        for (label, value) in ["HP", "Atk", "Def", "SpA", "SpD", "Spe"]
+            .into_iter()
+            .zip(entry.stats)
+        {
             mini_stat_bar(label, value);
         }
     });
     spacer().modifier(Modifier::new().height(Dp(6.0)));
-    for (label, types) in ["Weak ×4", "Weak ×2", "Resists ×½", "Resists ×¼", "Immune ×0"]
-        .into_iter().zip(badges::defensive_matchups(entry.affinity))
+    for (label, types) in [
+        "Weak ×4",
+        "Weak ×2",
+        "Resists ×½",
+        "Resists ×¼",
+        "Immune ×0",
+    ]
+    .into_iter()
+    .zip(badges::defensive_matchups(entry.affinity))
     {
         if types.is_empty() {
             continue;
         }
         spacer().modifier(Modifier::new().height(Dp(4.0)));
-        row().cross_axis_alignment(CrossAxisAlignment::Center).children(move || {
-            text(label).style(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.label_small)).color(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.on_surface_variant))
-                .modifier(Modifier::new().width(Dp(66.0)));
-            spacer().modifier(Modifier::new().width(Dp(6.0)));
-            let types = types.clone();
-            flow_row().item_spacing(Dp(3.0)).line_spacing(Dp(3.0)).children(move || {
-                for &kind in &types {
-                    badges::type_icon(kind).size(Dp(18.0));
-                }
+        row()
+            .cross_axis_alignment(CrossAxisAlignment::Center)
+            .children(move || {
+                text(label)
+                    .style(
+                        compost_ui::use_context::<MaterialTheme>()
+                            .expect("Poké Material theme")
+                            .with(|theme| theme.typography.label_small),
+                    )
+                    .color(
+                        compost_ui::use_context::<MaterialTheme>()
+                            .expect("Poké Material theme")
+                            .with(|theme| theme.color_scheme.on_surface_variant),
+                    )
+                    .modifier(Modifier::new().width(Dp(66.0)));
+                spacer().modifier(Modifier::new().width(Dp(6.0)));
+                let types = types.clone();
+                flow_row()
+                    .item_spacing(Dp(3.0))
+                    .line_spacing(Dp(3.0))
+                    .children(move || {
+                        for &kind in &types {
+                            badges::type_icon(kind).size(Dp(18.0));
+                        }
+                    });
             });
-        });
     }
 }
 
 #[compost]
 fn mini_stat_bar(#[prop(into)] label: String, value: u16) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let style = theme.typography.label_small;
     let mut bold = style;
     bold.font_weight = 700;
     let scheme = theme.color_scheme;
     let shape = badges::rounded(4.0);
     let color = poke_stat_color(value);
-    row().cross_axis_alignment(CrossAxisAlignment::Center).children(move || {
-        text(label.clone()).modifier(Modifier::new().width(Dp(30.0)))
-            .text_align(TextAlign::End).style(style).color(scheme.on_surface_variant);
-        spacer().modifier(Modifier::new().width(Dp(6.0)));
-        text(value.to_string()).style(bold).modifier(Modifier::new().width(Dp(24.0)))
-            .text_align(TextAlign::Start);
-        spacer().modifier(Modifier::new().width(Dp(6.0)));
-        boxed().alignment(Alignment::CenterStart)
-            .modifier(Modifier::new().size(Dp(150.0), Dp(7.0)).clip_shape(shape)
-                .background(scheme.surface_variant))
-            .children(move || {
-                boxed().modifier(Modifier::new()
-                    .fill_max_width_fraction((f32::from(value) / 200.0).min(1.0))
-                    .fill_max_height().clip_shape(shape).background(color));
-            });
-    });
+    row()
+        .cross_axis_alignment(CrossAxisAlignment::Center)
+        .children(move || {
+            text(label.clone())
+                .modifier(Modifier::new().width(Dp(30.0)))
+                .text_align(TextAlign::End)
+                .style(style)
+                .color(scheme.on_surface_variant);
+            spacer().modifier(Modifier::new().width(Dp(6.0)));
+            text(value.to_string())
+                .style(bold)
+                .modifier(Modifier::new().width(Dp(24.0)))
+                .text_align(TextAlign::Start);
+            spacer().modifier(Modifier::new().width(Dp(6.0)));
+            boxed()
+                .alignment(Alignment::CenterStart)
+                .modifier(
+                    Modifier::new()
+                        .size(Dp(150.0), Dp(7.0))
+                        .clip_shape(shape)
+                        .background(scheme.surface_variant),
+                )
+                .children(move || {
+                    boxed().modifier(
+                        Modifier::new()
+                            .fill_max_width_fraction((f32::from(value) / 200.0).min(1.0))
+                            .fill_max_height()
+                            .clip_shape(shape)
+                            .background(color),
+                    );
+                });
+        });
 }
 
 #[compost]
 fn move_mini(entry: DatabaseEntry, stats: Option<MoveDetailStats>) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let mut title = theme.typography.title_small;
     title.font_weight = 700;
     text(entry.name).style(title);
-    let Some(stats) = stats else { return; };
+    let Some(stats) = stats else {
+        return;
+    };
     spacer().modifier(Modifier::new().height(Dp(6.0)));
-    row().cross_axis_alignment(CrossAxisAlignment::Center).item_spacing(Dp(6.0)).children(move || {
-        if !entry.affinity.is_empty() {
-            badges::type_badge(entry.affinity);
-        }
-        badges::category_pill(entry.damage_class);
-    });
+    row()
+        .cross_axis_alignment(CrossAxisAlignment::Center)
+        .item_spacing(Dp(6.0))
+        .children(move || {
+            if !entry.affinity.is_empty() {
+                badges::type_badge(entry.affinity);
+            }
+            badges::category_pill(entry.damage_class);
+        });
     spacer().modifier(Modifier::new().height(Dp(8.0)));
     database_move_stats_row(stats, Dp(20.0), true);
     if let Some(range) = stats.range_label() {
@@ -958,27 +1103,36 @@ fn move_mini(entry: DatabaseEntry, stats: Option<MoveDetailStats>) {
     let classifications = stats.classification_labels();
     if !classifications.is_empty() {
         spacer().modifier(Modifier::new().height(Dp(8.0)));
-        flow_row().item_spacing(Dp(5.0)).line_spacing(Dp(5.0)).children(move || {
-            for label in &classifications {
-                database_classification_pill(*label);
-            }
-        });
+        flow_row()
+            .item_spacing(Dp(5.0))
+            .line_spacing(Dp(5.0))
+            .children(move || {
+                for label in &classifications {
+                    database_classification_pill(*label);
+                }
+            });
     }
     if !entry.effect.is_empty() {
         spacer().modifier(Modifier::new().height(Dp(8.0)));
-        text(entry.effect).style(theme.typography.body_small).color(theme.color_scheme.on_surface_variant);
+        text(entry.effect)
+            .style(theme.typography.body_small)
+            .color(theme.color_scheme.on_surface_variant);
     }
 }
 
 #[compost]
 fn ability_mini(entry: DatabaseEntry) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let mut title = theme.typography.title_small;
     title.font_weight = 700;
     text(entry.name).style(title);
     if !entry.effect.is_empty() {
         spacer().modifier(Modifier::new().height(Dp(6.0)));
-        text(entry.effect).style(theme.typography.body_small).color(theme.color_scheme.on_surface_variant);
+        text(entry.effect)
+            .style(theme.typography.body_small)
+            .color(theme.color_scheme.on_surface_variant);
     }
 }
 
@@ -994,9 +1148,9 @@ fn entry_click(
     if let Some(navigate) = navigate {
         Modifier::new()
             .clickable(material_click_args(
-                    compost_ui::Callback::new(move || navigate.call(entry)),
-                    interaction,
-                    ripple,
+                compost_ui::Callback::new(move || navigate.call(entry)),
+                interaction,
+                ripple,
             ))
             .ripple_indication(interaction, ripple, indication_color)
             .hover_cursor_icon(CursorIcon::Pointer)
@@ -1081,10 +1235,9 @@ impl PokeDatabaseState {
             return None;
         }
         let filters = self.regulation.get();
-        let legal_regulations = FORMATS
-            .iter()
-            .enumerate()
-            .filter(|(_, (label, pokemon))| label.starts_with("M-") && entry.allowed_in_format(label, pokemon));
+        let legal_regulations = FORMATS.iter().enumerate().filter(|(_, (label, pokemon))| {
+            label.starts_with("M-") && entry.allowed_in_format(label, pokemon)
+        });
         if let Some(selected) = legal_regulations
             .clone()
             .filter(|(index, _)| filters.included().contains(index))
@@ -1107,7 +1260,8 @@ fn database_results(
     format_pool: &[std::collections::HashSet<&'static str>; 2],
 ) -> std::rc::Rc<[DatabaseEntry]> {
     let (mut terms, mut free_text) = poke_search::partition_query(query);
-    if matches!(category, 2 | 3) && !free_text.is_empty()
+    if matches!(category, 2 | 3)
+        && !free_text.is_empty()
         && !terms.iter().any(|term| term.starts_with("by:"))
         && poke_search::pokemon_by_query_name(&free_text).is_some()
     {
@@ -1119,7 +1273,9 @@ fn database_results(
         if !show_table && !entry.in_search_index {
             return false;
         }
-        if category != 0 && entry.kind != category { return false; }
+        if category != 0 && entry.kind != category {
+            return false;
+        }
         poke_search::entry_matches_terms(*entry, &terms, category, &learners)
             && match entry.kind {
                 1 => pokemon_passes_dropdown(*entry, generation, regulation),
@@ -1133,17 +1289,24 @@ fn database_results(
         results.sort_by_key(|entry| (entry.kind, entry.sort_name));
         return results.into();
     }
-    let mut results: Vec<_> = filtered.filter_map(|entry| {
-        let affinity = if entry.kind == 3 { "" } else { entry.affinity };
-        let keys = std::iter::once(entry.name).chain(affinity.split('/').filter(|kind| !kind.is_empty()));
-        keys.filter_map(|key| compost_compose_lib::fuzzy_score(&free_text, key))
-            .max()
-            .map(|score| (entry, score, entry.name.to_lowercase()))
-    }).collect();
-    results.sort_by(|(left, left_score, left_name), (right, right_score, right_name)| {
-        left.kind.cmp(&right.kind).then_with(|| right_score.cmp(left_score))
-            .then_with(|| left_name.cmp(right_name))
-    });
+    let mut results: Vec<_> = filtered
+        .filter_map(|entry| {
+            let affinity = if entry.kind == 3 { "" } else { entry.affinity };
+            let keys = std::iter::once(entry.name)
+                .chain(affinity.split('/').filter(|kind| !kind.is_empty()));
+            keys.filter_map(|key| compost_compose_lib::fuzzy_score(&free_text, key))
+                .max()
+                .map(|score| (entry, score, entry.name.to_lowercase()))
+        })
+        .collect();
+    results.sort_by(
+        |(left, left_score, left_name), (right, right_score, right_name)| {
+            left.kind
+                .cmp(&right.kind)
+                .then_with(|| right_score.cmp(left_score))
+                .then_with(|| left_name.cmp(right_name))
+        },
+    );
     results.into_iter().map(|(entry, _, _)| entry).collect()
 }
 
@@ -1161,14 +1324,23 @@ fn pokemon_passes_dropdown(
 }
 
 #[cfg(feature = "workflow-comparisons")]
-fn pokemon_passes_regulation(entry: DatabaseEntry, regulation: &compost_compose_lib::FilterSelection) -> bool {
-    let in_format = |index: &usize| FORMATS.get(*index).is_some_and(|(label, ids)| entry.allowed_in_format(label, ids));
+fn pokemon_passes_regulation(
+    entry: DatabaseEntry,
+    regulation: &compost_compose_lib::FilterSelection,
+) -> bool {
+    let in_format = |index: &usize| {
+        FORMATS
+            .get(*index)
+            .is_some_and(|(label, ids)| entry.allowed_in_format(label, ids))
+    };
     (regulation.included().is_empty() || regulation.included().iter().any(in_format))
         && !regulation.excluded().iter().any(in_format)
 }
 
 #[cfg(feature = "workflow-comparisons")]
-fn database_format_pool(regulation: &compost_compose_lib::FilterSelection) -> [std::collections::HashSet<&'static str>; 2] {
+fn database_format_pool(
+    regulation: &compost_compose_lib::FilterSelection,
+) -> [std::collections::HashSet<&'static str>; 2] {
     let mut pool = std::array::from_fn(|_| std::collections::HashSet::new());
     if regulation.included().is_empty() && regulation.excluded().is_empty() {
         return pool;
@@ -1193,14 +1365,21 @@ fn sorted_database_table(
     }
     let first_type_order = |entry: &DatabaseEntry| {
         let first = entry.affinity.split('/').next().unwrap_or_default();
-        badges::TYPES.iter().position(|&kind| kind == first).unwrap_or(usize::MAX)
+        badges::TYPES
+            .iter()
+            .position(|&kind| kind == first)
+            .unwrap_or(usize::MAX)
     };
     let mut results = filtered.to_vec();
     results.sort_by(|left, right| match column {
         1 => left.sort_name.cmp(right.sort_name),
-        2 => first_type_order(left).cmp(&first_type_order(right))
+        2 => first_type_order(left)
+            .cmp(&first_type_order(right))
             .then_with(|| left.sort_name.cmp(right.sort_name)),
-        3 => left.usage_pct().unwrap_or(-1.0).total_cmp(&right.usage_pct().unwrap_or(-1.0)),
+        3 => left
+            .usage_pct()
+            .unwrap_or(-1.0)
+            .total_cmp(&right.usage_pct().unwrap_or(-1.0)),
         4..=9 => left.stats[column - 4].cmp(&right.stats[column - 4]),
         10 => left.total().cmp(&right.total()),
         _ => left.dex_number.cmp(&right.dex_number),
@@ -1224,7 +1403,10 @@ impl compost_ui::modifier::KeyboardInputModifierNode for DatabaseKeyboard {
         use compost_ui::winit::keyboard::{Key, NamedKey};
 
         let database = self.database;
-        if database.search_controller.with(|editor| editor.is_focused()) {
+        if database
+            .search_controller
+            .with(|editor| editor.is_focused())
+        {
             return;
         }
         input.keyboard_events.retain(|event| {
@@ -1235,7 +1417,10 @@ impl compost_ui::modifier::KeyboardInputModifierNode for DatabaseKeyboard {
                 database.select(None);
                 return false;
             }
-            if let Key::Named(key @ (NamedKey::PageDown | NamedKey::PageUp | NamedKey::Home | NamedKey::End)) = event.logical_key {
+            if let Key::Named(
+                key @ (NamedKey::PageDown | NamedKey::PageUp | NamedKey::Home | NamedKey::End),
+            ) = event.logical_key
+            {
                 let detail = database.current().is_some();
                 if !detail && matches!(key, NamedKey::Home | NamedKey::End) {
                     let list = if database.category.get() == 1 {
@@ -1279,16 +1464,23 @@ impl compost_ui::modifier::KeyboardInputModifierNode for DatabaseKeyboard {
                 });
                 return false;
             }
-            let Some(ch) = event.text.as_deref().and_then(|text| text.chars().next()).filter(|ch| ch.is_alphanumeric()) else {
+            let Some(ch) = event
+                .text
+                .as_deref()
+                .and_then(|text| text.chars().next())
+                .filter(|ch| ch.is_alphanumeric())
+            else {
                 return true;
             };
             let query = ch.to_string();
-            database.search_value.set(compost_components::md3::text_input::TextInputValue {
-                text: query.clone(),
-                anchor: query.len(),
-                caret: query.len(),
-                composition: None,
-            });
+            database
+                .search_value
+                .set(compost_components::md3::text_input::TextInputValue {
+                    text: query.clone(),
+                    anchor: query.len(),
+                    caret: query.len(),
+                    composition: None,
+                });
             database.filter.set(query);
             self.pending_search_focus.set(true);
             compost_ui::focus::defer_keyboard_until_layout();
@@ -1311,19 +1503,23 @@ fn poke_database(
     let focus_search = pending_search_focus.get();
     compost_ui::launch(focus_search, async move {
         if focus_search {
-            database.search_controller.with(|editor| editor.request_focus());
+            database
+                .search_controller
+                .with(|editor| editor.request_focus());
             pending_search_focus.set(false);
         }
     });
     compost_ui::launch_once(async move {
         let query = database.filter.get();
         let length = query.len();
-        database.search_value.set(compost_components::md3::text_input::TextInputValue {
-            text: query,
-            anchor: 0,
-            caret: length,
-            composition: None,
-        });
+        database
+            .search_value
+            .set(compost_components::md3::text_input::TextInputValue {
+                text: query,
+                anchor: 0,
+                caret: length,
+                composition: None,
+            });
         database.focus.request_focus();
     });
     let typed = database.filter.get();
@@ -1332,11 +1528,22 @@ fn poke_database(
         applied_filter.set_if_changed(typed);
     });
     column()
-        .modifier(Modifier::new().fill_max_size()
-            .padding(compost_ui::Insets::new(Dp(12.0), Dp(12.0), Dp::ZERO, Dp::ZERO))
-            .push_keyboard_preview_input(DatabaseKeyboard { database, pending_search_focus })
-            .focus_requester(database.focus)
-            .focusable())
+        .modifier(
+            Modifier::new()
+                .fill_max_size()
+                .padding(compost_ui::Insets::new(
+                    Dp(12.0),
+                    Dp(12.0),
+                    Dp::ZERO,
+                    Dp::ZERO,
+                ))
+                .push_keyboard_preview_input(DatabaseKeyboard {
+                    database,
+                    pending_search_focus,
+                })
+                .focus_requester(database.focus)
+                .focusable(),
+        )
         .children(move || {
             let end_gutter = compost_ui::Insets::new(Dp::ZERO, Dp::ZERO, Dp(12.0), Dp::ZERO);
             poke_search::database_search_field(database.search_value, database.filter)
@@ -1345,56 +1552,100 @@ fn poke_database(
             spacer().modifier(Modifier::new().height(Dp(8.0)));
             database_filters_row(database, Modifier::new().padding(end_gutter));
             spacer().modifier(Modifier::new().height(Dp(8.0)));
-            boxed().modifier(Modifier::new().fill_max_size()).children(move || {
-                if matches!(index_status, Some(PokeIndexStatus::Loading | PokeIndexStatus::Idle)) {
-                    database_loading_box("Loading data…");
-                } else {
-                    let query = applied_filter.get();
-                    let category = database.category.get();
-                    let generation = database.generation.get();
-                    let regulation = database.regulation.get();
-                    let show_table = category == 1 && database.current().is_none();
-                    let format_pool = compost_ui::remember_with_key(
-                        (regulation.included(), regulation.excluded()),
-                        || database_format_pool(&regulation),
-                    );
-                    let results = compost_ui::remember_with_key(
-                        (&query, category, show_table, generation.included(), generation.excluded(), regulation.included(), regulation.excluded()),
-                        || format_pool.with(|pool| database_results(&query, category, show_table, &generation, &regulation, pool)),
-                    );
-                    if show_table {
-                        let order = database.order.get();
-                        let rows = compost_ui::remember_with_key((results, order), || sorted_database_table(results.get(), order));
-                        database_pokemon_table(rows.get(), database, show_number.get());
+            boxed()
+                .modifier(Modifier::new().fill_max_size())
+                .children(move || {
+                    if matches!(
+                        index_status,
+                        Some(PokeIndexStatus::Loading | PokeIndexStatus::Idle)
+                    ) {
+                        database_loading_box("Loading data…");
                     } else {
-                        database_split(results.get(), database, show_number.get());
+                        let query = applied_filter.get();
+                        let category = database.category.get();
+                        let generation = database.generation.get();
+                        let regulation = database.regulation.get();
+                        let show_table = category == 1 && database.current().is_none();
+                        let format_pool = compost_ui::remember_with_key(
+                            (regulation.included(), regulation.excluded()),
+                            || database_format_pool(&regulation),
+                        );
+                        let results = compost_ui::remember_with_key(
+                            (
+                                &query,
+                                category,
+                                show_table,
+                                generation.included(),
+                                generation.excluded(),
+                                regulation.included(),
+                                regulation.excluded(),
+                            ),
+                            || {
+                                format_pool.with(|pool| {
+                                    database_results(
+                                        &query,
+                                        category,
+                                        show_table,
+                                        &generation,
+                                        &regulation,
+                                        pool,
+                                    )
+                                })
+                            },
+                        );
+                        if show_table {
+                            let order = database.order.get();
+                            let rows = compost_ui::remember_with_key((results, order), || {
+                                sorted_database_table(results.get(), order)
+                            });
+                            database_pokemon_table(rows.get(), database, show_number.get());
+                        } else {
+                            database_split(results.get(), database, show_number.get());
+                        }
                     }
-                }
-            });
+                });
         });
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn database_pokemon_table(results: std::rc::Rc<[DatabaseEntry]>, database: PokeDatabaseState, show_number: bool) {
+fn database_pokemon_table(
+    results: std::rc::Rc<[DatabaseEntry]>,
+    database: PokeDatabaseState,
+    show_number: bool,
+) {
     let order = database.order.get();
     compost_ui::launch(order, async move {
-        if database.shown_table_order.get().is_some_and(|shown| shown != order) {
-            database.table_list.with_mut(|list| list.scroll_to_item(0, Dp::ZERO));
+        if database
+            .shown_table_order
+            .get()
+            .is_some_and(|shown| shown != order)
+        {
+            database
+                .table_list
+                .with_mut(|list| list.scroll_to_item(0, Dp::ZERO));
         }
         database.shown_table_order.set_if_changed(Some(order));
     });
     let rows = compost_ui::remember_with_key(results.clone(), || {
         keyed_database_rows(&results, |entry| entry.name.to_owned())
-    }).get();
+    })
+    .get();
     column()
         .modifier(Modifier::new().fill_max_size())
         .children(move || {
-            let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+            let theme = compost_ui::use_context::<MaterialTheme>()
+                .expect("Poké Material theme")
+                .get();
             text(format!("{} Pokémon", rows.len()))
                 .style(theme.typography.label_medium)
                 .color(theme.color_scheme.on_surface_variant)
-                .modifier(Modifier::new().padding(compost_ui::Insets::new(Dp::ZERO, Dp::ZERO, Dp::ZERO, Dp(4.0))));
+                .modifier(Modifier::new().padding(compost_ui::Insets::new(
+                    Dp::ZERO,
+                    Dp::ZERO,
+                    Dp::ZERO,
+                    Dp(4.0),
+                )));
             database_table_header(database, show_number);
             horizontal_divider().color(theme.color_scheme.outline_variant.with_alpha(0.4));
             let rows = rows.clone();
@@ -1405,22 +1656,42 @@ fn database_pokemon_table(results: std::rc::Rc<[DatabaseEntry]>, database: PokeD
                     let items = rows.clone();
                     let keys = rows.clone();
                     lazy_column()
-                        .modifier(compost_compose_lib::middle_click_auto_scroll(Modifier::new().fill_max_size().padding(compost_ui::Insets::new(
-                            Dp::ZERO, Dp::ZERO, Dp(12.0), Dp::ZERO,
-                        )), database.table_scroll))
-                        .scrollbar_behavior(compost_components::md3::scrollable::ScrollBarBehavior::Hidden)
+                        .modifier(compost_compose_lib::middle_click_auto_scroll(
+                            Modifier::new()
+                                .fill_max_size()
+                                .padding(compost_ui::Insets::new(
+                                    Dp::ZERO,
+                                    Dp::ZERO,
+                                    Dp(12.0),
+                                    Dp::ZERO,
+                                )),
+                            database.table_scroll,
+                        ))
+                        .scrollbar_behavior(
+                            compost_components::md3::scrollable::ScrollBarBehavior::Hidden,
+                        )
                         .viewport_controller(database.table_scroll)
                         .controller(database.table_list)
                         .estimated_item_size(Dp(41.0))
-                        .items_with_key_shared(items.len(), move |i| keys[i].0.clone(), move |i: usize| {
-                            let entry = items[i].1;
-                            column().children(move || {
-                                entry_tooltip(entry, move || {
-                                    database_entry(entry, show_number).on_open(move || database.select(Some(entry)));
+                        .items_with_key_shared(
+                            items.len(),
+                            move |i| keys[i].0.clone(),
+                            move |i: usize| {
+                                let entry = items[i].1;
+                                column().children(move || {
+                                    entry_tooltip(entry, move || {
+                                        database_entry(entry, show_number)
+                                            .on_open(move || database.select(Some(entry)));
+                                    });
+                                    horizontal_divider().color(
+                                        compost_ui::use_context::<MaterialTheme>()
+                                            .expect("Poké Material theme")
+                                            .with(|theme| theme.color_scheme.outline_variant)
+                                            .with_alpha(0.2),
+                                    );
                                 });
-                                horizontal_divider().color(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.outline_variant).with_alpha(0.2));
-                            });
-                        });
+                            },
+                        );
                     database_scrollbar(database.table_scroll);
                 });
         });
@@ -1430,51 +1701,81 @@ fn database_pokemon_table(results: std::rc::Rc<[DatabaseEntry]>, database: PokeD
 #[compost]
 fn database_table_header(database: PokeDatabaseState, show_number: bool) {
     let (column_index, ascending) = database.order.get();
-    row().modifier(Modifier::new().fill_max_width().padding(compost_ui::Insets::new(
-        Dp(8.0), Dp(8.0), Dp(20.0), Dp(8.0),
-    )))
-    .cross_axis_alignment(CrossAxisAlignment::Center)
-    .children(move || {
-        for (index, (label, weight)) in DATABASE_COLUMNS.into_iter().enumerate() {
-            if index == 0 && !show_number {
-                continue;
+    row()
+        .modifier(
+            Modifier::new()
+                .fill_max_width()
+                .padding(compost_ui::Insets::new(Dp(8.0), Dp(8.0), Dp(20.0), Dp(8.0))),
+        )
+        .cross_axis_alignment(CrossAxisAlignment::Center)
+        .children(move || {
+            for (index, (label, weight)) in DATABASE_COLUMNS.into_iter().enumerate() {
+                if index == 0 && !show_number {
+                    continue;
+                }
+                database_header_cell(
+                    label,
+                    weight,
+                    column_index == index,
+                    ascending,
+                    index != 1 && index != 2,
+                    move || {
+                        let (current, ascending) = database.order.get();
+                        let next = match index {
+                            0 => true,
+                            _ if current == index => !ascending,
+                            _ => index <= 2,
+                        };
+                        database.order.set_if_changed((index, next));
+                    },
+                );
             }
-            database_header_cell(label, weight, column_index == index, ascending, index != 1 && index != 2, move || {
-                let (current, ascending) = database.order.get();
-                let next = match index {
-                    0 => true,
-                    _ if current == index => !ascending,
-                    _ => index <= 2,
-                };
-                database.order.set_if_changed((index, next));
-            });
-        }
-    });
+        });
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn database_filters_row(database: PokeDatabaseState, modifier: Modifier) {
-    let PokeDatabaseState { category, generation, regulation, .. } = database;
+    let PokeDatabaseState {
+        category,
+        generation,
+        regulation,
+        ..
+    } = database;
     let selected = category.get();
     const ROMAN_GENERATIONS: [&str; 9] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
-    row().modifier(modifier.fill_max_width())
+    row()
+        .modifier(modifier.fill_max_width())
         .item_spacing(Dp(8.0))
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
             let options = ["All", "Pokémon", "Move", "Ability"]
-                .map(compost_compose_lib::SelectOption::new).to_vec();
+                .map(compost_compose_lib::SelectOption::new)
+                .to_vec();
             compost_compose_lib::multi_select(options, selected, move |index| {
                 if category.get() == index {
                     database.history.with_mut(Vec::clear);
                 }
                 category.set_if_changed(index);
-            }).accent(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.primary));
-            let generations: Vec<_> = DATABASE_GENERATIONS.iter().map(|&generation| {
-                ROMAN_GENERATIONS.get(generation - 1).map_or_else(|| generation.to_string(), |roman| (*roman).to_owned())
-            }).collect();
+            })
+            .accent(
+                compost_ui::use_context::<MaterialTheme>()
+                    .expect("Poké Material theme")
+                    .with(|theme| theme.color_scheme.primary),
+            );
+            let generations: Vec<_> = DATABASE_GENERATIONS
+                .iter()
+                .map(|&generation| {
+                    ROMAN_GENERATIONS
+                        .get(generation - 1)
+                        .map_or_else(|| generation.to_string(), |roman| (*roman).to_owned())
+                })
+                .collect();
             compost_compose_lib::multi_select_dropdown(
-                generations.iter().map(|roman| format!("Gen {roman}")).collect(),
+                generations
+                    .iter()
+                    .map(|roman| format!("Gen {roman}"))
+                    .collect(),
                 generation,
             )
             .short_labels(generations)
@@ -1482,7 +1783,10 @@ fn database_filters_row(database: PokeDatabaseState, modifier: Modifier) {
             .allow_exclusion(true)
             .enabled(selected <= 1)
             .modifier(Modifier::new().weight(1.0));
-            let formats: Vec<_> = FORMATS.iter().map(|(label, _)| (*label).to_owned()).collect();
+            let formats: Vec<_> = FORMATS
+                .iter()
+                .map(|(label, _)| (*label).to_owned())
+                .collect();
             if !formats.is_empty() {
                 compost_compose_lib::multi_select_dropdown(formats, regulation)
                     .all_label("All formats".to_owned())
@@ -1504,18 +1808,32 @@ fn database_header_cell(
 ) {
     use compost_ui::{modifier::CursorModifierExt as _, winit::window::CursorIcon};
 
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let interaction = remember(InteractionState::new);
     let ripple = remember(RippleState::new);
-    let ink = if active { theme.color_scheme.primary } else { theme.color_scheme.on_surface };
+    let ink = if active {
+        theme.color_scheme.primary
+    } else {
+        theme.color_scheme.on_surface
+    };
     let mut style = theme.typography.label_medium;
     style.font_weight = if active { 700 } else { 600 };
-    row().modifier(Modifier::new().weight(weight)
-        .clickable(material_click_args(on_sort, interaction, ripple))
-        .ripple_indication(interaction, ripple, theme.color_scheme.on_surface)
-        .hover_cursor_icon(CursorIcon::Pointer))
+    row()
+        .modifier(
+            Modifier::new()
+                .weight(weight)
+                .clickable(material_click_args(on_sort, interaction, ripple))
+                .ripple_indication(interaction, ripple, theme.color_scheme.on_surface)
+                .hover_cursor_icon(CursorIcon::Pointer),
+        )
         .cross_axis_alignment(CrossAxisAlignment::Center)
-        .main_axis_alignment(if center { MainAxisAlignment::Center } else { MainAxisAlignment::Start })
+        .main_axis_alignment(if center {
+            MainAxisAlignment::Center
+        } else {
+            MainAxisAlignment::Start
+        })
         .children(move || {
             text(label.clone()).style(style).color(ink).max_lines(1);
             if active {
@@ -1537,73 +1855,94 @@ fn database_entry(entry: DatabaseEntry, show_number: bool, on_open: Option<compo
     let ripple = remember(RippleState::new);
     let mut frame = Modifier::new().fill_max_width();
     if let Some(on_open) = on_open {
-        frame = frame.clickable(material_click_args(on_open, interaction, ripple))
-            .ripple_indication(interaction, ripple, compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.on_surface))
+        frame = frame
+            .clickable(material_click_args(on_open, interaction, ripple))
+            .ripple_indication(
+                interaction,
+                ripple,
+                compost_ui::use_context::<MaterialTheme>()
+                    .expect("Poké Material theme")
+                    .with(|theme| theme.color_scheme.on_surface),
+            )
             .hover_cursor_icon(CursorIcon::Pointer);
     }
-    row().modifier(frame.padding_symmetric(Dp(8.0), Dp(6.0)))
+    row()
+        .modifier(frame.padding_symmetric(Dp(8.0), Dp(6.0)))
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
-                    let values = [
-                        entry.dex_number.to_string(),
-                        entry.name.into(),
-                        entry.affinity.into(),
-                        entry.usage_pct().map_or_else(|| "—".into(), |pct| format!("{pct:.1}%")),
-                        entry.stats[0].to_string(),
-                        entry.stats[1].to_string(),
-                        entry.stats[2].to_string(),
-                        entry.stats[3].to_string(),
-                        entry.stats[4].to_string(),
-                        entry.stats[5].to_string(),
-                        entry.total().to_string(),
-                    ];
-                    for (index, (value, (_, weight))) in
-                        values.into_iter().zip(DATABASE_COLUMNS).enumerate()
-                    {
-                        if index == 0 && !show_number {
-                            continue;
-                        }
-                        if index == 1 {
-                            row()
-                                .modifier(Modifier::new().weight(weight))
-                                .cross_axis_alignment(CrossAxisAlignment::Center)
-                                .item_spacing(Dp(6.0))
-                                .children(move || {
-                                    database_sprite(entry, Dp(28.0));
-                                    text(value.clone())
-                                        .style(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.body_medium))
-                                        .max_lines(1)
-                                        .overflow(TextOverflow::Ellipsis);
-                                });
-                        } else if index == 2 {
-                            row()
-                                .modifier(Modifier::new().weight(weight))
-                                .children(move || {
-                                    type_icon_group(value.clone()).size(Dp(20.0));
-                                });
-                        } else {
-                            let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
-                            let mut style = theme.typography.body_small;
-                            if index == 10 {
-                                style.font_weight = 600;
-                            }
-                            let cell = text(value).modifier(Modifier::new().weight(weight))
-                                .text_align(TextAlign::Center)
-                                .style(style)
-                                .max_lines(1);
-                            if index == 0 || (index == 3 && entry.usage_pct().is_none()) {
-                                cell.color(theme.color_scheme.on_surface_variant);
-                            } else if index == 3 {
-                                cell.color(theme.color_scheme.on_surface);
-                            }
-                        }
+            let values = [
+                entry.dex_number.to_string(),
+                entry.name.into(),
+                entry.affinity.into(),
+                entry
+                    .usage_pct()
+                    .map_or_else(|| "—".into(), |pct| format!("{pct:.1}%")),
+                entry.stats[0].to_string(),
+                entry.stats[1].to_string(),
+                entry.stats[2].to_string(),
+                entry.stats[3].to_string(),
+                entry.stats[4].to_string(),
+                entry.stats[5].to_string(),
+                entry.total().to_string(),
+            ];
+            for (index, (value, (_, weight))) in
+                values.into_iter().zip(DATABASE_COLUMNS).enumerate()
+            {
+                if index == 0 && !show_number {
+                    continue;
+                }
+                if index == 1 {
+                    row()
+                        .modifier(Modifier::new().weight(weight))
+                        .cross_axis_alignment(CrossAxisAlignment::Center)
+                        .item_spacing(Dp(6.0))
+                        .children(move || {
+                            database_sprite(entry, Dp(28.0));
+                            text(value.clone())
+                                .style(
+                                    compost_ui::use_context::<MaterialTheme>()
+                                        .expect("Poké Material theme")
+                                        .with(|theme| theme.typography.body_medium),
+                                )
+                                .max_lines(1)
+                                .overflow(TextOverflow::Ellipsis);
+                        });
+                } else if index == 2 {
+                    row()
+                        .modifier(Modifier::new().weight(weight))
+                        .children(move || {
+                            type_icon_group(value.clone()).size(Dp(20.0));
+                        });
+                } else {
+                    let theme = compost_ui::use_context::<MaterialTheme>()
+                        .expect("Poké Material theme")
+                        .get();
+                    let mut style = theme.typography.body_small;
+                    if index == 10 {
+                        style.font_weight = 600;
                     }
+                    let cell = text(value)
+                        .modifier(Modifier::new().weight(weight))
+                        .text_align(TextAlign::Center)
+                        .style(style)
+                        .max_lines(1);
+                    if index == 0 || (index == 3 && entry.usage_pct().is_none()) {
+                        cell.color(theme.color_scheme.on_surface_variant);
+                    } else if index == 3 {
+                        cell.color(theme.color_scheme.on_surface);
+                    }
+                }
+            }
         });
 }
 
 #[compost]
 fn database_sprite(entry: DatabaseEntry, size: Dp, art: Option<bool>) {
-    let bitmap = if art.unwrap_or(false) { images::artwork(entry.dex_number) } else { images::cdn_sprite(entry.dex_number) };
+    let bitmap = if art.unwrap_or(false) {
+        images::artwork(entry.dex_number)
+    } else {
+        images::cdn_sprite(entry.dex_number)
+    };
     poke_fixture_sprite(size)
         .champion_optional(images::champion_sprite(entry.name))
         .bitmap_optional(bitmap)
@@ -1623,11 +1962,17 @@ fn poke_fixture_sprite(
         .modifier(Modifier::new().size(size, size))
         .alignment(Alignment::Center)
         .children(move || {
-            if let Some(bitmap) = champion.and_then(sprite::load)
+            if let Some(bitmap) = champion
+                .and_then(sprite::load)
                 .or_else(|| bitmap.and_then(sprite::load))
-                .or_else(|| fallback.and_then(sprite::load)) {
+                .or_else(|| fallback.and_then(sprite::load))
+            {
                 let (painter, fill) = bitmap;
-                let mut modifier = if fill { Modifier::new().fill_max_size() } else { Modifier::new() };
+                let mut modifier = if fill {
+                    Modifier::new().fill_max_size()
+                } else {
+                    Modifier::new()
+                };
                 if let Some(description) = content_description {
                     modifier = modifier.semantics(compost_foundation::modifier::SemanticsArgs {
                         role: Some(compost_ui::accesskit::Role::Image),
@@ -1644,7 +1989,10 @@ fn poke_fixture_sprite(
                     Modifier::new()
                         .fill_max_size_fraction(0.6)
                         .background_with_shape(
-                            compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.on_surface).with_alpha(0.10),
+                            compost_ui::use_context::<MaterialTheme>()
+                                .expect("Poké Material theme")
+                                .with(|theme| theme.color_scheme.on_surface)
+                                .with_alpha(0.10),
                             compost_foundation::shape_def::Shape::Ellipse,
                         ),
                 );
@@ -1658,17 +2006,21 @@ fn database_result_row(entry: DatabaseEntry, database: PokeDatabaseState, compac
     use compost_ui::{modifier::CursorModifierExt as _, winit::window::CursorIcon};
 
     entry_tooltip(entry, move || {
-        let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+        let theme = compost_ui::use_context::<MaterialTheme>()
+            .expect("Poké Material theme")
+            .get();
         let scheme = theme.color_scheme;
         let interaction = remember(InteractionState::new);
         let ripple = remember(RippleState::new);
-        let mut frame = Modifier::new().fill_max_width()
+        let mut frame = Modifier::new()
+            .fill_max_width()
             .padding_symmetric(Dp(4.0), Dp(2.0))
             .clip_shape(badges::rounded(10.0));
         if database.current() == Some(entry) {
             frame = frame.background(scheme.secondary_container);
         }
-        let frame = frame.clickable(material_click_args(
+        let frame = frame
+            .clickable(material_click_args(
                 compost_ui::Callback::new(move || database.select(Some(entry))),
                 interaction,
                 ripple,
@@ -1676,14 +2028,17 @@ fn database_result_row(entry: DatabaseEntry, database: PokeDatabaseState, compac
             .ripple_indication(interaction, ripple, scheme.on_surface)
             .hover_cursor_icon(CursorIcon::Pointer)
             .padding_all(Dp(8.0));
-        row().modifier(frame)
+        row()
+            .modifier(frame)
             .cross_axis_alignment(CrossAxisAlignment::Center)
             .item_spacing(Dp(8.0))
             .children(move || match entry.kind {
                 1 => {
                     database_sprite(entry, Dp(36.0));
-                    text(entry.name).style(theme.typography.body_large)
-                        .max_lines(1).overflow(TextOverflow::Ellipsis)
+                    text(entry.name)
+                        .style(theme.typography.body_large)
+                        .max_lines(1)
+                        .overflow(TextOverflow::Ellipsis)
                         .modifier(Modifier::new().weight(1.0));
                     if compact {
                         type_icon_group(entry.affinity).size(Dp(24.0));
@@ -1692,14 +2047,20 @@ fn database_result_row(entry: DatabaseEntry, database: PokeDatabaseState, compac
                     }
                 }
                 2 => {
-                    move_pill(entry.name, entry.affinity, entry.damage_class).stretch(true).height(Dp(30.0))
+                    move_pill(entry.name, entry.affinity, entry.damage_class)
+                        .stretch(true)
+                        .height(Dp(30.0))
                         .modifier(Modifier::new().weight(1.0));
                 }
                 _ => {
-                    text(entry.name).style(theme.typography.body_large)
-                        .max_lines(1).overflow(TextOverflow::Ellipsis)
+                    text(entry.name)
+                        .style(theme.typography.body_large)
+                        .max_lines(1)
+                        .overflow(TextOverflow::Ellipsis)
                         .modifier(Modifier::new().weight(1.0));
-                    text("Ability").style(theme.typography.label_small).color(srgb(0x80, 0x86, 0x9b));
+                    text("Ability")
+                        .style(theme.typography.label_small)
+                        .color(srgb(0x80, 0x86, 0x9b));
                 }
             });
     });
@@ -1708,7 +2069,11 @@ fn database_result_row(entry: DatabaseEntry, database: PokeDatabaseState, compac
 #[compost]
 fn database_scrollbar(controller: State<ScrollableController>) {
     compost_components::md3::scrollable::scrollbar_v()
-        .modifier(Modifier::new().align(Alignment::CenterEnd).fill_max_height())
+        .modifier(
+            Modifier::new()
+                .align(Alignment::CenterEnd)
+                .fill_max_height(),
+        )
         .controller(controller)
         .thickness(Dp(8.0))
         .thumb_color(Color::BLACK.with_alpha(0.12))
@@ -1717,19 +2082,27 @@ fn database_scrollbar(controller: State<ScrollableController>) {
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn database_split(entries: std::rc::Rc<[DatabaseEntry]>, database: PokeDatabaseState, show_number: bool) {
-    row().modifier(Modifier::new().fill_max_size()).children(move || {
-        let entries = entries.clone();
-        boxed().modifier(Modifier::new().weight(0.28).fill_max_height())
-            .children(move || {
-                database_result_list(entries.clone(), database);
-            });
-        spacer().modifier(Modifier::new().width(Dp(12.0)));
-        boxed().modifier(Modifier::new().weight(0.72).fill_max_height())
-            .children(move || {
-                database_detail_right_pane(database, show_number);
-            });
-    });
+fn database_split(
+    entries: std::rc::Rc<[DatabaseEntry]>,
+    database: PokeDatabaseState,
+    show_number: bool,
+) {
+    row()
+        .modifier(Modifier::new().fill_max_size())
+        .children(move || {
+            let entries = entries.clone();
+            boxed()
+                .modifier(Modifier::new().weight(0.28).fill_max_height())
+                .children(move || {
+                    database_result_list(entries.clone(), database);
+                });
+            spacer().modifier(Modifier::new().width(Dp(12.0)));
+            boxed()
+                .modifier(Modifier::new().weight(0.72).fill_max_height())
+                .children(move || {
+                    database_detail_right_pane(database, show_number);
+                });
+        });
 }
 
 #[cfg(feature = "workflow-comparisons")]
@@ -1739,42 +2112,71 @@ fn database_result_list(entries: std::rc::Rc<[DatabaseEntry]>, database: PokeDat
     let count = entries.len();
     let rows = compost_ui::remember_with_key(entries.clone(), || {
         keyed_database_rows(&entries, |entry| format!("{}:{}", entry.kind, entry.name))
-    }).get();
+    })
+    .get();
     column()
         .modifier(Modifier::new().fill_max_size())
         .children(move || {
-            let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+            let theme = compost_ui::use_context::<MaterialTheme>()
+                .expect("Poké Material theme")
+                .get();
             let suffix = if count == 1 { "" } else { "s" };
             text(format!("{count} result{suffix}"))
                 .style(theme.typography.label_medium)
                 .color(theme.color_scheme.on_surface_variant)
                 .modifier(Modifier::new().padding(compost_ui::Insets::new(
-                    Dp::ZERO, Dp::ZERO, Dp::ZERO, Dp(4.0),
+                    Dp::ZERO,
+                    Dp::ZERO,
+                    Dp::ZERO,
+                    Dp(4.0),
                 )));
             let items = rows.clone();
-            compost_components::boxed::box_with_constraints(move |constraints: compost_ui::Constraint| {
-                    let compact = constraints.width.resolve_max().is_some_and(|width| Dp::from(width) < Dp(300.0));
+            compost_components::boxed::box_with_constraints(
+                move |constraints: compost_ui::Constraint| {
+                    let compact = constraints
+                        .width
+                        .resolve_max()
+                        .is_some_and(|width| Dp::from(width) < Dp(300.0));
                     let items = items.clone();
                     let keys = items.clone();
                     lazy_column()
-                        .modifier(compost_compose_lib::middle_click_auto_scroll(Modifier::new().fill_max_size().padding(compost_ui::Insets::new(
-                            Dp::ZERO, Dp::ZERO, Dp(12.0), Dp::ZERO,
-                        )), list_scroll))
-                        .scrollbar_behavior(compost_components::md3::scrollable::ScrollBarBehavior::Hidden)
+                        .modifier(compost_compose_lib::middle_click_auto_scroll(
+                            Modifier::new()
+                                .fill_max_size()
+                                .padding(compost_ui::Insets::new(
+                                    Dp::ZERO,
+                                    Dp::ZERO,
+                                    Dp(12.0),
+                                    Dp::ZERO,
+                                )),
+                            list_scroll,
+                        ))
+                        .scrollbar_behavior(
+                            compost_components::md3::scrollable::ScrollBarBehavior::Hidden,
+                        )
                         .viewport_controller(list_scroll)
                         .controller(database.result_list)
                         .estimated_item_size(Dp(57.0))
-                        .items_with_key_shared(items.len(), move |i| keys[i].0.clone(), move |i: usize| {
-                            let entry = items[i].1;
-                            column().children(move || {
-                                database_result_row(entry, database, compact);
-                                horizontal_divider().color(
-                                    compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.outline_variant).with_alpha(0.3),
-                                );
-                            });
-                        });
+                        .items_with_key_shared(
+                            items.len(),
+                            move |i| keys[i].0.clone(),
+                            move |i: usize| {
+                                let entry = items[i].1;
+                                column().children(move || {
+                                    database_result_row(entry, database, compact);
+                                    horizontal_divider().color(
+                                        compost_ui::use_context::<MaterialTheme>()
+                                            .expect("Poké Material theme")
+                                            .with(|theme| theme.color_scheme.outline_variant)
+                                            .with_alpha(0.3),
+                                    );
+                                });
+                            },
+                        );
                     database_scrollbar(list_scroll);
-                }).modifier(Modifier::new().fill_max_size());
+                },
+            )
+            .modifier(Modifier::new().fill_max_size());
         });
 }
 
@@ -1784,30 +2186,41 @@ fn keyed_database_rows(
     key_of: impl Fn(DatabaseEntry) -> String,
 ) -> std::rc::Rc<[(String, DatabaseEntry)]> {
     let mut used = std::collections::HashSet::with_capacity(entries.len());
-    entries.iter().copied().map(|entry| {
-        let base = key_of(entry);
-        let mut key = base.clone();
-        let mut occurrence = 1;
-        while !used.insert(key.clone()) {
-            occurrence += 1;
-            key = format!("{base}#{occurrence}");
-        }
-        (key, entry)
-    }).collect()
+    entries
+        .iter()
+        .copied()
+        .map(|entry| {
+            let base = key_of(entry);
+            let mut key = base.clone();
+            let mut occurrence = 1;
+            while !used.insert(key.clone()) {
+                occurrence += 1;
+                key = format!("{base}#{occurrence}");
+            }
+            (key, entry)
+        })
+        .collect()
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn database_detail_right_pane(database: PokeDatabaseState, show_number: bool) {
     if let Some(entry) = database.current() {
-        boxed().modifier(Modifier::new().fill_max_size()).children(move || {
-            database_detail_content(entry, database, show_number);
-        });
+        boxed()
+            .modifier(Modifier::new().fill_max_size())
+            .children(move || {
+                database_detail_content(entry, database, show_number);
+            });
     } else {
-        boxed().modifier(Modifier::new().fill_max_size()).alignment(Alignment::Center)
+        boxed()
+            .modifier(Modifier::new().fill_max_size())
+            .alignment(Alignment::Center)
             .children(|| {
-                text("Select an entry to see details.")
-                    .color(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.on_surface_variant));
+                text("Select an entry to see details.").color(
+                    compost_ui::use_context::<MaterialTheme>()
+                        .expect("Poké Material theme")
+                        .with(|theme| theme.color_scheme.on_surface_variant),
+                );
             });
     }
 }
@@ -1826,7 +2239,9 @@ fn database_detail_content(entry: DatabaseEntry, database: PokeDatabaseState, sh
     let key = (entry.kind, entry.name);
     let detail = compost_ui::remember_with_key(key, || DatabaseDetailState::Loading);
     compost_ui::launch(key, async move {
-        database.detail_scroll.with_mut(|scroll| scroll.set_scroll_position(compost_ui::PxPosition::ZERO));
+        database
+            .detail_scroll
+            .with_mut(|scroll| scroll.set_scroll_position(compost_ui::PxPosition::ZERO));
         detail.set(match find_entry(entry.kind, entry.name) {
             Some(entry) => DatabaseDetailState::Loaded(entry),
             None => DatabaseDetailState::Failed("Entry is unavailable."),
@@ -1838,14 +2253,24 @@ fn database_detail_content(entry: DatabaseEntry, database: PokeDatabaseState, sh
         .children(move || {
             if let Some(label) = stamp {
                 regulation_stamp(label.to_ascii_lowercase()).modifier(
-                    Modifier::new().align(Alignment::TopEnd).offset(Dp(70.0), Dp(-30.0))
-                        .size(Dp(360.0), Dp(360.0)).alpha(0.09),
+                    Modifier::new()
+                        .align(Alignment::TopEnd)
+                        .offset(Dp(70.0), Dp(-30.0))
+                        .size(Dp(360.0), Dp(360.0))
+                        .alpha(0.09),
                 );
             }
             column()
                 .modifier(compost_compose_lib::middle_click_auto_scroll(
-                    Modifier::new().fill_max_size().vertical_scroll(database.detail_scroll)
-                        .padding(compost_ui::Insets::new(Dp::ZERO, Dp::ZERO, Dp(12.0), Dp::ZERO)),
+                    Modifier::new()
+                        .fill_max_size()
+                        .vertical_scroll(database.detail_scroll)
+                        .padding(compost_ui::Insets::new(
+                            Dp::ZERO,
+                            Dp::ZERO,
+                            Dp(12.0),
+                            Dp::ZERO,
+                        )),
                     database.detail_scroll,
                 ))
                 .children(move || match detail.get() {
@@ -1853,7 +2278,11 @@ fn database_detail_content(entry: DatabaseEntry, database: PokeDatabaseState, sh
                         database_loading_box("Loading…");
                     }
                     DatabaseDetailState::Failed(message) => {
-                        text(format!("Failed to load: {message}")).color(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.error));
+                        text(format!("Failed to load: {message}")).color(
+                            compost_ui::use_context::<MaterialTheme>()
+                                .expect("Poké Material theme")
+                                .with(|theme| theme.color_scheme.error),
+                        );
                     }
                     DatabaseDetailState::Loaded(loaded) => {
                         compost_ui::key(key, || {
@@ -1871,13 +2300,19 @@ fn database_detail_content(entry: DatabaseEntry, database: PokeDatabaseState, sh
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn database_loading_box(#[prop(into)] label: String) {
-    row().modifier(Modifier::new().padding_all(Dp(8.0)))
+    row()
+        .modifier(Modifier::new().padding_all(Dp(8.0)))
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
             compost_components::md3::progress::circular_progress_indicator()
-                .diameter(Dp(16.0)).stroke_width(Dp(2.0));
+                .diameter(Dp(16.0))
+                .stroke_width(Dp(2.0));
             spacer().modifier(Modifier::new().width(Dp(8.0)));
-            text(label.clone()).style(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.body_small));
+            text(label.clone()).style(
+                compost_ui::use_context::<MaterialTheme>()
+                    .expect("Poké Material theme")
+                    .with(|theme| theme.typography.body_small),
+            );
         });
 }
 
@@ -1895,13 +2330,13 @@ fn regulation_stamp(label: String, modifier: Option<Modifier>, ink: Option<Color
     compost_ui::geometry::rotated_box(-9.0)
         .modifier(modifier.unwrap_or_default())
         .child(move || {
-            image().painter(artwork).modifier(
-                Modifier::new().fill_max_size().semantics(SemanticsArgs {
+            image()
+                .painter(artwork)
+                .modifier(Modifier::new().fill_max_size().semantics(SemanticsArgs {
                     role: Some(compost_ui::accesskit::Role::Image),
                     label: Some(description.clone()),
                     ..Default::default()
-                }),
-            );
+                }));
             let label = label.clone();
             canvas(move |scope: DrawScope| {
                 let probe = measurer
@@ -1935,7 +2370,9 @@ fn affinity_badge(#[prop(into)] affinity: String) {
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn detail_section_title(#[prop(into)] label: String) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let mut style = theme.typography.title_medium;
     style.font_weight = 600;
     text(label)
@@ -1952,7 +2389,9 @@ fn detail_section_title(#[prop(into)] label: String) {
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn usage_percent(percent: f64) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     text(format!("{:.0}%", percent.round()))
         .style(theme.typography.label_small)
         .color(theme.color_scheme.on_surface_variant);
@@ -1965,7 +2404,9 @@ fn database_usage_headline(
     #[prop(into)] format: String,
     #[prop(into)] month: String,
 ) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let mut style = theme.typography.label_medium;
     style.font_weight = 600;
     let usage = if percent > 0.0 && percent < 0.05 {
@@ -1973,11 +2414,22 @@ fn database_usage_headline(
     } else {
         format!("{:.1}% usage", (percent * 10.0).round() / 10.0)
     };
-    let label = format.match_indices("reg")
+    let label = format
+        .match_indices("reg")
         .find_map(|(index, _)| {
             let suffix = &format[index + 3..];
-            (!suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
-                .then(|| suffix.to_ascii_uppercase().chars().map(|c| c.to_string()).collect::<Vec<_>>().join("-"))
+            (!suffix.is_empty()
+                && suffix
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
+            .then(|| {
+                suffix
+                    .to_ascii_uppercase()
+                    .chars()
+                    .map(|c| c.to_string())
+                    .collect::<Vec<_>>()
+                    .join("-")
+            })
         })
         .map_or_else(|| format.clone(), |reg| format!("Reg {reg}"));
     text(format!("{usage} · {label} {month}"))
@@ -1990,20 +2442,25 @@ fn database_usage_headline(
 fn alternate_form_button(alternate: DatabaseEntry, database: PokeDatabaseState) {
     use compost_ui::{modifier::CursorModifierExt as _, winit::window::CursorIcon};
 
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let interaction = remember(InteractionState::new);
     let ripple = remember(RippleState::new);
     row()
-        .modifier(Modifier::new().clip_shape(badges::rounded(8.0))
-            .background(theme.color_scheme.surface_variant)
-            .clickable(material_click_args(
-                compost_ui::Callback::new(move || database.navigate_to(alternate)),
-                interaction,
-                ripple,
-            ))
-            .ripple_indication(interaction, ripple, theme.color_scheme.on_surface)
-            .hover_cursor_icon(CursorIcon::Pointer)
-            .padding_symmetric(Dp(8.0), Dp(2.0)))
+        .modifier(
+            Modifier::new()
+                .clip_shape(badges::rounded(8.0))
+                .background(theme.color_scheme.surface_variant)
+                .clickable(material_click_args(
+                    compost_ui::Callback::new(move || database.navigate_to(alternate)),
+                    interaction,
+                    ripple,
+                ))
+                .ripple_indication(interaction, ripple, theme.color_scheme.on_surface)
+                .hover_cursor_icon(CursorIcon::Pointer)
+                .padding_symmetric(Dp(8.0), Dp(2.0)),
+        )
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
             database_sprite(alternate, Dp(22.0));
@@ -2039,7 +2496,9 @@ fn database_collapsible_section_header(
     use compost_foundation::modifier::ClickableArgs;
     use compost_ui::{modifier::CursorModifierExt as _, winit::window::CursorIcon};
 
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let accent = theme.color_scheme.primary;
     let mut title_style = theme.typography.title_medium;
     title_style.font_weight = 600;
@@ -2047,11 +2506,18 @@ fn database_collapsible_section_header(
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .modifier(
-            Modifier::new().clickable(ClickableArgs {
-                on_click: on_toggle,
-                ..Default::default()
-            }).hover_cursor_icon(CursorIcon::Pointer)
-                .padding(compost_ui::Insets::new(Dp::ZERO, Dp(14.0), Dp::ZERO, Dp(6.0))),
+            Modifier::new()
+                .clickable(ClickableArgs {
+                    on_click: on_toggle,
+                    ..Default::default()
+                })
+                .hover_cursor_icon(CursorIcon::Pointer)
+                .padding(compost_ui::Insets::new(
+                    Dp::ZERO,
+                    Dp(14.0),
+                    Dp::ZERO,
+                    Dp(6.0),
+                )),
         )
         .children(move || {
             text(title.clone()).style(title_style).color(accent);
@@ -2071,7 +2537,8 @@ fn database_collapsible_section_header(
 fn database_stat_bars(entry: DatabaseEntry) {
     column().item_spacing(Dp(4.0)).children(move || {
         for (label, stat) in ["HP", "Atk", "Def", "Sp.Atk", "Sp.Def", "Speed"]
-            .into_iter().zip(entry.stats)
+            .into_iter()
+            .zip(entry.stats)
         {
             database_stat_row(label, stat);
         }
@@ -2090,16 +2557,29 @@ fn database_stats_peek(entry: DatabaseEntry, on_expand: compost_ui::Callback) {
     let ripple = remember(RippleState::new);
     boxed()
         .alignment(Alignment::Center)
-        .modifier(Modifier::new()
-            .fill_max_width().height(Dp(44.0)).clip_to_bounds()
-            .vertical_alpha_mask(0.2, 0.9)
-            .clickable(material_click_args(on_expand, interaction, ripple))
-            .ripple_indication(interaction, ripple, compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.on_surface))
-            .hover_cursor_icon(CursorIcon::Pointer))
+        .modifier(
+            Modifier::new()
+                .fill_max_width()
+                .height(Dp(44.0))
+                .clip_to_bounds()
+                .vertical_alpha_mask(0.2, 0.9)
+                .clickable(material_click_args(on_expand, interaction, ripple))
+                .ripple_indication(
+                    interaction,
+                    ripple,
+                    compost_ui::use_context::<MaterialTheme>()
+                        .expect("Poké Material theme")
+                        .with(|theme| theme.color_scheme.on_surface),
+                )
+                .hover_cursor_icon(CursorIcon::Pointer),
+        )
         .children(move || {
             column()
-                .modifier(Modifier::new().wrap_content_height(Alignment::Center, true)
-                    .offset(Dp::ZERO, Dp(-2.0)))
+                .modifier(
+                    Modifier::new()
+                        .wrap_content_height(Alignment::Center, true)
+                        .offset(Dp::ZERO, Dp(-2.0)),
+                )
                 .item_spacing(Dp(4.0))
                 .children(move || {
                     database_stat_row("Sp.Def", entry.stats[4]);
@@ -2112,43 +2592,64 @@ fn database_stats_peek(entry: DatabaseEntry, on_expand: compost_ui::Callback) {
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn database_stat_total(total: u16) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let mut bold = theme.typography.body_medium;
     bold.font_weight = 700;
-    row().cross_axis_alignment(CrossAxisAlignment::Center).children(move || {
-        text("Total").modifier(Modifier::new().width(Dp(56.0))).text_align(TextAlign::End).style(bold);
-        spacer().modifier(Modifier::new().width(Dp(10.0)));
-        text(total.to_string()).style(bold.clone());
-    });
+    row()
+        .cross_axis_alignment(CrossAxisAlignment::Center)
+        .children(move || {
+            text("Total")
+                .modifier(Modifier::new().width(Dp(56.0)))
+                .text_align(TextAlign::End)
+                .style(bold);
+            spacer().modifier(Modifier::new().width(Dp(10.0)));
+            text(total.to_string()).style(bold.clone());
+        });
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn database_stat_weight(hectograms: u16) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let style = theme.typography.body_medium;
     let color = theme.color_scheme.on_surface_variant;
     let pounds = f64::from(hectograms) / 10.0 * 2.20462;
-    row().cross_axis_alignment(CrossAxisAlignment::Center).children(move || {
-        text("Weight").modifier(Modifier::new().width(Dp(56.0)))
-            .text_align(TextAlign::End).style(style).color(color);
-        spacer().modifier(Modifier::new().width(Dp(10.0)));
-        text(format!("{pounds:.1} lbs.")).style(style.clone()).color(color);
-    });
+    row()
+        .cross_axis_alignment(CrossAxisAlignment::Center)
+        .children(move || {
+            text("Weight")
+                .modifier(Modifier::new().width(Dp(56.0)))
+                .text_align(TextAlign::End)
+                .style(style)
+                .color(color);
+            spacer().modifier(Modifier::new().width(Dp(10.0)));
+            text(format!("{pounds:.1} lbs."))
+                .style(style.clone())
+                .color(color);
+        });
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn database_stat_row(#[prop(into)] label: String, value: u16) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let body = theme.typography.body_medium;
     let mut bold = body.clone();
     bold.font_weight = 700;
     row()
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
-            text(label.clone()).modifier(Modifier::new().width(Dp(56.0)))
-                .text_align(TextAlign::End).style(body).color(theme.color_scheme.on_surface_variant);
+            text(label.clone())
+                .modifier(Modifier::new().width(Dp(56.0)))
+                .text_align(TextAlign::End)
+                .style(body)
+                .color(theme.color_scheme.on_surface_variant);
             spacer().modifier(Modifier::new().width(Dp(10.0)));
             text(value.to_string())
                 .style(bold.clone())
@@ -2160,11 +2661,21 @@ fn database_stat_row(#[prop(into)] label: String, value: u16) {
             let fill = poke_stat_color(value);
             spacer().modifier(Modifier::new().width(Dp(8.0)));
             boxed()
-                .modifier(Modifier::new().weight(1.0).height(Dp(10.0))
-                    .clip_shape(shape).background(theme.color_scheme.surface_variant.with_alpha(0.4)))
+                .modifier(
+                    Modifier::new()
+                        .weight(1.0)
+                        .height(Dp(10.0))
+                        .clip_shape(shape)
+                        .background(theme.color_scheme.surface_variant.with_alpha(0.4)),
+                )
                 .children(move || {
-                    boxed().modifier(Modifier::new().fill_max_width_fraction(fraction)
-                        .fill_max_height().clip_shape(shape).background(fill));
+                    boxed().modifier(
+                        Modifier::new()
+                            .fill_max_width_fraction(fraction)
+                            .fill_max_height()
+                            .clip_shape(shape)
+                            .background(fill),
+                    );
                 });
         });
 }
@@ -2195,7 +2706,13 @@ fn database_move_ref(entry: DatabaseEntry, on_navigate: compost_ui::CallbackWith
         move_pill(entry.name, entry.affinity, entry.damage_class).modifier(
             Modifier::new()
                 .clickable(args)
-                .ripple_indication(interaction, ripple, compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.on_surface))
+                .ripple_indication(
+                    interaction,
+                    ripple,
+                    compost_ui::use_context::<MaterialTheme>()
+                        .expect("Poké Material theme")
+                        .with(|theme| theme.color_scheme.on_surface),
+                )
                 .hover_cursor_icon(CursorIcon::Pointer),
         );
     });
@@ -2203,10 +2720,17 @@ fn database_move_ref(entry: DatabaseEntry, on_navigate: compost_ui::CallbackWith
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn database_pokemon_ref_chip(entry: DatabaseEntry, on_navigate: compost_ui::CallbackWith<DatabaseEntry>) {
+fn database_pokemon_ref_chip(
+    entry: DatabaseEntry,
+    on_navigate: compost_ui::CallbackWith<DatabaseEntry>,
+) {
     database_reference_row(entry, on_navigate, move || {
-        let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
-        text(entry.name).style(theme.typography.body_medium).color(theme.color_scheme.primary);
+        let theme = compost_ui::use_context::<MaterialTheme>()
+            .expect("Poké Material theme")
+            .get();
+        text(entry.name)
+            .style(theme.typography.body_medium)
+            .color(theme.color_scheme.primary);
         if !entry.affinity.is_empty() {
             spacer().modifier(Modifier::new().width(Dp(4.0)));
             type_icon_group(entry.affinity);
@@ -2216,12 +2740,22 @@ fn database_pokemon_ref_chip(entry: DatabaseEntry, on_navigate: compost_ui::Call
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn database_ability_ref_chip(entry: DatabaseEntry, hidden: bool, on_navigate: compost_ui::CallbackWith<DatabaseEntry>) {
+fn database_ability_ref_chip(
+    entry: DatabaseEntry,
+    hidden: bool,
+    on_navigate: compost_ui::CallbackWith<DatabaseEntry>,
+) {
     database_reference_row(entry, on_navigate, move || {
-        let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
-        text(entry.name).style(theme.typography.body_medium).color(theme.color_scheme.primary);
+        let theme = compost_ui::use_context::<MaterialTheme>()
+            .expect("Poké Material theme")
+            .get();
+        text(entry.name)
+            .style(theme.typography.body_medium)
+            .color(theme.color_scheme.primary);
         if hidden {
-            text(" (hidden)").style(theme.typography.label_small).color(srgb(0x80, 0x86, 0x9b));
+            text(" (hidden)")
+                .style(theme.typography.label_small)
+                .color(srgb(0x80, 0x86, 0x9b));
         }
     });
 }
@@ -2235,7 +2769,9 @@ fn database_reference_row(
 ) {
     use compost_ui::{modifier::CursorModifierExt as _, winit::window::CursorIcon};
 
-    let scheme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.clone());
+    let scheme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.color_scheme.clone());
     let shape = badges::rounded(8.0);
     entry_tooltip(entry, move || {
         let interaction = remember(InteractionState::new);
@@ -2248,7 +2784,8 @@ fn database_reference_row(
         );
         row()
             .modifier(
-                Modifier::new().clip_shape(shape)
+                Modifier::new()
+                    .clip_shape(shape)
                     .background_with_shape(scheme.surface_variant, shape)
                     .clickable(args)
                     .ripple_indication(interaction, ripple, scheme.on_surface)
@@ -2286,7 +2823,10 @@ struct PokemonDetailReferences {
 
 #[cfg(feature = "workflow-comparisons")]
 const ABOMASNOW_REFERENCES: PokemonDetailReferences = PokemonDetailReferences {
-    abilities: &[("Snow Warning", false, Some(100.0)), ("Soundproof", true, None)],
+    abilities: &[
+        ("Snow Warning", false, Some(100.0)),
+        ("Soundproof", true, None),
+    ],
     top_moves: &ABOMASNOW_TOP_MOVES,
     remaining_usage_moves: badges::ABOMASNOW_OTHER_MOVES,
     learned_moves: &[],
@@ -2298,10 +2838,18 @@ fn pokemon_fixture_relations(entry: DatabaseEntry, kind: usize) -> Vec<&'static 
         return Vec::new();
     };
     match kind {
-        2 => references.top_moves.iter().map(|(name, _)| *name)
+        2 => references
+            .top_moves
+            .iter()
+            .map(|(name, _)| *name)
             .chain(references.remaining_usage_moves.iter().copied())
-            .chain(references.learned_moves.iter().copied()).collect(),
-        3 => references.abilities.iter().map(|(name, _, _)| *name).collect(),
+            .chain(references.learned_moves.iter().copied())
+            .collect(),
+        3 => references
+            .abilities
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -2311,28 +2859,44 @@ fn indexed_pokemon_relations(entry: DatabaseEntry, kind: usize) -> &'static [&'s
     use std::collections::HashMap;
 
     static MOVES: LazyLock<HashMap<u16, Vec<&str>>> = LazyLock::new(|| {
-        include_str!("../assets/halp/learnsets.tsv").lines().map(|line| {
-            let (sid, moves) = line.split_once('\t').expect("bundled species learnset");
-            (sid.parse().expect("bundled species number"), moves.split('|').filter(|v| !v.is_empty()).collect())
-        }).collect()
+        include_str!("../assets/halp/learnsets.tsv")
+            .lines()
+            .map(|line| {
+                let (sid, moves) = line.split_once('\t').expect("bundled species learnset");
+                (
+                    sid.parse().expect("bundled species number"),
+                    moves.split('|').filter(|v| !v.is_empty()).collect(),
+                )
+            })
+            .collect()
     });
     static ABILITIES: LazyLock<HashMap<&str, Vec<&str>>> = LazyLock::new(|| {
-        include_str!("../assets/halp/form-abilities.tsv").lines().map(|line| {
-            let (form, abilities) = line.split_once('\t').expect("bundled form abilities");
-            (form, abilities.split('|').filter(|v| !v.is_empty()).collect())
-        }).collect()
+        include_str!("../assets/halp/form-abilities.tsv")
+            .lines()
+            .map(|line| {
+                let (form, abilities) = line.split_once('\t').expect("bundled form abilities");
+                (
+                    form,
+                    abilities.split('|').filter(|v| !v.is_empty()).collect(),
+                )
+            })
+            .collect()
     });
     match kind {
         2 => MOVES.get(&entry.id),
         3 => ABILITIES.get(entry.name),
         _ => None,
-    }.map(Vec::as_slice).unwrap_or_default()
+    }
+    .map(Vec::as_slice)
+    .unwrap_or_default()
 }
 
 #[cfg(feature = "workflow-comparisons")]
 fn indexed_hidden_ability(name: &str) -> bool {
     static HIDDEN: LazyLock<std::collections::HashSet<&str>> = LazyLock::new(|| {
-        include_str!("../assets/halp/hidden-abilities.txt").lines().collect()
+        include_str!("../assets/halp/hidden-abilities.txt")
+            .lines()
+            .collect()
     });
     HIDDEN.contains(name)
 }
@@ -2343,7 +2907,11 @@ fn referenced_pokemon_fixture(entry: DatabaseEntry) -> Option<Vec<DatabaseEntry>
         static HOLDERS: LazyLock<std::collections::HashMap<&str, Vec<DatabaseEntry>>> =
             LazyLock::new(|| {
                 let mut holders = std::collections::HashMap::<_, Vec<_>>::new();
-                for pokemon in DATABASE_ENTRIES.iter().copied().filter(|entry| entry.kind == 1) {
+                for pokemon in DATABASE_ENTRIES
+                    .iter()
+                    .copied()
+                    .filter(|entry| entry.kind == 1)
+                {
                     for &ability in indexed_pokemon_relations(pokemon, 3) {
                         holders.entry(ability).or_default().push(pokemon);
                     }
@@ -2356,11 +2924,16 @@ fn referenced_pokemon_fixture(entry: DatabaseEntry) -> Option<Vec<DatabaseEntry>
         return None;
     }
     let name = poke_search::name_key(entry.name);
-    let pokemon: Vec<_> = DATABASE_ENTRIES.iter().copied().filter(|pokemon| {
-        pokemon.kind == 1
-            && pokemon_fixture_relations(*pokemon, entry.kind).into_iter()
-                .any(|candidate| poke_search::name_key(candidate) == name)
-    }).collect();
+    let pokemon: Vec<_> = DATABASE_ENTRIES
+        .iter()
+        .copied()
+        .filter(|pokemon| {
+            pokemon.kind == 1
+                && pokemon_fixture_relations(*pokemon, entry.kind)
+                    .into_iter()
+                    .any(|candidate| poke_search::name_key(candidate) == name)
+        })
+        .collect();
     (!pokemon.is_empty()).then_some(pokemon)
 }
 
@@ -2378,33 +2951,46 @@ fn cached_pokemon_references(entry: DatabaseEntry) -> Option<PokemonDetailRefere
         abilities: Vec<(&'static str, bool, Option<f64>)>,
         moves: Vec<&'static str>,
     }
-    static FIXTURES: LazyLock<std::collections::HashMap<&'static str, References>> = LazyLock::new(|| {
-        let mut fixtures = std::collections::HashMap::<_, References>::new();
-        let references = fixtures.entry("Abomasnow").or_default();
-        references.moves.extend(ABOMASNOW_TOP_MOVES.iter().map(|(name, _)| *name));
-        references.moves.extend_from_slice(badges::ABOMASNOW_OTHER_MOVES);
-        for &(name, ability, _, _, moves) in WINNING_TEAM.iter().chain(&RUNNER_UP_TEAM) {
-            let references = fixtures.entry(name).or_default();
-            if let Some((_, ability)) = ability.split_once(" · ") {
-                let slot = (ability, false, None);
-                if !references.abilities.contains(&slot) { references.abilities.push(slot); }
+    static FIXTURES: LazyLock<std::collections::HashMap<&'static str, References>> =
+        LazyLock::new(|| {
+            let mut fixtures = std::collections::HashMap::<_, References>::new();
+            let references = fixtures.entry("Abomasnow").or_default();
+            references
+                .moves
+                .extend(ABOMASNOW_TOP_MOVES.iter().map(|(name, _)| *name));
+            references
+                .moves
+                .extend_from_slice(badges::ABOMASNOW_OTHER_MOVES);
+            for &(name, ability, _, _, moves) in WINNING_TEAM.iter().chain(&RUNNER_UP_TEAM) {
+                let references = fixtures.entry(name).or_default();
+                if let Some((_, ability)) = ability.split_once(" · ") {
+                    let slot = (ability, false, None);
+                    if !references.abilities.contains(&slot) {
+                        references.abilities.push(slot);
+                    }
+                }
+                for name in moves {
+                    if !references.moves.contains(&name) {
+                        references.moves.push(name);
+                    }
+                }
             }
-            for name in moves {
-                if !references.moves.contains(&name) { references.moves.push(name); }
-            }
-        }
-        fixtures
-    });
+            fixtures
+        });
     let own = FIXTURES.get(entry.name);
-    let base = entry.sort_name.split_once(" (").filter(|(_, form)| {
-        form.starts_with("Mega") || form.starts_with("Primal")
-    }).and_then(|(base, _)| FIXTURES.get(base));
+    let base = entry
+        .sort_name
+        .split_once(" (")
+        .filter(|(_, form)| form.starts_with("Mega") || form.starts_with("Primal"))
+        .and_then(|(base, _)| FIXTURES.get(base));
     if entry.name == "Abomasnow" {
         Some(ABOMASNOW_REFERENCES)
     } else if own.is_some() || base.is_some() {
         Some(PokemonDetailReferences {
             abilities: own.map_or(&[][..], |references| references.abilities.as_slice()),
-            learned_moves: base.filter(|references| !references.moves.is_empty()).or(own)
+            learned_moves: base
+                .filter(|references| !references.moves.is_empty())
+                .or(own)
                 .map_or(&[][..], |references| references.moves.as_slice()),
             ..Default::default()
         })
@@ -2419,14 +3005,20 @@ fn pokemon_detail_fixture(entry: DatabaseEntry) -> Option<PokemonDetailPresentat
         return None;
     }
     Some(PokemonDetailPresentation {
-        usage: entry.usage_pct().map(|pct| (pct, "gen9championsvgc2026regmc", "2026-11")),
+        usage: entry
+            .usage_pct()
+            .map(|pct| (pct, "gen9championsvgc2026regmc", "2026-11")),
         references: Some(pokemon_usage::detail_references(entry)),
     })
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn database_pokemon_chip_list(#[prop(into)] title: String, pokemon: Vec<DatabaseEntry>, database: PokeDatabaseState) {
+fn database_pokemon_chip_list(
+    #[prop(into)] title: String,
+    pokemon: Vec<DatabaseEntry>,
+    database: PokeDatabaseState,
+) {
     if pokemon.is_empty() {
         return;
     }
@@ -2436,42 +3028,75 @@ fn database_pokemon_chip_list(#[prop(into)] title: String, pokemon: Vec<Database
         let mut sorted = pokemon.clone();
         sorted.sort_by_key(|entry| entry.sort_name);
         sorted
-    }).get();
-    let in_scope = compost_ui::remember_with_key((
-        &sorted, generation.included(), generation.excluded(), regulation.included(), regulation.excluded(),
-    ), || {
-        sorted.iter().copied().filter(|entry| pokemon_passes_dropdown(*entry, &generation, &regulation)).collect::<Vec<_>>()
-    }).get();
+    })
+    .get();
+    let in_scope = compost_ui::remember_with_key(
+        (
+            &sorted,
+            generation.included(),
+            generation.excluded(),
+            regulation.included(),
+            regulation.excluded(),
+        ),
+        || {
+            sorted
+                .iter()
+                .copied()
+                .filter(|entry| pokemon_passes_dropdown(*entry, &generation, &regulation))
+                .collect::<Vec<_>>()
+        },
+    )
+    .get();
     let expanded = compost_ui::remember_with_key(
-        (&pokemon, generation.included(), generation.excluded(), regulation.included(), regulation.excluded()),
+        (
+            &pokemon,
+            generation.included(),
+            generation.excluded(),
+            regulation.included(),
+            regulation.excluded(),
+        ),
         || false,
     );
     let visible_count = in_scope.len();
     let remaining = sorted.len() - visible_count;
     let visible = if expanded.get() { sorted } else { in_scope };
     detail_section_title(format!("{title} ({visible_count})"));
-    flow_row().item_spacing(Dp(6.0)).line_spacing(Dp(6.0)).children(move || {
-        for &entry in &visible {
-            database_pokemon_ref_chip(entry, move |entry| database.navigate_to(entry));
-        }
-    });
+    flow_row()
+        .item_spacing(Dp(6.0))
+        .line_spacing(Dp(6.0))
+        .children(move || {
+            for &entry in &visible {
+                database_pokemon_ref_chip(entry, move |entry| database.navigate_to(entry));
+            }
+        });
     if remaining != 0 {
         spacer().modifier(Modifier::new().height(Dp(6.0)));
-        let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
-        let label = if expanded.get() { "show less".to_owned() } else { format!("more ({remaining})…") };
+        let theme = compost_ui::use_context::<MaterialTheme>()
+            .expect("Poké Material theme")
+            .get();
+        let label = if expanded.get() {
+            "show less".to_owned()
+        } else {
+            format!("more ({remaining})…")
+        };
         let interaction = remember(InteractionState::new);
         let ripple = remember(RippleState::new);
         text(label)
             .style(theme.typography.label_large)
             .color(theme.color_scheme.primary)
-            .modifier(Modifier::new().clip_shape(badges::rounded(4.0))
-                .clickable(material_click_args(
-                    compost_ui::Callback::new(move || expanded.with_mut(|value| *value = !*value)),
-                    interaction,
-                    ripple,
-                ))
-                .ripple_indication(interaction, ripple, theme.color_scheme.on_surface)
-                .padding_symmetric(Dp(4.0), Dp(2.0)));
+            .modifier(
+                Modifier::new()
+                    .clip_shape(badges::rounded(4.0))
+                    .clickable(material_click_args(
+                        compost_ui::Callback::new(move || {
+                            expanded.with_mut(|value| *value = !*value)
+                        }),
+                        interaction,
+                        ripple,
+                    ))
+                    .ripple_indication(interaction, ripple, theme.color_scheme.on_surface)
+                    .padding_symmetric(Dp(4.0), Dp(2.0)),
+            );
     }
 }
 
@@ -2485,7 +3110,12 @@ fn database_non_pokemon_detail(
 ) {
     database_detail_title(entry.name);
     if entry.kind == 2 {
-        database_move_detail(entry, move_stats.unwrap_or_default(), database, referenced_pokemon);
+        database_move_detail(
+            entry,
+            move_stats.unwrap_or_default(),
+            database,
+            referenced_pokemon,
+        );
     } else {
         database_ability_detail(entry, database, referenced_pokemon);
     }
@@ -2494,12 +3124,23 @@ fn database_non_pokemon_detail(
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn database_detail_title(#[prop(into)] name: String) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let mut title_style = theme.typography.headline_small;
     title_style.font_weight = 700;
-    text(name).style(title_style).modifier(Modifier::new().fill_max_width().padding(
-        compost_ui::Insets::new(Dp::ZERO, Dp::ZERO, Dp(8.0), Dp(4.0)),
-    ));
+    text(name)
+        .style(title_style)
+        .modifier(
+            Modifier::new()
+                .fill_max_width()
+                .padding(compost_ui::Insets::new(
+                    Dp::ZERO,
+                    Dp::ZERO,
+                    Dp(8.0),
+                    Dp(4.0),
+                )),
+        );
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -2564,21 +3205,24 @@ impl MoveDetailStats {
     }
 
     fn classification_labels(&self) -> Vec<&'static str> {
-        self.flags.split(',').filter_map(|flag| {
-            Some(match flag {
-                "contact" => "Contact",
-                "sound" => "Sound-Based",
-                "bullet" => "Ball & Bomb",
-                "punch" => "Punch",
-                "bite" => "Biting",
-                "pulse" => "Pulse",
-                "powder" => "Powder",
-                "dance" => "Dance",
-                "slicing" => "Slicing",
-                "wind" => "Wind",
-                _ => return None,
+        self.flags
+            .split(',')
+            .filter_map(|flag| {
+                Some(match flag {
+                    "contact" => "Contact",
+                    "sound" => "Sound-Based",
+                    "bullet" => "Ball & Bomb",
+                    "punch" => "Punch",
+                    "bite" => "Biting",
+                    "pulse" => "Pulse",
+                    "powder" => "Powder",
+                    "dance" => "Dance",
+                    "slicing" => "Slicing",
+                    "wind" => "Wind",
+                    _ => return None,
+                })
             })
-        }).collect()
+            .collect()
     }
 }
 
@@ -2591,12 +3235,15 @@ fn database_move_detail(
     learned_by: Vec<DatabaseEntry>,
 ) {
     spacer().modifier(Modifier::new().height(Dp(4.0)));
-    row().cross_axis_alignment(CrossAxisAlignment::Center).item_spacing(Dp(8.0)).children(move || {
-        if !entry.affinity.is_empty() {
-            badges::type_badge(entry.affinity);
-        }
-        badges::category_pill(entry.damage_class);
-    });
+    row()
+        .cross_axis_alignment(CrossAxisAlignment::Center)
+        .item_spacing(Dp(8.0))
+        .children(move || {
+            if !entry.affinity.is_empty() {
+                badges::type_badge(entry.affinity);
+            }
+            badges::category_pill(entry.damage_class);
+        });
     spacer().modifier(Modifier::new().height(Dp(10.0)));
     database_move_stats_row(stats, Dp(24.0), false);
     if let Some(range) = stats.range_label() {
@@ -2606,23 +3253,36 @@ fn database_move_detail(
     let classifications = stats.classification_labels();
     if !classifications.is_empty() {
         spacer().modifier(Modifier::new().height(Dp(10.0)));
-        flow_row().item_spacing(Dp(6.0)).line_spacing(Dp(6.0)).children(move || {
-            for label in &classifications {
-                database_classification_pill(*label);
-            }
-        });
+        flow_row()
+            .item_spacing(Dp(6.0))
+            .line_spacing(Dp(6.0))
+            .children(move || {
+                for label in &classifications {
+                    database_classification_pill(*label);
+                }
+            });
     }
     if !entry.effect.is_empty() {
         spacer().modifier(Modifier::new().height(Dp(12.0)));
-        text(entry.effect).style(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.body_medium));
+        text(entry.effect).style(
+            compost_ui::use_context::<MaterialTheme>()
+                .expect("Poké Material theme")
+                .with(|theme| theme.typography.body_medium),
+        );
     }
     database_pokemon_chip_list("Learned by", learned_by, database);
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn database_ability_detail(entry: DatabaseEntry, database: PokeDatabaseState, pokemon: Vec<DatabaseEntry>) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+fn database_ability_detail(
+    entry: DatabaseEntry,
+    database: PokeDatabaseState,
+    pokemon: Vec<DatabaseEntry>,
+) {
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     spacer().modifier(Modifier::new().height(Dp(4.0)));
     if entry.effect.is_empty() {
         text("No effect text available.").color(theme.color_scheme.on_surface_variant);
@@ -2636,9 +3296,27 @@ fn database_ability_detail(entry: DatabaseEntry, database: PokeDatabaseState, po
 #[compost]
 fn database_move_stats_row(stats: MoveDetailStats, spacing: Dp, compact: bool) {
     row().item_spacing(spacing).children(move || {
-        database_inline_stat("Power", stats.power.map_or_else(|| "—".into(), |value| value.to_string())).compact(compact);
-        database_inline_stat("Accuracy", stats.accuracy.map_or_else(|| "—".into(), |value| format!("{value}%"))).compact(compact);
-        database_inline_stat("PP", stats.pp.map_or_else(|| "—".into(), |value| value.to_string())).compact(compact);
+        database_inline_stat(
+            "Power",
+            stats
+                .power
+                .map_or_else(|| "—".into(), |value| value.to_string()),
+        )
+        .compact(compact);
+        database_inline_stat(
+            "Accuracy",
+            stats
+                .accuracy
+                .map_or_else(|| "—".into(), |value| format!("{value}%")),
+        )
+        .compact(compact);
+        database_inline_stat(
+            "PP",
+            stats
+                .pp
+                .map_or_else(|| "—".into(), |value| value.to_string()),
+        )
+        .compact(compact);
         if stats.priority != 0 {
             database_inline_stat("Priority", format!("{:+}", stats.priority)).compact(compact);
         }
@@ -2646,28 +3324,46 @@ fn database_move_stats_row(stats: MoveDetailStats, spacing: Dp, compact: bool) {
 }
 
 #[compost]
-fn database_inline_stat(#[prop(into)] label: String, #[prop(into)] value: String, compact: Option<bool>) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
-    let mut value_style = if compact.unwrap_or(false) { theme.typography.body_medium } else { theme.typography.body_large };
+fn database_inline_stat(
+    #[prop(into)] label: String,
+    #[prop(into)] value: String,
+    compact: Option<bool>,
+) {
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
+    let mut value_style = if compact.unwrap_or(false) {
+        theme.typography.body_medium
+    } else {
+        theme.typography.body_large
+    };
     value_style.font_weight = 700;
     column().children(move || {
-        text(label.clone()).style(theme.typography.label_small.clone()).color(theme.color_scheme.on_surface_variant);
+        text(label.clone())
+            .style(theme.typography.label_small.clone())
+            .color(theme.color_scheme.on_surface_variant);
         text(value.clone()).style(value_style.clone());
     });
 }
 
 #[compost]
 fn database_classification_pill(#[prop(into)] label: String) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let color = theme.color_scheme.on_surface_variant;
     let shape = compost_foundation::shape_def::Shape::CAPSULE;
     boxed()
-        .modifier(Modifier::new()
-            .clip_shape(shape)
-            .border_with_shape(Dp(1.0), color.with_alpha(0.5), shape)
-            .padding_symmetric(Dp(10.0), Dp(3.0)))
+        .modifier(
+            Modifier::new()
+                .clip_shape(shape)
+                .border_with_shape(Dp(1.0), color.with_alpha(0.5), shape)
+                .padding_symmetric(Dp(10.0), Dp(3.0)),
+        )
         .children(move || {
-            text(label.clone()).style(theme.typography.label_medium.clone()).color(color);
+            text(label.clone())
+                .style(theme.typography.label_medium.clone())
+                .color(color);
         });
 }
 
@@ -2687,9 +3383,16 @@ fn database_detail(
         return;
     }
     row()
-        .modifier(Modifier::new().fill_max_width().padding(compost_ui::Insets::new(
-            Dp::ZERO, Dp::ZERO, Dp(8.0), Dp::ZERO,
-        )))
+        .modifier(
+            Modifier::new()
+                .fill_max_width()
+                .padding(compost_ui::Insets::new(
+                    Dp::ZERO,
+                    Dp::ZERO,
+                    Dp(8.0),
+                    Dp::ZERO,
+                )),
+        )
         .cross_axis_alignment(CrossAxisAlignment::Start)
         .children(move || {
             poke_fixture_sprite(Dp(120.0)).bitmap_optional(images::artwork(entry.dex_number));
@@ -2702,45 +3405,64 @@ fn database_detail(
                     .headline_small;
                 style.font_weight = 700;
                 text(entry.name).style(style);
-                let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+                let theme = compost_ui::use_context::<MaterialTheme>()
+                    .expect("Poké Material theme")
+                    .get();
                 if show_number {
-                    text(format!("#{}", entry.dex_number)).color(theme.color_scheme.on_surface_variant);
+                    text(format!("#{}", entry.dex_number))
+                        .color(theme.color_scheme.on_surface_variant);
                 }
                 if let Some((percent, format, month)) = pokemon.and_then(|detail| detail.usage) {
                     database_usage_headline(percent, format, month);
                 }
                 spacer().modifier(Modifier::new().height(Dp(6.0)));
                 affinity_badge(entry.affinity);
-                let is_mega_or_primal = |name: &str| name.starts_with("Mega ") || name.starts_with("Primal ");
+                let is_mega_or_primal =
+                    |name: &str| name.starts_with("Mega ") || name.starts_with("Primal ");
                 let current_is_mega = is_mega_or_primal(entry.name);
-                let alternates: Vec<_> = DATABASE_ENTRIES.iter().copied().filter(|other| {
-                    other.kind == 1 && other.id == entry.id && if current_is_mega {
-                        other.dex_number == u32::from(other.id) && other.name == other.sort_name
-                    } else {
-                        is_mega_or_primal(other.name)
-                    }
-                }).collect();
+                let alternates: Vec<_> = DATABASE_ENTRIES
+                    .iter()
+                    .copied()
+                    .filter(|other| {
+                        other.kind == 1
+                            && other.id == entry.id
+                            && if current_is_mega {
+                                other.dex_number == u32::from(other.id)
+                                    && other.name == other.sort_name
+                            } else {
+                                is_mega_or_primal(other.name)
+                            }
+                    })
+                    .collect();
                 if !alternates.is_empty() {
                     spacer().modifier(Modifier::new().height(Dp(8.0)));
-                    flow_row().item_spacing(Dp(8.0)).line_spacing(Dp(8.0)).children(move || {
-                        for alternate in &alternates {
-                            alternate_form_button(*alternate, database);
-                        }
-                    });
+                    flow_row()
+                        .item_spacing(Dp(8.0))
+                        .line_spacing(Dp(8.0))
+                        .children(move || {
+                            for alternate in &alternates {
+                                alternate_form_button(*alternate, database);
+                            }
+                        });
                 }
             });
         });
     spacer().modifier(Modifier::new().height(Dp(4.0)));
     if !entry.affinity.is_empty() {
         detail_section_title("Weakness/Resistance");
-        for (factor, types) in ["×4", "×2", "×½", "×¼", "×0"].into_iter().zip(badges::defensive_matchups(entry.affinity)) {
+        for (factor, types) in ["×4", "×2", "×½", "×¼", "×0"]
+            .into_iter()
+            .zip(badges::defensive_matchups(entry.affinity))
+        {
             database_matchup_row(factor, types);
         }
     }
     database_stats(entry);
     pokemon_meta_teams(entry, move |entry| database.navigate_to(entry));
     if let Some(references) = pokemon.and_then(|detail| detail.references) {
-        pokemon_detail_references(entry.name, references, move |entry| database.navigate_to(entry));
+        pokemon_detail_references(entry.name, references, move |entry| {
+            database.navigate_to(entry)
+        });
     }
 }
 
@@ -2750,7 +3472,9 @@ fn database_matchup_row(#[prop(into)] factor: String, types: Vec<&'static str>) 
     if types.is_empty() {
         return;
     }
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let mut style = theme.typography.title_small;
     style.font_weight = 700;
     let kinds = types.join("/");
@@ -2759,7 +3483,9 @@ fn database_matchup_row(#[prop(into)] factor: String, types: Vec<&'static str>) 
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .item_spacing(Dp(8.0))
         .children(move || {
-            text(factor.clone()).style(style).color(theme.color_scheme.on_surface_variant)
+            text(factor.clone())
+                .style(style)
+                .color(theme.color_scheme.on_surface_variant)
                 .modifier(Modifier::new().width(Dp(36.0)));
             affinity_badge(kinds.clone());
         });
@@ -2800,9 +3526,16 @@ fn pokemon_detail_references(
         detail_section_title("Top moves");
         let expanded = compost_ui::remember_with_key(pokemon, || false);
         let show_remaining = expanded.get();
-        let rest = compost_ui::remember_with_key((references.remaining_usage_moves, show_remaining), || {
-            if show_remaining { sorted_detail_moves(references.remaining_usage_moves) } else { Vec::new() }
-        });
+        let rest = compost_ui::remember_with_key(
+            (references.remaining_usage_moves, show_remaining),
+            || {
+                if show_remaining {
+                    sorted_detail_moves(references.remaining_usage_moves)
+                } else {
+                    Vec::new()
+                }
+            },
+        );
         let move_navigate = navigate.clone();
         flow_row()
             .item_spacing(Dp(6.0))
@@ -2814,7 +3547,10 @@ fn pokemon_detail_references(
                         .children({
                             let navigate = move_navigate.clone();
                             move || {
-                                database_move_ref(DatabaseEntry::reference(2, label), navigate.clone());
+                                database_move_ref(
+                                    DatabaseEntry::reference(2, label),
+                                    navigate.clone(),
+                                );
                                 spacer().modifier(Modifier::new().width(Dp(3.0)));
                                 usage_percent(usage);
                             }
@@ -2829,28 +3565,46 @@ fn pokemon_detail_references(
                 .text()
                 .on_click(move || expanded.set(true))
                 .child(move || {
-                    text(format!("more… ({})", references.remaining_usage_moves.len()));
+                    text(format!(
+                        "more… ({})",
+                        references.remaining_usage_moves.len()
+                    ));
                 });
         }
         if show_remaining && !references.learned_moves.is_empty() {
             let others = {
-                let shown: std::collections::HashSet<_> = references.top_moves.iter()
+                let shown: std::collections::HashSet<_> = references
+                    .top_moves
+                    .iter()
                     .map(|(name, _)| poke_search::name_key(name))
-                    .chain(references.remaining_usage_moves.iter().map(|name| poke_search::name_key(name)))
+                    .chain(
+                        references
+                            .remaining_usage_moves
+                            .iter()
+                            .map(|name| poke_search::name_key(name)),
+                    )
                     .collect();
-                let others: Vec<_> = references.learned_moves.iter().copied()
+                let others: Vec<_> = references
+                    .learned_moves
+                    .iter()
+                    .copied()
                     .filter(|name| !shown.contains(&poke_search::name_key(name)))
                     .collect();
                 sorted_detail_moves(&others)
             };
             if !others.is_empty() {
-                database_detail_move_list(format!("Other moves ({})", others.len()), others, navigate);
+                database_detail_move_list(
+                    format!("Other moves ({})", others.len()),
+                    others,
+                    navigate,
+                );
             }
         }
     } else if !references.learned_moves.is_empty() {
         let moves = compost_ui::remember_with_key(references.learned_moves, || {
             sorted_detail_moves(references.learned_moves)
-        }).get();
+        })
+        .get();
         database_detail_move_list(format!("Moves ({})", moves.len()), moves, navigate);
     }
 }
@@ -2860,7 +3614,10 @@ fn sorted_detail_moves(moves: &[&'static str]) -> Vec<&'static str> {
     let mut sorted = moves.to_vec();
     sorted.sort_by_cached_key(|name| {
         let kind = find_entry(2, name).map_or("", |entry| entry.affinity);
-        let type_index = badges::TYPES.iter().position(|&candidate| candidate == kind).unwrap_or(usize::MAX);
+        let type_index = badges::TYPES
+            .iter()
+            .position(|&candidate| candidate == kind)
+            .unwrap_or(usize::MAX);
         (type_index, name.to_ascii_lowercase().replace(' ', "-"))
     });
     sorted
@@ -2868,13 +3625,20 @@ fn sorted_detail_moves(moves: &[&'static str]) -> Vec<&'static str> {
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn database_detail_move_list(title: String, moves: Vec<&'static str>, navigate: compost_ui::CallbackWith<DatabaseEntry>) {
+fn database_detail_move_list(
+    title: String,
+    moves: Vec<&'static str>,
+    navigate: compost_ui::CallbackWith<DatabaseEntry>,
+) {
     detail_section_title(title);
-    flow_row().item_spacing(Dp(6.0)).line_spacing(Dp(6.0)).children(move || {
-        for &name in &moves {
-            database_move_ref(DatabaseEntry::reference(2, name), navigate.clone());
-        }
-    });
+    flow_row()
+        .item_spacing(Dp(6.0))
+        .line_spacing(Dp(6.0))
+        .children(move || {
+            for &name in &moves {
+                database_move_ref(DatabaseEntry::reference(2, name), navigate.clone());
+            }
+        });
 }
 
 #[compost]
@@ -3106,7 +3870,9 @@ enum PokeIndexStatus {
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn poke_replay_index_status(replay: PokeReplaySettings, index: PokeReplayIndexStatus) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let typography = theme.typography;
     let scheme = theme.color_scheme;
     let paused = replay.paused.get();
@@ -3175,8 +3941,10 @@ fn poke_replay_index_status(replay: PokeReplaySettings, index: PokeReplayIndexSt
 
 #[cfg(feature = "workflow-comparisons")]
 fn preferences_path(directory: &str) -> std::path::PathBuf {
-    std::env::home_dir().unwrap_or_else(|| std::path::PathBuf::from("~"))
-        .join(directory).join("preferences.properties")
+    std::env::home_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("~"))
+        .join(directory)
+        .join("preferences.properties")
 }
 
 fn validated_replay_cutoff(value: &str) -> String {
@@ -3244,19 +4012,17 @@ fn refresh_poke_fixture_data(refreshing: State<bool>) {
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn settings_toggle(
-    #[prop(into)] label: String,
-    checked: State<bool>,
-) {
-    let style = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.body_medium);
+fn settings_toggle(#[prop(into)] label: String, checked: State<bool>) {
+    let style = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.typography.body_medium);
     row()
         .modifier(Modifier::new().fill_max_width())
         .main_axis_alignment(MainAxisAlignment::SpaceBetween)
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
             text(label.clone()).style(style);
-            switch(checked.get())
-                .on_toggle(move |next| checked.set(next));
+            switch(checked.get()).on_toggle(move |next| checked.set(next));
         });
 }
 
@@ -3272,7 +4038,8 @@ struct PokeTvCaptureDevice {
 struct PokeTvSettings {
     capture_devices: State<Vec<PokeTvCaptureDevice>>,
     selected_capture_device: State<Option<i32>>,
-    saved_capture_device: Option<compost_ui::CallbackWith<Vec<PokeTvCaptureDevice>, Option<PokeTvCaptureDevice>>>,
+    saved_capture_device:
+        Option<compost_ui::CallbackWith<Vec<PokeTvCaptureDevice>, Option<PokeTvCaptureDevice>>>,
     max_fps: State<u32>,
     detection_interval: State<f32>,
     audio_enabled: State<bool>,
@@ -3391,24 +4158,40 @@ fn poke_tv_window_content(
         });
         true
     });
-    boxed().modifier(Modifier::new().fill_max_size())
+    boxed()
+        .modifier(Modifier::new().fill_max_size())
         .children(move || {
             poke_tv(settings, on_open_data.clone())
                 .capture_optional(capture)
                 .draft_optional(draft)
                 .on_navigate_optional(on_navigate.clone());
             if let Some(message) = message.get() {
-                let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
-                boxed().modifier(Modifier::new().fill_max_size().padding(compost_ui::Insets::new(
-                    Dp::ZERO, Dp::ZERO, Dp::ZERO, Dp(28.0),
-                ))).alignment(Alignment::BottomCenter).children(move || {
-                    text(message.clone())
-                        .color(theme.color_scheme.on_surface)
-                        .style(theme.typography.label_large)
-                        .modifier(Modifier::new().clip_shape(badges::rounded(8.0))
-                            .background(theme.color_scheme.surface.with_alpha(0.92))
-                            .padding_symmetric(Dp(14.0), Dp(8.0)));
-                });
+                let theme = compost_ui::use_context::<MaterialTheme>()
+                    .expect("Poké Material theme")
+                    .get();
+                boxed()
+                    .modifier(
+                        Modifier::new()
+                            .fill_max_size()
+                            .padding(compost_ui::Insets::new(
+                                Dp::ZERO,
+                                Dp::ZERO,
+                                Dp::ZERO,
+                                Dp(28.0),
+                            )),
+                    )
+                    .alignment(Alignment::BottomCenter)
+                    .children(move || {
+                        text(message.clone())
+                            .color(theme.color_scheme.on_surface)
+                            .style(theme.typography.label_large)
+                            .modifier(
+                                Modifier::new()
+                                    .clip_shape(badges::rounded(8.0))
+                                    .background(theme.color_scheme.surface.with_alpha(0.92))
+                                    .padding_symmetric(Dp(14.0), Dp(8.0)),
+                            );
+                    });
             }
         });
 }
@@ -3432,7 +4215,12 @@ fn poke_tv(
     let selected = settings.selected_capture_device.get();
     let devices = settings.capture_devices.get();
     compost_ui::launch(
-        (selected, devices.clone(), settings.audio_enabled.get(), settings.audio_devices.get()),
+        (
+            selected,
+            devices.clone(),
+            settings.audio_enabled.get(),
+            settings.audio_devices.get(),
+        ),
         async move { settings.notify(PokeTvAction::SyncAudio) },
     );
     compost_ui::launch((selected, devices.clone()), async move {
@@ -3440,7 +4228,9 @@ fn poke_tv(
             let device = if let Some(resolve) = settings.saved_capture_device {
                 resolve.call(devices)
             } else {
-                devices.into_iter().find(|device| Some(device.index) == selected)
+                devices
+                    .into_iter()
+                    .find(|device| Some(device.index) == selected)
             };
             if let Some(device) = device
                 && !capture.current_device.is_some_and(|current| {
@@ -3455,7 +4245,9 @@ fn poke_tv(
     let data_ripple = remember(RippleState::new);
     let bar_gradient =
         remember(|| compost_components::modifier::TintGradient::new(Color::BLACK, 0.0, 0.72));
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let scheme = theme.color_scheme;
     let typography = theme.typography;
     column()
@@ -3553,17 +4345,25 @@ fn poke_tv(
         });
     if show_settings.get() {
         compost_ui::owned_dialog::owned_dialog(
-            "PokéHALP! TV — settings", Dp(520.0), Dp(620.0),
+            "PokéHALP! TV — settings",
+            Dp(520.0),
+            Dp(620.0),
             move || show_settings.set(false),
-            move || material_theme().theme(poke_theme).child(move || {
-                poke_tv_settings(settings);
-            }),
-        ).fallback(move || {
+            move || {
+                material_theme().theme(poke_theme).child(move || {
+                    poke_tv_settings(settings);
+                })
+            },
+        )
+        .fallback(move || {
             compost_components::md3::dialog::dialog(move || show_settings.set(false))
                 .accessibility_label("PokéHALP! TV — settings")
                 .content(move || {
-                    boxed().modifier(Modifier::new().size(Dp(520.0), Dp(620.0)))
-                        .children(move || { poke_tv_settings(settings); });
+                    boxed()
+                        .modifier(Modifier::new().size(Dp(520.0), Dp(620.0)))
+                        .children(move || {
+                            poke_tv_settings(settings);
+                        });
                 });
         });
     }
@@ -3583,7 +4383,9 @@ fn poke_tv_pointer_activity(modifier: Modifier, hovering: State<bool>) -> Modifi
         let mut next_check = last_move + period;
         loop {
             let event = if hovering.get() {
-                scope.await_pointer_event_until(PointerEventPass::Initial, next_check).await
+                scope
+                    .await_pointer_event_until(PointerEventPass::Initial, next_check)
+                    .await
             } else {
                 Some(scope.await_pointer_event(PointerEventPass::Initial).await)
             };
@@ -3619,74 +4421,140 @@ fn poke_tv_pointer_activity(modifier: Modifier, hovering: State<bool>) -> Modifi
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn poke_tv_summary(draft: PokeTvDraft, on_navigate: Option<compost_ui::CallbackWith<PokeTvNavigation>>) {
+fn poke_tv_summary(
+    draft: PokeTvDraft,
+    on_navigate: Option<compost_ui::CallbackWith<PokeTvNavigation>>,
+) {
     use compost_components::md3::card::{CardDefaults, card};
 
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let mut colors = CardDefaults::card_colors(&theme, theme.color_scheme.on_surface);
     let scheme = theme.color_scheme;
     colors.container_color = scheme.surface;
-    let drafted_ids = compost_ui::remember_with_key((draft.opponents, draft.battle_dex), move || {
-        draft.opponents.iter().map(|member| member.entry.id)
-            .filter(|id| draft.battle_dex.contains(id))
-            .collect::<std::collections::BTreeSet<_>>()
-    });
+    let drafted_ids =
+        compost_ui::remember_with_key((draft.opponents, draft.battle_dex), move || {
+            draft
+                .opponents
+                .iter()
+                .map(|member| member.entry.id)
+                .filter(|id| draft.battle_dex.contains(id))
+                .collect::<std::collections::BTreeSet<_>>()
+        });
     let bench_others = drafted_ids.with(|ids| ids.len() >= 4);
-    card().filled().colors(colors)
-        .modifier(Modifier::new().fill_max_width().height(Dp(196.0)).padding_all(Dp(12.0)))
+    card()
+        .filled()
+        .colors(colors)
+        .modifier(
+            Modifier::new()
+                .fill_max_width()
+                .height(Dp(196.0))
+                .padding_all(Dp(12.0)),
+        )
         .content(move || {
             let on_navigate = on_navigate.clone();
-            column().modifier(Modifier::new().padding_all(Dp(12.0))).children(move || {
-                let navigate = on_navigate.clone();
-                row().modifier(Modifier::new().fill_max_width())
-                    .cross_axis_alignment(CrossAxisAlignment::Center)
-                    .children(move || {
-                        let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
-                        text(format!("Opponent draft ({}/6) · click to open in data app", draft.opponents.len()))
-                            .style(theme.typography.label_medium).color(scheme.on_surface_variant);
-                        if !draft.opponents.is_empty() {
-                            spacer().modifier(Modifier::new().width(Dp(10.0)));
-                            let navigate = navigate.clone();
-                            let interaction = remember(InteractionState::new);
-                            let ripple = remember(RippleState::new);
-                            text("Find this team ↗").style(theme.typography.label_medium).color(scheme.primary)
-                                .modifier(Modifier::new().clip_shape(badges::rounded(8.0))
-                                    .background(scheme.primary.with_alpha(0.14))
-                                    .clickable(material_click_args(compost_ui::Callback::new(move || {
-                                        if let Some(navigate) = &navigate {
-                                            let query = draft.opponents.iter().map(|member| member.entry.name).collect::<Vec<_>>().join(" ");
-                                            navigate.call(PokeTvNavigation::Team(query));
-                                        }
-                                    }), interaction, ripple))
-                                    .ripple_indication(interaction, ripple, scheme.on_surface)
-                                    .padding_symmetric(Dp(8.0), Dp(3.0)));
-                        }
-                        spacer().modifier(Modifier::new().weight(1.0));
-                        poke_tv_player_speeds(draft);
-                    });
-                spacer().modifier(Modifier::new().height(Dp(8.0)));
-                let navigate = on_navigate.clone();
-                row().modifier(Modifier::new().fill_max_width()).item_spacing(Dp(8.0)).children(move || {
-                    for index in 0..6 {
-                        if let Some(&member) = draft.opponents.get(index) {
-                            let navigate = navigate.clone();
-                            let drafted = drafted_ids.with(|ids| ids.contains(&member.entry.id));
-                            let ko = draft.knocked_out.contains(&member.entry.id)
-                                || member.species_id.is_some_and(|id| draft.knocked_out.contains(&id));
-                            poke_tv_draft_card(member, drafted, ko, bench_others && !drafted, move || {
-                                if let Some(navigate) = &navigate {
-                                    navigate.call(PokeTvNavigation::Pokemon(member.entry));
+            column()
+                .modifier(Modifier::new().padding_all(Dp(12.0)))
+                .children(move || {
+                    let navigate = on_navigate.clone();
+                    row()
+                        .modifier(Modifier::new().fill_max_width())
+                        .cross_axis_alignment(CrossAxisAlignment::Center)
+                        .children(move || {
+                            let theme = compost_ui::use_context::<MaterialTheme>()
+                                .expect("Poké Material theme")
+                                .get();
+                            text(format!(
+                                "Opponent draft ({}/6) · click to open in data app",
+                                draft.opponents.len()
+                            ))
+                            .style(theme.typography.label_medium)
+                            .color(scheme.on_surface_variant);
+                            if !draft.opponents.is_empty() {
+                                spacer().modifier(Modifier::new().width(Dp(10.0)));
+                                let navigate = navigate.clone();
+                                let interaction = remember(InteractionState::new);
+                                let ripple = remember(RippleState::new);
+                                text("Find this team ↗")
+                                    .style(theme.typography.label_medium)
+                                    .color(scheme.primary)
+                                    .modifier(
+                                        Modifier::new()
+                                            .clip_shape(badges::rounded(8.0))
+                                            .background(scheme.primary.with_alpha(0.14))
+                                            .clickable(material_click_args(
+                                                compost_ui::Callback::new(move || {
+                                                    if let Some(navigate) = &navigate {
+                                                        let query = draft
+                                                            .opponents
+                                                            .iter()
+                                                            .map(|member| member.entry.name)
+                                                            .collect::<Vec<_>>()
+                                                            .join(" ");
+                                                        navigate
+                                                            .call(PokeTvNavigation::Team(query));
+                                                    }
+                                                }),
+                                                interaction,
+                                                ripple,
+                                            ))
+                                            .ripple_indication(
+                                                interaction,
+                                                ripple,
+                                                scheme.on_surface,
+                                            )
+                                            .padding_symmetric(Dp(8.0), Dp(3.0)),
+                                    );
+                            }
+                            spacer().modifier(Modifier::new().weight(1.0));
+                            poke_tv_player_speeds(draft);
+                        });
+                    spacer().modifier(Modifier::new().height(Dp(8.0)));
+                    let navigate = on_navigate.clone();
+                    row()
+                        .modifier(Modifier::new().fill_max_width())
+                        .item_spacing(Dp(8.0))
+                        .children(move || {
+                            for index in 0..6 {
+                                if let Some(&member) = draft.opponents.get(index) {
+                                    let navigate = navigate.clone();
+                                    let drafted =
+                                        drafted_ids.with(|ids| ids.contains(&member.entry.id));
+                                    let ko = draft.knocked_out.contains(&member.entry.id)
+                                        || member
+                                            .species_id
+                                            .is_some_and(|id| draft.knocked_out.contains(&id));
+                                    poke_tv_draft_card(
+                                        member,
+                                        drafted,
+                                        ko,
+                                        bench_others && !drafted,
+                                        move || {
+                                            if let Some(navigate) = &navigate {
+                                                navigate
+                                                    .call(PokeTvNavigation::Pokemon(member.entry));
+                                            }
+                                        },
+                                    );
+                                } else {
+                                    let shape = badges::rounded(12.0);
+                                    boxed().modifier(
+                                        Modifier::new()
+                                            .weight(1.0)
+                                            .height(Dp(132.0))
+                                            .clip_shape(shape)
+                                            .background(scheme.surface_variant.with_alpha(0.4))
+                                            .border_with_shape(
+                                                Dp(1.0),
+                                                scheme.outline_variant.with_alpha(0.5),
+                                                shape,
+                                            ),
+                                    );
                                 }
-                            });
-                        } else {
-                            let shape = badges::rounded(12.0);
-                            boxed().modifier(Modifier::new().weight(1.0).height(Dp(132.0))
-                                .clip_shape(shape).background(scheme.surface_variant.with_alpha(0.4))
-                                .border_with_shape(Dp(1.0), scheme.outline_variant.with_alpha(0.5), shape));
-                        }
-                    }
+                            }
+                        });
                 });
-            });
         });
 }
 
@@ -3694,38 +4562,58 @@ fn poke_tv_summary(draft: PokeTvDraft, on_navigate: Option<compost_ui::CallbackW
 #[compost]
 fn poke_tv_player_speeds(draft: PokeTvDraft) {
     let mut sorted = draft.player_forms.to_vec();
-    sorted.sort_by_cached_key(|forms| std::cmp::Reverse(forms.iter().map(|form| form.stats[5]).max()));
-    row().cross_axis_alignment(CrossAxisAlignment::Center).item_spacing(Dp(14.0)).children(move || {
-        for &forms in &sorted {
-            row().cross_axis_alignment(CrossAxisAlignment::Center).item_spacing(Dp(4.0)).children(move || {
-                for &form in forms {
-                    row().cross_axis_alignment(CrossAxisAlignment::Center).item_spacing(Dp(3.0)).children(move || {
-                        let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
-                        let mut style = theme.typography.label_medium;
-                        style.font_weight = 700;
-                        poke_tv_sprite(form, Dp(26.0))
-                            .champion_optional(images::champion_sprite(form.name));
-                        text(form.stats[5].to_string()).style(style).color(theme.color_scheme.on_surface_variant);
-                    });
-                }
-            });
-        }
+    sorted.sort_by_cached_key(|forms| {
+        std::cmp::Reverse(forms.iter().map(|form| form.stats[5]).max())
     });
+    row()
+        .cross_axis_alignment(CrossAxisAlignment::Center)
+        .item_spacing(Dp(14.0))
+        .children(move || {
+            for &forms in &sorted {
+                row()
+                    .cross_axis_alignment(CrossAxisAlignment::Center)
+                    .item_spacing(Dp(4.0))
+                    .children(move || {
+                        for &form in forms {
+                            row()
+                                .cross_axis_alignment(CrossAxisAlignment::Center)
+                                .item_spacing(Dp(3.0))
+                                .children(move || {
+                                    let theme = compost_ui::use_context::<MaterialTheme>()
+                                        .expect("Poké Material theme")
+                                        .get();
+                                    let mut style = theme.typography.label_medium;
+                                    style.font_weight = 700;
+                                    poke_tv_sprite(form, Dp(26.0))
+                                        .champion_optional(images::champion_sprite(form.name));
+                                    text(form.stats[5].to_string())
+                                        .style(style)
+                                        .color(theme.color_scheme.on_surface_variant);
+                                });
+                        }
+                    });
+            }
+        });
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn poke_tv_sprite(entry: DatabaseEntry, size: Dp, champion: Option<images::PokeSpriteBitmap>, description: Option<&'static str>) {
+fn poke_tv_sprite(
+    entry: DatabaseEntry,
+    size: Dp,
+    champion: Option<images::PokeSpriteBitmap>,
+    description: Option<&'static str>,
+) {
     if let Some((bitmap, _)) = champion.and_then(sprite::load) {
-        image().painter(bitmap).modifier(
-            Modifier::new().size(size, size).semantics(
+        image()
+            .painter(bitmap)
+            .modifier(Modifier::new().size(size, size).semantics(
                 compost_foundation::modifier::SemanticsArgs {
                     role: Some(compost_ui::accesskit::Role::Image),
                     label: Some(description.unwrap_or(entry.name).into()),
                     ..Default::default()
                 },
-            ),
-        );
+            ));
     } else {
         poke_fixture_sprite(size).bitmap_optional(images::cdn_sprite(entry.dex_number));
     }
@@ -3733,88 +4621,173 @@ fn poke_tv_sprite(entry: DatabaseEntry, size: Dp, champion: Option<images::PokeS
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn poke_tv_draft_card(member: PokeTvDraftMember, drafted: bool, ko: bool, benched: bool, on_click: compost_ui::Callback) {
+fn poke_tv_draft_card(
+    member: PokeTvDraftMember,
+    drafted: bool,
+    ko: bool,
+    benched: bool,
+    on_click: compost_ui::Callback,
+) {
     use compost_components::{md3::text::TextOverflow, modifier::Brush};
 
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let scheme = theme.color_scheme;
     let glow = drafted && !ko;
-    let opacity = if benched { 0.16 } else if ko { 0.45 } else { 1.0 };
+    let opacity = if benched {
+        0.16
+    } else if ko {
+        0.45
+    } else {
+        1.0
+    };
     let shape = badges::rounded(12.0);
     let accent = scheme.primary;
-    let foreground = if glow { Color::WHITE } else { scheme.on_surface };
+    let foreground = if glow {
+        Color::WHITE
+    } else {
+        scheme.on_surface
+    };
     let interaction = remember(InteractionState::new);
     let ripple = remember(RippleState::new);
-    boxed().modifier(Modifier::new().weight(1.0).height(Dp(132.0))).children(move || {
-        if glow {
-            boxed().modifier(Modifier::new().match_parent_size().blur_unbounded(Dp(12.0))
-                .background_with_shape(accent.with_alpha(0.5), shape));
-        }
-        let frame = Modifier::new().match_parent_size().alpha(opacity).clip_shape(shape);
-        let frame = if glow {
-            frame.background(Brush::linear_gradient([0.0; 2], [0.0, f32::INFINITY], [
-                    (0.0, accent.with_alpha(0.55)), (1.0, accent.with_alpha(0.28)),
-                ]))
-        } else {
-            frame.background(scheme.surface_variant)
-        };
-        let border = if glow { accent } else { scheme.outline_variant };
-        boxed().modifier(frame.border_with_shape(Dp(if glow { 2.0 } else { 1.0 }), border, shape)
-            .clickable(material_click_args(on_click.clone(), interaction, ripple))
-            .ripple_indication(interaction, ripple, scheme.on_surface))
-            .children(move || {
-                if let Some((&fastest, slower)) = member.speeds.split_last() {
-                    let mut style = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.body_large);
-                    style.font_weight = 900;
-                    let watermark = foreground.with_alpha(0.15);
-                    text(fastest.to_string()).style(style).size(Dp(66.0)).color(watermark)
-                        .single_line(true).max_lines(1).overflow(TextOverflow::Clip)
-                        .modifier(Modifier::new().align(Alignment::BottomEnd).padding(compost_ui::Insets::new(
-                            Dp::ZERO, Dp::ZERO, Dp(7.0), Dp(1.0),
-                        )));
-                    if !slower.is_empty() {
-                        column().item_spacing(Dp(-6.0)).modifier(Modifier::new().align(Alignment::TopStart)
-                            .padding(compost_ui::Insets::new(Dp(7.0), Dp(1.0), Dp::ZERO, Dp::ZERO)))
-                            .children(move || {
-                                for speed in slower {
-                                    text(speed.to_string()).style(style).size(Dp(30.0)).color(watermark)
-                                        .single_line(true).max_lines(1).overflow(TextOverflow::Clip);
-                                }
-                            });
-                    }
-                }
-                column().modifier(Modifier::new().match_parent_size().padding_symmetric(Dp(6.0), Dp(8.0)))
-                    .cross_axis_alignment(CrossAxisAlignment::Center).item_spacing(Dp(4.0))
-                    .children(move || {
-                        boxed().alignment(Alignment::Center).children(move || {
-                            poke_tv_sprite(member.entry, Dp(64.0))
-                                .description(member.display_name)
-                                .champion_optional(member.champion_file.and_then(images::champion_file));
-                        });
-                        text(member.display_name).style(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.label_medium))
-                            .text_align(TextAlign::Center)
-                            .max_lines(1).overflow(TextOverflow::Ellipsis).color(foreground);
-                        type_icon_group(member.entry.affinity).size(Dp(18.0));
-                    });
-            });
-        if ko {
-            boxed().modifier(Modifier::new().match_parent_size().padding_symmetric(Dp::ZERO, Dp(8.0)))
-                .alignment(Alignment::TopCenter).children(|| {
-                    boxed().modifier(Modifier::new().size(Dp(64.0), Dp(64.0))).alignment(Alignment::Center)
-                        .children(|| {
-                            boxed().modifier(Modifier::new().size(Dp(46.0), Dp(46.0))).alignment(Alignment::Center)
-                                .children(|| {
-                                    let badge = include_bytes!("../assets/halp/ko-badge.png").as_slice();
-                                    let tint = srgb(0xff, 0x2e, 0x63);
-                                    compost_components::image::image().painter(badge).tint(tint)
-                                        .modifier(Modifier::new().size(Dp(40.0), Dp(40.0)).blur_unbounded(Dp(11.0)));
-                                    compost_components::image::image().painter(badge).tint(tint)
-                                        .modifier(Modifier::new().size(Dp(40.0), Dp(40.0)));
+    boxed()
+        .modifier(Modifier::new().weight(1.0).height(Dp(132.0)))
+        .children(move || {
+            if glow {
+                boxed().modifier(
+                    Modifier::new()
+                        .match_parent_size()
+                        .blur_unbounded(Dp(12.0))
+                        .background_with_shape(accent.with_alpha(0.5), shape),
+                );
+            }
+            let frame = Modifier::new()
+                .match_parent_size()
+                .alpha(opacity)
+                .clip_shape(shape);
+            let frame = if glow {
+                frame.background(Brush::linear_gradient(
+                    [0.0; 2],
+                    [0.0, f32::INFINITY],
+                    [
+                        (0.0, accent.with_alpha(0.55)),
+                        (1.0, accent.with_alpha(0.28)),
+                    ],
+                ))
+            } else {
+                frame.background(scheme.surface_variant)
+            };
+            let border = if glow { accent } else { scheme.outline_variant };
+            boxed()
+                .modifier(
+                    frame
+                        .border_with_shape(Dp(if glow { 2.0 } else { 1.0 }), border, shape)
+                        .clickable(material_click_args(on_click.clone(), interaction, ripple))
+                        .ripple_indication(interaction, ripple, scheme.on_surface),
+                )
+                .children(move || {
+                    if let Some((&fastest, slower)) = member.speeds.split_last() {
+                        let mut style = compost_ui::use_context::<MaterialTheme>()
+                            .expect("Poké Material theme")
+                            .with(|theme| theme.typography.body_large);
+                        style.font_weight = 900;
+                        let watermark = foreground.with_alpha(0.15);
+                        text(fastest.to_string())
+                            .style(style)
+                            .size(Dp(66.0))
+                            .color(watermark)
+                            .single_line(true)
+                            .max_lines(1)
+                            .overflow(TextOverflow::Clip)
+                            .modifier(Modifier::new().align(Alignment::BottomEnd).padding(
+                                compost_ui::Insets::new(Dp::ZERO, Dp::ZERO, Dp(7.0), Dp(1.0)),
+                            ));
+                        if !slower.is_empty() {
+                            column()
+                                .item_spacing(Dp(-6.0))
+                                .modifier(Modifier::new().align(Alignment::TopStart).padding(
+                                    compost_ui::Insets::new(Dp(7.0), Dp(1.0), Dp::ZERO, Dp::ZERO),
+                                ))
+                                .children(move || {
+                                    for speed in slower {
+                                        text(speed.to_string())
+                                            .style(style)
+                                            .size(Dp(30.0))
+                                            .color(watermark)
+                                            .single_line(true)
+                                            .max_lines(1)
+                                            .overflow(TextOverflow::Clip);
+                                    }
                                 });
+                        }
+                    }
+                    column()
+                        .modifier(
+                            Modifier::new()
+                                .match_parent_size()
+                                .padding_symmetric(Dp(6.0), Dp(8.0)),
+                        )
+                        .cross_axis_alignment(CrossAxisAlignment::Center)
+                        .item_spacing(Dp(4.0))
+                        .children(move || {
+                            boxed().alignment(Alignment::Center).children(move || {
+                                poke_tv_sprite(member.entry, Dp(64.0))
+                                    .description(member.display_name)
+                                    .champion_optional(
+                                        member.champion_file.and_then(images::champion_file),
+                                    );
+                            });
+                            text(member.display_name)
+                                .style(
+                                    compost_ui::use_context::<MaterialTheme>()
+                                        .expect("Poké Material theme")
+                                        .with(|theme| theme.typography.label_medium),
+                                )
+                                .text_align(TextAlign::Center)
+                                .max_lines(1)
+                                .overflow(TextOverflow::Ellipsis)
+                                .color(foreground);
+                            type_icon_group(member.entry.affinity).size(Dp(18.0));
                         });
                 });
-        }
-    });
+            if ko {
+                boxed()
+                    .modifier(
+                        Modifier::new()
+                            .match_parent_size()
+                            .padding_symmetric(Dp::ZERO, Dp(8.0)),
+                    )
+                    .alignment(Alignment::TopCenter)
+                    .children(|| {
+                        boxed()
+                            .modifier(Modifier::new().size(Dp(64.0), Dp(64.0)))
+                            .alignment(Alignment::Center)
+                            .children(|| {
+                                boxed()
+                                    .modifier(Modifier::new().size(Dp(46.0), Dp(46.0)))
+                                    .alignment(Alignment::Center)
+                                    .children(|| {
+                                        let badge = include_bytes!("../assets/halp/ko-badge.png")
+                                            .as_slice();
+                                        let tint = srgb(0xff, 0x2e, 0x63);
+                                        compost_components::image::image()
+                                            .painter(badge)
+                                            .tint(tint)
+                                            .modifier(
+                                                Modifier::new()
+                                                    .size(Dp(40.0), Dp(40.0))
+                                                    .blur_unbounded(Dp(11.0)),
+                                            );
+                                        compost_components::image::image()
+                                            .painter(badge)
+                                            .tint(tint)
+                                            .modifier(Modifier::new().size(Dp(40.0), Dp(40.0)));
+                                    });
+                            });
+                    });
+            }
+        });
 }
 
 #[cfg(feature = "workflow-comparisons")]
@@ -3830,26 +4803,39 @@ fn poke_tv_frame(frame: Option<State<Option<compost_components::canvas::CanvasBi
                 }
             });
         }
-    }).modifier(Modifier::new().fill_max_size());
+    })
+    .modifier(Modifier::new().fill_max_size());
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn poke_tv_live_overlay() {
-    let mut style = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.label_medium);
+    let mut style = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.typography.label_medium);
     style.font_family = Some("monospace");
     style.font_weight = 700;
-    boxed().modifier(Modifier::new().align(Alignment::TopStart).padding_all(Dp(12.0))
-        .background(Color::BLACK.with_alpha(0.45)).padding_symmetric(Dp(8.0), Dp(4.0)))
+    boxed()
+        .modifier(
+            Modifier::new()
+                .align(Alignment::TopStart)
+                .padding_all(Dp(12.0))
+                .background(Color::BLACK.with_alpha(0.45))
+                .padding_symmetric(Dp(8.0), Dp(4.0)),
+        )
         .children(move || {
-            text("OVERLAY READY").style(style).color(srgb(0x18, 0xb8, 0x1f));
+            text("OVERLAY READY")
+                .style(style)
+                .color(srgb(0x18, 0xb8, 0x1f));
         });
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn poke_tv_status(capture: PokeTvCapture) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let muted = theme.color_scheme.on_surface_variant;
     let (label, color) = match capture.status {
         PokeTvCaptureStatus::Running => ("● LIVE", srgb(0x18, 0xb8, 0x1f)),
@@ -3862,7 +4848,10 @@ fn poke_tv_status(capture: PokeTvCapture) {
         label.push_str(&format!(" · {width}×{height}"));
     }
     if capture.status == PokeTvCaptureStatus::Running {
-        label.push_str(&format!(" · {} fps", capture.fps.map_or(0, |fps| fps.get())));
+        label.push_str(&format!(
+            " · {} fps",
+            capture.fps.map_or(0, |fps| fps.get())
+        ));
     }
     text(label).style(theme.typography.label_large).color(color);
 }
@@ -3870,23 +4859,32 @@ fn poke_tv_status(capture: PokeTvCapture) {
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn poke_tv_placeholder(status: PokeTvCaptureStatus, error: Option<&'static str>) {
-    boxed().modifier(Modifier::new().fill_max_size()).alignment(Alignment::Center)
+    boxed()
+        .modifier(Modifier::new().fill_max_size())
+        .alignment(Alignment::Center)
         .children(move || {
-            let scheme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.clone());
+            let scheme = compost_ui::use_context::<MaterialTheme>()
+                .expect("Poké Material theme")
+                .with(|theme| theme.color_scheme.clone());
             match status {
                 PokeTvCaptureStatus::Starting => {
-                    column().cross_axis_alignment(CrossAxisAlignment::Center).children(move || {
-                        compost_components::md3::progress::circular_progress_indicator().color(scheme.primary);
-                        spacer().modifier(Modifier::new().height(Dp(12.0)));
-                        text("Starting capture…").color(scheme.on_background);
-                    });
+                    column()
+                        .cross_axis_alignment(CrossAxisAlignment::Center)
+                        .children(move || {
+                            compost_components::md3::progress::circular_progress_indicator()
+                                .color(scheme.primary);
+                            spacer().modifier(Modifier::new().height(Dp(12.0)));
+                            text("Starting capture…").color(scheme.on_background);
+                        });
                 }
                 PokeTvCaptureStatus::Error => {
                     text(format!("Capture error: {}", error.unwrap_or("unknown")))
-                        .color(scheme.error).modifier(Modifier::new().padding_all(Dp(24.0)));
+                        .color(scheme.error)
+                        .modifier(Modifier::new().padding_all(Dp(24.0)));
                 }
                 PokeTvCaptureStatus::Running | PokeTvCaptureStatus::Stopped => {
-                    text("Select a capture device in settings to start.").color(scheme.on_surface_variant);
+                    text("Select a capture device in settings to start.")
+                        .color(scheme.on_surface_variant);
                 }
             }
         });
@@ -3895,7 +4893,9 @@ fn poke_tv_placeholder(status: PokeTvCaptureStatus, error: Option<&'static str>)
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn poke_tv_audio_control(settings: PokeTvSettings) {
-    let scheme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.clone());
+    let scheme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.color_scheme.clone());
     let enabled = settings.audio_enabled.get();
     let interaction = remember(InteractionState::new);
     let ripple = remember(RippleState::new);
@@ -3911,9 +4911,21 @@ fn poke_tv_audio_control(settings: PokeTvSettings) {
                 ripple,
             );
             icon()
-                .painter(if enabled { filled::VOLUME_UP_SVG } else { filled::VOLUME_OFF_SVG })
-                .content_description(if enabled { "Mute audio" } else { "Unmute audio" })
-                .tint(if enabled { scheme.primary } else { scheme.on_surface_variant })
+                .painter(if enabled {
+                    filled::VOLUME_UP_SVG
+                } else {
+                    filled::VOLUME_OFF_SVG
+                })
+                .content_description(if enabled {
+                    "Mute audio"
+                } else {
+                    "Unmute audio"
+                })
+                .tint(if enabled {
+                    scheme.primary
+                } else {
+                    scheme.on_surface_variant
+                })
                 .modifier(
                     Modifier::new()
                         .size(Dp(22.0), Dp(22.0))
@@ -3933,89 +4945,106 @@ fn poke_tv_volume(settings: PokeTvSettings, enabled: bool) {
         detect_tap_gestures,
     };
 
-    let scheme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.clone());
+    let scheme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.color_scheme.clone());
     let volume = settings.audio_volume;
     let level = settings.audio_level;
-    let modifier = Modifier::new().width(Dp(130.0)).height(Dp(22.0))
-            .pointer_input(enabled, move |mut scope| async move {
-                if !enabled {
-                    return;
-                }
-                detect_tap_gestures(
-                    &mut scope,
-                    TapGestureConfig {
-                        consume_down: true,
-                        consume_up: true,
-                        ..Default::default()
-                    },
-                    move |gesture| {
-                        if let TapGesture::Tapped(down, up) = gesture
-                            && let Some(position) = up.position()
-                            && down.size.width.to_f32() > 0.0
-                        {
-                            let x = down.local_to_window.inverse_point(position).x;
-                            volume.set((x / down.size.width.to_f32()).clamp(0.0, 1.0));
-                            settings.notify(PokeTvAction::SaveVolume);
-                        }
-                    },
-                )
-                .await;
-            })
-            .pointer_input(enabled, move |mut scope| async move {
-                if !enabled {
-                    return;
-                }
-                detect_drag_gestures(
-                    &mut scope,
-                    DragGestureConfig {
-                        axis: Some(DragAxis::Horizontal),
-                        ..Default::default()
-                    },
-                    |_| {},
-                    move |event, _, _| {
-                        if let Some(position) = event.cursor_position
-                            && event.size.width.to_f32() > 0.0
-                        {
-                            volume.set((position.x / event.size.width.to_f32()).clamp(0.0, 1.0));
-                        }
-                    },
-                    move |_, _| settings.notify(PokeTvAction::SaveVolume),
-                    move || settings.notify(PokeTvAction::SaveVolume),
-                )
-                .await;
-            });
+    let modifier = Modifier::new()
+        .width(Dp(130.0))
+        .height(Dp(22.0))
+        .pointer_input(enabled, move |mut scope| async move {
+            if !enabled {
+                return;
+            }
+            detect_tap_gestures(
+                &mut scope,
+                TapGestureConfig {
+                    consume_down: true,
+                    consume_up: true,
+                    ..Default::default()
+                },
+                move |gesture| {
+                    if let TapGesture::Tapped(down, up) = gesture
+                        && let Some(position) = up.position()
+                        && down.size.width.to_f32() > 0.0
+                    {
+                        let x = down.local_to_window.inverse_point(position).x;
+                        volume.set((x / down.size.width.to_f32()).clamp(0.0, 1.0));
+                        settings.notify(PokeTvAction::SaveVolume);
+                    }
+                },
+            )
+            .await;
+        })
+        .pointer_input(enabled, move |mut scope| async move {
+            if !enabled {
+                return;
+            }
+            detect_drag_gestures(
+                &mut scope,
+                DragGestureConfig {
+                    axis: Some(DragAxis::Horizontal),
+                    ..Default::default()
+                },
+                |_| {},
+                move |event, _, _| {
+                    if let Some(position) = event.cursor_position
+                        && event.size.width.to_f32() > 0.0
+                    {
+                        volume.set((position.x / event.size.width.to_f32()).clamp(0.0, 1.0));
+                    }
+                },
+                move |_, _| settings.notify(PokeTvAction::SaveVolume),
+                move || settings.notify(PokeTvAction::SaveVolume),
+            )
+            .await;
+        });
     compost_components::boxed::box_with_constraints(move |_| {
         compost_components::canvas::canvas(move |scope: compost_components::canvas::DrawScope| {
-        let cy = scope.height * 0.5;
-        let track_height = Dp(6.0).to_pixels_f32();
-        let track_top = cy - track_height * 0.5;
-        let track_radius = track_height * 0.5;
-        scope.draw_round_rect(
-            [0.0, track_top], [scope.width, track_height], track_radius, scheme.surface_variant,
-        );
-        if enabled {
-            let meter_width = (level.get() * 3.5).clamp(0.0, 1.0) * scope.width;
-            if meter_width > 0.0 {
-                scope.draw_round_rect(
-                    [0.0, track_top], [meter_width, track_height], track_radius,
-                    srgb(0x18, 0xb8, 0x1f).with_alpha(0.7),
-                );
+            let cy = scope.height * 0.5;
+            let track_height = Dp(6.0).to_pixels_f32();
+            let track_top = cy - track_height * 0.5;
+            let track_radius = track_height * 0.5;
+            scope.draw_round_rect(
+                [0.0, track_top],
+                [scope.width, track_height],
+                track_radius,
+                scheme.surface_variant,
+            );
+            if enabled {
+                let meter_width = (level.get() * 3.5).clamp(0.0, 1.0) * scope.width;
+                if meter_width > 0.0 {
+                    scope.draw_round_rect(
+                        [0.0, track_top],
+                        [meter_width, track_height],
+                        track_radius,
+                        srgb(0x18, 0xb8, 0x1f).with_alpha(0.7),
+                    );
+                }
             }
-        }
-        let thumb_radius = Dp(7.0).to_pixels_f32();
-        let inset = thumb_radius.min(scope.width * 0.5);
-        let x = (volume.get() * scope.width).clamp(inset, scope.width - inset);
-        let tint = if enabled { scheme.primary } else { scheme.on_surface_variant };
-        scope.draw_circle([x, cy], thumb_radius, tint);
-        }).modifier(Modifier::new().fill_max_size());
-    }).modifier(modifier);
+            let thumb_radius = Dp(7.0).to_pixels_f32();
+            let inset = thumb_radius.min(scope.width * 0.5);
+            let x = (volume.get() * scope.width).clamp(inset, scope.width - inset);
+            let tint = if enabled {
+                scheme.primary
+            } else {
+                scheme.on_surface_variant
+            };
+            scope.draw_circle([x, cy], thumb_radius, tint);
+        })
+        .modifier(Modifier::new().fill_max_size());
+    })
+    .modifier(modifier);
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn poke_tv_settings(settings: PokeTvSettings) {
     let scroll = remember(ScrollableController::new);
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let scheme = theme.color_scheme;
     let typography = theme.typography;
     let mut subheading = typography.title_small;
@@ -4124,14 +5153,24 @@ fn poke_tv_settings(settings: PokeTvSettings) {
 #[compost]
 fn poke_tv_detection_value(interval: State<f32>) {
     let milliseconds = interval.get() as u32;
-    text(format!("{milliseconds}ms")).style(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.body_medium))
+    text(format!("{milliseconds}ms"))
+        .style(
+            compost_ui::use_context::<MaterialTheme>()
+                .expect("Poké Material theme")
+                .with(|theme| theme.typography.body_medium),
+        )
         .modifier(Modifier::new().width(Dp(58.0)));
 }
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn poke_tv_volume_value(volume: State<f32>) {
-    text(format!("{}%", (volume.get() * 100.0).round() as u32)).style(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.body_medium))
+    text(format!("{}%", (volume.get() * 100.0).round() as u32))
+        .style(
+            compost_ui::use_context::<MaterialTheme>()
+                .expect("Poké Material theme")
+                .with(|theme| theme.typography.body_medium),
+        )
         .modifier(Modifier::new().width(Dp(44.0)));
 }
 
@@ -4211,9 +5250,13 @@ fn halp_alert(#[prop(into)] title: String, message: String, dismiss: compost_ui:
             let dismiss = dismiss.clone();
             compost_components::md3::dialog::basic_dialog()
                 .headline(title.clone())
-                .content(move || { text(message.clone()); })
+                .content(move || {
+                    text(message.clone());
+                })
                 .confirm_button(move || {
-                    button().text().on_click_shared(dismiss.clone()).child(|| { text("OK"); });
+                    button().text().on_click_shared(dismiss.clone()).child(|| {
+                        text("OK");
+                    });
                 });
         });
 }
@@ -4243,7 +5286,11 @@ fn dota_halp(
     use compost_ui::modifier::{FocusModifierExt as _, ModifierCapabilityExt as _};
 
     let selected = remember(|| 0);
-    let status = if let Some(status) = status { status } else { remember(DotaStatusData::snapshot) };
+    let status = if let Some(status) = status {
+        status
+    } else {
+        remember(DotaStatusData::snapshot)
+    };
     let tab_before_debug = remember(|| None::<usize>);
     let fallback_focus = remember(compost_ui::FocusRequester::new).get();
     compost_ui::launch_once(async move {
@@ -4270,10 +5317,13 @@ fn dota_halp(
         let limiter = remember(|| {
             compost_compose_lib::CooldownFunction::new(std::time::Duration::from_secs(1))
         });
-        let draft_or_strategy = rules.is_some_and(|rules| rules.hero_selection || rules.strategy_time);
+        let draft_or_strategy =
+            rules.is_some_and(|rules| rules.hero_selection || rules.strategy_time);
         compost_ui::launch((draft_or_strategy, capture), async move {
             while draft_or_strategy {
-                if limiter.with_mut(|limiter| limiter.should_trigger(compost_ui::time::frame_time())) {
+                if limiter
+                    .with_mut(|limiter| limiter.should_trigger(compost_ui::time::frame_time()))
+                {
                     capture.call();
                 }
                 compost_ui::time::delay(std::time::Duration::from_millis(100)).await;
@@ -4296,7 +5346,10 @@ fn dota_halp(
                 }
             })
         });
-        if destination.is_none() && rules.strategy_time && let Some(export) = export_strategy_portraits {
+        if destination.is_none()
+            && rules.strategy_time
+            && let Some(export) = export_strategy_portraits
+        {
             export.call();
         }
         if let Some(destination) = destination
@@ -4313,7 +5366,9 @@ fn dota_halp(
     let position = remember(|| 1);
     if let Some(position_changed) = draft_position_changed {
         let current = position.get();
-        compost_ui::launch(current, async move { position_changed.call(current); });
+        compost_ui::launch(current, async move {
+            position_changed.call(current);
+        });
     }
     let preferences = DotaPreferences {
         engine: remember(|| 0),
@@ -4382,84 +5437,104 @@ fn dota_halp(
         });
     compost_ui::provide_context(hero_facets.unwrap_or_default(), move || {
         boxed().modifier(frame).children(move || {
-        let capture_draft = capture_draft.clone();
-        let draft_side_changed = draft_side_changed.clone();
-        let draft_role_tick = draft_role_tick.clone();
-        compost_compose_lib::app_layout(
-            items.clone(),
-            selected.get(),
-            move |index| {
-                if tab_before_debug.get().is_none() {
-                    selected.set(index);
-                }
-            },
-            move |index| match index {
-                0 => {
-                    dota_draft(position, preferences.engine, move |(name, estimated_position)| {
-                        hero.set(Some(name));
-                        hero_position_override.set(estimated_position);
-                        selected.set(1);
-                        hero_tab_instance.with_mut(|instance| *instance = instance.wrapping_add(1));
-                    })
-                    .presentation_optional(detected_draft)
-                    .engine_error_optional(draft_engine_error)
-                    .on_capture(move || {
-                        if let Some(clear) = clear_detected_draft { clear.call(); }
-                        if let Some(capture) = capture_draft { capture.call(); }
-                    })
-                    .on_side_changed_optional(draft_side_changed.clone())
-                    .on_role_tick_optional(draft_role_tick.clone());
-                }
-                1 => {
-                    compost_ui::key(hero_tab_instance.get(), move || {
-                        hero_browser_content()
-                            .initial_hero_optional(hero.get())
-                            .game_hero_optional(observed_hero)
-                            .game_facet_optional(detected_draft.and_then(|draft| draft.game_facet))
-                            .selected_position(hero_position_override.get().unwrap_or_else(|| position.get()));
-                    });
-                }
-                2 => {
-                    column()
-                        .modifier(Modifier::new().fill_max_size())
-                        .children(|| {
-                            halp_browser("https://www.dota2.com/patches")
-                                .modifier(Modifier::new().fill_max_width().weight(1.0));
+            let capture_draft = capture_draft.clone();
+            let draft_side_changed = draft_side_changed.clone();
+            let draft_role_tick = draft_role_tick.clone();
+            compost_compose_lib::app_layout(
+                items.clone(),
+                selected.get(),
+                move |index| {
+                    if tab_before_debug.get().is_none() {
+                        selected.set(index);
+                    }
+                },
+                move |index| match index {
+                    0 => {
+                        dota_draft(
+                            position,
+                            preferences.engine,
+                            move |(name, estimated_position)| {
+                                hero.set(Some(name));
+                                hero_position_override.set(estimated_position);
+                                selected.set(1);
+                                hero_tab_instance
+                                    .with_mut(|instance| *instance = instance.wrapping_add(1));
+                            },
+                        )
+                        .presentation_optional(detected_draft)
+                        .engine_error_optional(draft_engine_error)
+                        .on_capture(move || {
+                            if let Some(clear) = clear_detected_draft {
+                                clear.call();
+                            }
+                            if let Some(capture) = capture_draft {
+                                capture.call();
+                            }
+                        })
+                        .on_side_changed_optional(draft_side_changed.clone())
+                        .on_role_tick_optional(draft_role_tick.clone());
+                    }
+                    1 => {
+                        compost_ui::key(hero_tab_instance.get(), move || {
+                            hero_browser_content()
+                                .initial_hero_optional(hero.get())
+                                .game_hero_optional(observed_hero)
+                                .game_facet_optional(
+                                    detected_draft.and_then(|draft| draft.game_facet),
+                                )
+                                .selected_position(
+                                    hero_position_override
+                                        .get()
+                                        .unwrap_or_else(|| position.get()),
+                                );
                         });
+                    }
+                    2 => {
+                        column()
+                            .modifier(Modifier::new().fill_max_size())
+                            .children(|| {
+                                halp_browser("https://www.dota2.com/patches")
+                                    .modifier(Modifier::new().fill_max_width().weight(1.0));
+                            });
+                    }
+                    _ => {
+                        dota_status(preferences).data(status).has_detected_draft(
+                            detected_draft.and_then(|draft| draft.observation).is_some(),
+                        );
+                    }
+                },
+            )
+            .bottom_bar(move || {
+                if let Some(view) = caching
+                    && view.busy
+                    && view.status != DotaMatchCachingStatus::Uninitialized
+                {
+                    dota_match_caching_status_bar(view).on_stop_optional(on_stop_caching.clone());
                 }
-                _ => {
-                    dota_status(preferences).data(status)
-                        .has_detected_draft(detected_draft.and_then(|draft| draft.observation).is_some());
-                }
-            },
-        )
-        .bottom_bar(move || {
-            if let Some(view) = caching
-                && view.busy
-                && view.status != DotaMatchCachingStatus::Uninitialized
+            });
+            if tab_before_debug.get().is_some() {
+                dota_debug::dota_debug_overlay(debug_log.map(|log| log.get()).unwrap_or_default())
+                    .context_optional(debug_context.and_then(|context| context.get()));
+            }
+            if let Some(errors) = errors
+                && let Some(error) = errors.with(|queue| queue.first().cloned())
             {
-                dota_match_caching_status_bar(view).on_stop_optional(on_stop_caching.clone());
+                let mut message = format!("{}: {}", error.source, error.message);
+                if let Some(details) = error.details.filter(|text| !text.trim().is_empty()) {
+                    message.push_str("\n\n");
+                    message.push_str(&details);
+                }
+                compost_ui::key(error.id, move || {
+                    halp_alert("Error", message, move || {
+                        errors.with_mut(|queue| queue.retain(|entry| entry.id != error.id));
+                    });
+                });
             }
         });
-        if tab_before_debug.get().is_some() {
-            dota_debug::dota_debug_overlay(debug_log.map(|log| log.get()).unwrap_or_default())
-                .context_optional(debug_context.and_then(|context| context.get()));
-        }
-        if let Some(errors) = errors && let Some(error) = errors.with(|queue| queue.first().cloned()) {
-            let mut message = format!("{}: {}", error.source, error.message);
-            if let Some(details) = error.details.filter(|text| !text.trim().is_empty()) {
-                message.push_str("\n\n");
-                message.push_str(&details);
-            }
-            compost_ui::key(error.id, move || {
-                halp_alert("Error", message, move || {
-                    errors.with_mut(|queue| queue.retain(|entry| entry.id != error.id));
-                });
-            });
-        }
     });
-    });
-    if let Some(error) = startup_error && let Some(message) = error.get() {
+    if let Some(error) = startup_error
+        && let Some(message) = error.get()
+    {
         halp_alert("Startup error", message, move || error.set(None));
     }
 }
@@ -4579,7 +5654,9 @@ struct DotaStatusData {
     matches: DotaMatchDataView,
     refresh_heroes: Option<compost_ui::CallbackWith<Option<String>>>,
     refresh_patch: Option<compost_ui::CallbackWith<compost_ui::Callback>>,
-    export_portraits: Option<compost_ui::CallbackWith<compost_ui::CallbackWith<Result<DotaPortraitExport, String>>>>,
+    export_portraits: Option<
+        compost_ui::CallbackWith<compost_ui::CallbackWith<Result<DotaPortraitExport, String>>>,
+    >,
     initialize_matches: Option<compost_ui::Callback>,
     fetch_matches: Option<compost_ui::Callback>,
     clear_matches: Option<compost_ui::Callback>,
@@ -4605,7 +5682,10 @@ impl DotaStatusData {
                 released_at: released.into(),
                 cached_at: Some(cached.into()),
             }),
-            matches: DotaMatchDataView { match_count: Some(matches), ..Default::default() },
+            matches: DotaMatchDataView {
+                match_count: Some(matches),
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
@@ -4618,7 +5698,9 @@ struct DotaAlertSettings {
     clock_time: Option<i32>,
     configured: Option<[Option<State<bool>>; 13]>,
     first_engine_has_no_ml_analysis: bool,
-    test_tts: Option<compost_ui::CallbackWith<(DotaTtsTest, compost_ui::CallbackWith<Result<(), String>>)>>,
+    test_tts: Option<
+        compost_ui::CallbackWith<(DotaTtsTest, compost_ui::CallbackWith<Result<(), String>>)>,
+    >,
 }
 
 #[cfg(feature = "workflow-comparisons")]
@@ -4694,7 +5776,11 @@ struct DotaStatusPatch {
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn dota_status(preferences: DotaPreferences, data: Option<State<DotaStatusData>>, has_detected_draft: Option<bool>) {
+fn dota_status(
+    preferences: DotaPreferences,
+    data: Option<State<DotaStatusData>>,
+    has_detected_draft: Option<bool>,
+) {
     let material = compost_ui::use_context::<MaterialTheme>().expect("Dota Material theme");
     let scroll = remember(ScrollableController::new);
     let data = if let Some(data) = data {
@@ -4832,17 +5918,24 @@ fn dota_preferences_section(preferences: DotaPreferences) {
             let theme = material.get();
             text("Preferences").style(theme.typography.title_large);
             spacer().modifier(Modifier::new().height(Dp(8.0)));
-            text(format!("Preferences are stored in {}", preferences_path(".dotahalp").display()))
-                .style(theme.typography.body_small)
-                .color(theme.color_scheme.on_surface_variant);
+            text(format!(
+                "Preferences are stored in {}",
+                preferences_path(".dotahalp").display()
+            ))
+            .style(theme.typography.body_small)
+            .color(theme.color_scheme.on_surface_variant);
             spacer().modifier(Modifier::new().height(Dp(12.0)));
             text("Drafting Engine").style(theme.typography.title_medium);
             spacer().modifier(Modifier::new().height(Dp(8.0)));
             settings_choice(
                 "Engine",
-                ["ML Evaluator V2", "Role-Based Meta (STRATZ)", "Naive Role-Facet Meta Engine (NRFME)"]
-                    .map(String::from)
-                    .to_vec(),
+                [
+                    "ML Evaluator V2",
+                    "Role-Based Meta (STRATZ)",
+                    "Naive Role-Facet Meta Engine (NRFME)",
+                ]
+                .map(String::from)
+                .to_vec(),
                 preferences.engine,
             );
             if preferences.engine.get() == 0 {
@@ -4941,7 +6034,8 @@ fn dota_weight_slider(
             .main_axis_alignment(MainAxisAlignment::SpaceBetween)
             .cross_axis_alignment(CrossAxisAlignment::Center)
             .children(move || {
-                text(caption.clone()).style(material.with(|theme| theme.typography.body_medium.clone()));
+                text(caption.clone())
+                    .style(material.with(|theme| theme.typography.body_medium.clone()));
                 dota_weight_value(weight);
             });
         slider(weight)
@@ -4964,7 +6058,8 @@ fn dota_weight_slider(
 #[compost]
 fn dota_weight_value(weight: State<f32>) {
     let material = compost_ui::use_context::<MaterialTheme>().expect("Dota Material theme");
-    text(format!("{:.2}", weight.get())).style(material.with(|theme| theme.typography.body_small.clone()));
+    text(format!("{:.2}", weight.get()))
+        .style(material.with(|theme| theme.typography.body_small.clone()));
 }
 
 #[cfg(feature = "workflow-comparisons")]
@@ -4976,15 +6071,17 @@ fn settings_choice(
     line_limit: Option<compost_components::md3::text_field::TextFieldLineLimit>,
 ) {
     let value = options.get(selected.get()).cloned().unwrap_or_default();
-    compost_compose_lib::exposed_dropdown(label, value).menu_content(move |scope| {
-        for (index, option) in options.iter().enumerate() {
-            compost_components::md3::menus::menu_item()
-                .menu(scope)
-                .label(option.clone())
-                .close_on_click(true)
-                .on_click(move || selected.set(index));
-        }
-    }).line_limit_optional(line_limit);
+    compost_compose_lib::exposed_dropdown(label, value)
+        .menu_content(move |scope| {
+            for (index, option) in options.iter().enumerate() {
+                compost_components::md3::menus::menu_item()
+                    .menu(scope)
+                    .label(option.clone())
+                    .close_on_click(true)
+                    .on_click(move || selected.set(index));
+            }
+        })
+        .line_limit_optional(line_limit);
 }
 
 #[cfg(feature = "workflow-comparisons")]
@@ -5000,7 +6097,10 @@ fn training_settings(training: State<DotaTrainingPresentation>) {
             column().children(move || {
                 let theme = material.get();
                 let status = training.with(|training| {
-                    format!("Last trained: {}", training.last_trained.as_deref().unwrap_or("Not loaded"))
+                    format!(
+                        "Last trained: {}",
+                        training.last_trained.as_deref().unwrap_or("Not loaded")
+                    )
                 });
                 text("Model").style(theme.typography.title_medium);
                 text(status)
@@ -5012,7 +6112,9 @@ fn training_settings(training: State<DotaTrainingPresentation>) {
                     open.set(true);
                     compost_ui::focus::defer_keyboard_until_layout();
                 })
-                .child(|| { text("Train Model"); });
+                .child(|| {
+                    text("Train Model");
+                });
         });
     if open.get() {
         dota_training_dialog(training, open);
@@ -5120,18 +6222,31 @@ fn settings_divider() {
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn dota_service_settings(preferences: DotaPreferences, data: State<DotaStatusData>, has_detected_draft: bool) {
-    horizontal_divider().modifier(Modifier::new().padding(compost_ui::Insets::symmetric(Dp::ZERO, Dp(16.0))));
-    column()
-        .modifier(Modifier::new().fill_max_width())
-        .children(move || { dota_api_keys(preferences.keys, preferences.keys_from_environment); });
-    horizontal_divider().modifier(Modifier::new().padding(compost_ui::Insets::symmetric(Dp::ZERO, Dp(16.0))));
+fn dota_service_settings(
+    preferences: DotaPreferences,
+    data: State<DotaStatusData>,
+    has_detected_draft: bool,
+) {
+    horizontal_divider()
+        .modifier(Modifier::new().padding(compost_ui::Insets::symmetric(Dp::ZERO, Dp(16.0))));
     column()
         .modifier(Modifier::new().fill_max_width())
         .children(move || {
-            dota_alert_settings(preferences, data.with(|status| status.alerts.clone()), has_detected_draft);
+            dota_api_keys(preferences.keys, preferences.keys_from_environment);
         });
-    horizontal_divider().modifier(Modifier::new().padding(compost_ui::Insets::symmetric(Dp::ZERO, Dp(16.0))));
+    horizontal_divider()
+        .modifier(Modifier::new().padding(compost_ui::Insets::symmetric(Dp::ZERO, Dp(16.0))));
+    column()
+        .modifier(Modifier::new().fill_max_width())
+        .children(move || {
+            dota_alert_settings(
+                preferences,
+                data.with(|status| status.alerts.clone()),
+                has_detected_draft,
+            );
+        });
+    horizontal_divider()
+        .modifier(Modifier::new().padding(compost_ui::Insets::symmetric(Dp::ZERO, Dp(16.0))));
     dota_data_settings(data);
 }
 
@@ -5176,7 +6291,10 @@ fn dota_api_keys(keys: [State<String>; 4], keys_from_environment: [bool; 4]) {
             "https://steamcommunity.com/dev/apikey",
             "STEAM_API_KEY",
         ),
-    ].into_iter().enumerate() {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let visible = remember(|| false);
         let key = keys[index];
         let draft = remember(|| key.get());
@@ -5209,25 +6327,43 @@ fn dota_api_keys(keys: [State<String>; 4], keys_from_environment: [bool; 4]) {
             .trailing_icon(move || {
                 icon_button()
                     .variant(compost_components::md3::icon_button::IconButtonVariant::Standard)
-                    .icon(if visible.get() { filled::VISIBILITY_SVG } else { filled::VISIBILITY_OFF_SVG })
-                    .accessibility_label(if visible.get() { "Hide key" } else { "Show key" })
+                    .icon(if visible.get() {
+                        filled::VISIBILITY_SVG
+                    } else {
+                        filled::VISIBILITY_OFF_SVG
+                    })
+                    .accessibility_label(if visible.get() {
+                        "Hide key"
+                    } else {
+                        "Show key"
+                    })
                     .on_click(move || visible.set(!visible.get()));
             })
             .modifier(Modifier::new().fill_max_width().height(Dp(80.0)))
             .supporting_text(move || {
                 if overridden {
-                    text(format!("Overridden by {environment_name} environment variable"));
+                    text(format!(
+                        "Overridden by {environment_name} environment variable"
+                    ));
                 } else if draft.with(String::is_empty) {
                     let free = if index < 2 { "free " } else { "" };
                     text(format!("Get your {free}API key at {link}"))
                         .color(scheme.primary)
-                        .modifier(Modifier::new().clickable(material_click_args(
-                            compost_ui::Callback::new(move || {
-                                compost_platform::window::open_external_url(link);
-                            }),
-                            link_interaction,
-                            link_ripple,
-                        )).ripple_indication(link_interaction, link_ripple, scheme.on_surface));
+                        .modifier(
+                            Modifier::new()
+                                .clickable(material_click_args(
+                                    compost_ui::Callback::new(move || {
+                                        compost_platform::window::open_external_url(link);
+                                    }),
+                                    link_interaction,
+                                    link_ripple,
+                                ))
+                                .ripple_indication(
+                                    link_interaction,
+                                    link_ripple,
+                                    scheme.on_surface,
+                                ),
+                        );
                 } else if index == 2 {
                     text("Required for AI lane analysis and TTS alerts");
                 }
@@ -5237,7 +6373,11 @@ fn dota_api_keys(keys: [State<String>; 4], keys_from_environment: [bool; 4]) {
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn dota_alert_settings(preferences: DotaPreferences, alerts: DotaAlertSettings, has_detected_draft: bool) {
+fn dota_alert_settings(
+    preferences: DotaPreferences,
+    alerts: DotaAlertSettings,
+    has_detected_draft: bool,
+) {
     let material = compost_ui::use_context::<MaterialTheme>().expect("Dota Material theme");
     let theme = material.get();
     let typography = theme.typography;
@@ -5248,9 +6388,11 @@ fn dota_alert_settings(preferences: DotaPreferences, alerts: DotaAlertSettings, 
         (true, Some(time)) => format!("{:0>2}:{:0>2}", time / 60, time % 60),
         _ => "Not in game".to_owned(),
     };
-    text(format!("Configure in-game audio alerts. Game time: {game_time}"))
-        .style(typography.body_medium.clone())
-        .color(scheme.on_surface_variant);
+    text(format!(
+        "Configure in-game audio alerts. Game time: {game_time}"
+    ))
+    .style(typography.body_medium.clone())
+    .color(scheme.on_surface_variant);
     spacer().modifier(Modifier::new().height(Dp(16.0)));
     for (index, (name, description)) in [
         (
@@ -5287,10 +6429,16 @@ fn dota_alert_settings(preferences: DotaPreferences, alerts: DotaAlertSettings, 
             "When neutral items become available (configurable tier)",
         ),
         ("Tormentor Spawn", "30s before 20 min first tormentor spawn"),
-        ("Tormentor Spawn (Later)", "Later tormentor spawn reminders (future)"),
+        (
+            "Tormentor Spawn (Later)",
+            "Later tormentor spawn reminders (future)",
+        ),
         ("Roshan Timer", "Roshan respawn timer (future)"),
         ("Aegis Timer", "Aegis expiration timer (future)"),
-    ].into_iter().enumerate() {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let configured = match alerts.configured {
             Some(configured) => configured[index],
             None => preferences.alerts.get(index).copied(),
@@ -5311,7 +6459,8 @@ fn dota_alert_settings(preferences: DotaPreferences, alerts: DotaAlertSettings, 
                 column()
                     .modifier(Modifier::new().weight(1.0))
                     .children(move || {
-                        text(name).style(material.with(|theme| theme.typography.body_medium.clone()));
+                        text(name)
+                            .style(material.with(|theme| theme.typography.body_medium.clone()));
                         text(description)
                             .style(material.with(|theme| theme.typography.body_small.clone()))
                             .color(material.with(|theme| theme.color_scheme.on_surface_variant));
@@ -5322,23 +6471,30 @@ fn dota_alert_settings(preferences: DotaPreferences, alerts: DotaAlertSettings, 
             });
     }
     spacer().modifier(Modifier::new().height(Dp(16.0)));
-    if alerts.configured.is_none_or(|configured| configured[8].is_some()) {
+    if alerts
+        .configured
+        .is_none_or(|configured| configured[8].is_some())
+    {
         dota_neutral_item_tier(preferences.neutral_tier);
     }
     spacer().modifier(Modifier::new().height(Dp(16.0)));
     dota_rune_whitelist(preferences.whitelist);
     spacer().modifier(Modifier::new().height(Dp(16.0)));
-    column().modifier(Modifier::new().fill_max_width()).children(move || {
-        text("Text-to-Speech Voice").style(material.with(|theme| theme.typography.title_medium.clone()));
-        spacer().modifier(Modifier::new().height(Dp(8.0)));
-        settings_choice(
-            "Selected Voice",
-            ["Alloy", "Echo", "Fable", "Onyx", "Nova", "Shimmer"]
-                .map(String::from)
-                .to_vec(),
-            preferences.voice,
-        ).line_limit(compost_components::md3::text_field::TextFieldLineLimit::MultiLine);
-    });
+    column()
+        .modifier(Modifier::new().fill_max_width())
+        .children(move || {
+            text("Text-to-Speech Voice")
+                .style(material.with(|theme| theme.typography.title_medium.clone()));
+            spacer().modifier(Modifier::new().height(Dp(8.0)));
+            settings_choice(
+                "Selected Voice",
+                ["Alloy", "Echo", "Fable", "Onyx", "Nova", "Shimmer"]
+                    .map(String::from)
+                    .to_vec(),
+                preferences.voice,
+            )
+            .line_limit(compost_components::md3::text_field::TextFieldLineLimit::MultiLine);
+        });
     spacer().modifier(Modifier::new().height(Dp(8.0)));
     let has_openai_key = remember(|| preferences.keys[2].with(|key| !key.is_empty())).get();
     let testing = remember(|| false);
@@ -5347,7 +6503,9 @@ fn dota_alert_settings(preferences: DotaPreferences, alerts: DotaAlertSettings, 
         (true, true) => Some(DotaTtsTest::AnalyzeLane),
         (true, false) => None,
         (false, true) => Some(DotaTtsTest::ExampleDraft),
-        (false, false) => Some(DotaTtsTest::Speak("Testing text to speech. If you hear this, it's working!")),
+        (false, false) => Some(DotaTtsTest::Speak(
+            "Testing text to speech. If you hear this, it's working!",
+        )),
     };
     let pending_request = remember(|| None::<DotaTtsTest>);
     let finish_test = compost_ui::CallbackWith::new(move |result: Result<(), String>| {
@@ -5383,7 +6541,8 @@ fn dota_alert_settings(preferences: DotaPreferences, alerts: DotaAlertSettings, 
                 .child(move || {
                     if running {
                         compost_components::md3::progress::circular_progress_indicator()
-                            .diameter(Dp(16.0)).stroke_width(Dp(2.0));
+                            .diameter(Dp(16.0))
+                            .stroke_width(Dp(2.0));
                         spacer().modifier(Modifier::new().width(Dp(8.0)));
                     }
                     text("Test TTS");
@@ -5391,7 +6550,11 @@ fn dota_alert_settings(preferences: DotaPreferences, alerts: DotaAlertSettings, 
             if let Some(result) = test_result.get() {
                 text(result.clone())
                     .style(material.with(|theme| theme.typography.body_small.clone()))
-                    .color(if result.starts_with('✓') { scheme.primary } else { scheme.error });
+                    .color(if result.starts_with('✓') {
+                        scheme.primary
+                    } else {
+                        scheme.error
+                    });
             }
         });
 }
@@ -5404,7 +6567,8 @@ fn dota_neutral_item_tier(selected_tier: State<i32>) {
     column()
         .modifier(Modifier::new().fill_max_width())
         .children(move || {
-            text("Neutral Item Alert Tier").style(material.with(|theme| theme.typography.title_medium.clone()));
+            text("Neutral Item Alert Tier")
+                .style(material.with(|theme| theme.typography.title_medium.clone()));
             spacer().modifier(Modifier::new().height(Dp(8.0)));
             row()
                 .modifier(Modifier::new().fill_max_width())
@@ -5422,8 +6586,7 @@ fn dota_neutral_item_tier(selected_tier: State<i32>) {
                                 text(format!("Tier {tier}"));
                             });
                         if selected_tier.get() != tier {
-                            item.color(Color::TRANSPARENT)
-                                .content_color(accent);
+                            item.color(Color::TRANSPARENT).content_color(accent);
                         }
                     }
                 });
@@ -5462,17 +6625,24 @@ fn dota_rune_whitelist(whitelist: State<Vec<String>>) {
                 .item_spacing(Dp(4.0))
                 .children(move || {
                     for name in &selected {
-                        if !HERO_GROUPS.iter().any(|(_, group)| group.iter().any(|(hero, _)| *hero == name)) {
+                        if !HERO_GROUPS
+                            .iter()
+                            .any(|(_, group)| group.iter().any(|(hero, _)| *hero == name))
+                        {
                             continue;
                         }
                         let name = name.clone();
                         chip()
                             .assist(name.clone())
                             .trailing_content(|| {
-                                icon().painter(filled::CLOSE_SVG).content_description("Remove").size(Dp(16.0));
+                                icon()
+                                    .painter(filled::CLOSE_SVG)
+                                    .content_description("Remove")
+                                    .size(Dp(16.0));
                             })
                             .on_click(move || {
-                                whitelist.with_mut(|entries| entries.retain(|entry| entry != &name));
+                                whitelist
+                                    .with_mut(|entries| entries.retain(|entry| entry != &name));
                             });
                     }
                 });
@@ -5492,9 +6662,14 @@ fn dota_rune_whitelist(whitelist: State<Vec<String>>) {
                 })
                 .menu_content(move |scope| {
                     for &name in &available {
-                        menu_item().menu(scope).label(name).close_on_click(true)
+                        menu_item()
+                            .menu(scope)
+                            .label(name)
+                            .close_on_click(true)
                             .on_click(move || {
-                                if !whitelist.with(|entries| entries.iter().any(|entry| entry == name)) {
+                                if !whitelist
+                                    .with(|entries| entries.iter().any(|entry| entry == name))
+                                {
                                     whitelist.with_mut(|entries| entries.push(name.into()));
                                 }
                             });
@@ -5509,13 +6684,22 @@ fn dota_data_settings(data: State<DotaStatusData>) {
     let material = compost_ui::use_context::<MaterialTheme>().expect("Dota Material theme");
     let previous_patch = remember(|| None::<String>);
     let patch_refreshed = compost_ui::Callback::new(move || {
-        let (patch, refresh) = data.with(|data| (data.patch.as_ref().map(|patch| patch.name.clone()), data.refresh_heroes));
-        if patch.is_some() && patch != previous_patch.get() && let Some(refresh) = refresh {
+        let (patch, refresh) = data.with(|data| {
+            (
+                data.patch.as_ref().map(|patch| patch.name.clone()),
+                data.refresh_heroes,
+            )
+        });
+        if patch.is_some()
+            && patch != previous_patch.get()
+            && let Some(refresh) = refresh
+        {
             refresh.call(patch);
         }
     });
-    let export_finished = compost_ui::CallbackWith::new(move |result: Result<DotaPortraitExport, String>| {
-        data.with_mut(|data| {
+    let export_finished = compost_ui::CallbackWith::new(
+        move |result: Result<DotaPortraitExport, String>| {
+            data.with_mut(|data| {
             data.portrait_export_running = false;
             match result {
                 Ok(export) => data.portrait_export_result = Some(format!(
@@ -5525,7 +6709,8 @@ fn dota_data_settings(data: State<DotaStatusData>) {
                 Err(error) => data.portrait_export_error = Some(error),
             }
         });
-    });
+        },
+    );
     column()
         .modifier(Modifier::new().fill_max_width())
         .children(move || {
@@ -5536,16 +6721,29 @@ fn dota_data_settings(data: State<DotaStatusData>) {
                 .main_axis_alignment(MainAxisAlignment::SpaceBetween)
                 .cross_axis_alignment(CrossAxisAlignment::Center)
                 .children(move || {
-                    column().modifier(Modifier::new().weight(1.0)).children(move || {
-                        text(format!("Heroes loaded: {}", dota_fixture_hero_count()));
-                        if let Some(timestamp) = data.with(|data| data.heroes_cached_at.clone()) {
-                            text(format!("Cached: {timestamp}"))
-                                .style(material.with(|theme| theme.typography.body_small.clone()))
-                                .color(material.with(|theme| theme.color_scheme.on_surface_variant));
-                        }
-                    });
+                    column()
+                        .modifier(Modifier::new().weight(1.0))
+                        .children(move || {
+                            text(format!("Heroes loaded: {}", dota_fixture_hero_count()));
+                            if let Some(timestamp) = data.with(|data| data.heroes_cached_at.clone())
+                            {
+                                text(format!("Cached: {timestamp}"))
+                                    .style(
+                                        material.with(|theme| theme.typography.body_small.clone()),
+                                    )
+                                    .color(
+                                        material
+                                            .with(|theme| theme.color_scheme.on_surface_variant),
+                                    );
+                            }
+                        });
                     dota_data_refresh(data.with(|data| data.heroes_loading), move || {
-                        let (patch, refresh) = data.with(|data| (data.patch.as_ref().map(|patch| patch.name.clone()), data.refresh_heroes));
+                        let (patch, refresh) = data.with(|data| {
+                            (
+                                data.patch.as_ref().map(|patch| patch.name.clone()),
+                                data.refresh_heroes,
+                            )
+                        });
                         if let Some(refresh) = refresh {
                             refresh.call(patch);
                         }
@@ -5554,7 +6752,8 @@ fn dota_data_settings(data: State<DotaStatusData>) {
             if let Some(error) = data.with(|data| data.heroes_error.clone()) {
                 dota_data_dialog("Error fetching heroes", error, move || {
                     data.with_mut(|data| data.heroes_error = None);
-                }).scroll_details(true);
+                })
+                .scroll_details(true);
             }
             spacer().modifier(Modifier::new().height(Dp(12.0)));
             row()
@@ -5569,53 +6768,76 @@ fn dota_data_settings(data: State<DotaStatusData>) {
                             .color(material.with(|theme| theme.color_scheme.on_surface_variant));
                     });
                     let running = data.with(|data| data.portrait_export_running);
-                    button().enabled(!running).on_click(move || {
-                        let action = data.with_mut(|data| {
-                            data.portrait_export_error = None;
-                            data.portrait_export_result = None;
-                            data.portrait_export_running = data.export_portraits.is_some();
-                            data.export_portraits
+                    button()
+                        .enabled(!running)
+                        .on_click(move || {
+                            let action = data.with_mut(|data| {
+                                data.portrait_export_error = None;
+                                data.portrait_export_result = None;
+                                data.portrait_export_running = data.export_portraits.is_some();
+                                data.export_portraits
+                            });
+                            if let Some(export) = action {
+                                export.call(export_finished);
+                            }
+                        })
+                        .child(move || {
+                            if running {
+                                compost_components::md3::progress::circular_progress_indicator()
+                                    .diameter(Dp(16.0))
+                                    .stroke_width(Dp(2.0));
+                                spacer().modifier(Modifier::new().width(Dp(8.0)));
+                            }
+                            text("Export mini portraits");
                         });
-                        if let Some(export) = action {
-                            export.call(export_finished);
-                        }
-                    }).child(move || {
-                        if running {
-                            compost_components::md3::progress::circular_progress_indicator()
-                                .diameter(Dp(16.0)).stroke_width(Dp(2.0));
-                            spacer().modifier(Modifier::new().width(Dp(8.0)));
-                        }
-                        text("Export mini portraits");
-                    });
                 });
         });
     spacer().modifier(Modifier::new().height(Dp(16.0)));
-    row().modifier(Modifier::new().fill_max_width()).main_axis_alignment(MainAxisAlignment::SpaceBetween).cross_axis_alignment(CrossAxisAlignment::Center)
+    row()
+        .modifier(Modifier::new().fill_max_width())
+        .main_axis_alignment(MainAxisAlignment::SpaceBetween)
+        .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
-            column().modifier(Modifier::new().weight(1.0)).children(move || {
-                let theme = material.get();
-                let (loading, patch, error) = data.with(|data| (data.patch_loading, data.patch.clone(), data.patch_error.clone()));
-                if loading {
-                    text("Latest patch: Loading...").color(theme.color_scheme.on_surface_variant);
-                } else if let Some(patch) = patch {
-                    text(format!("Latest patch: {}", patch.name));
-                    text(format!("Release: {}", patch.released_at))
-                        .style(theme.typography.body_small)
-                        .color(theme.color_scheme.on_surface_variant);
-                    if let Some(timestamp) = patch.cached_at {
-                        text(format!("Cached: {timestamp}"))
+            column()
+                .modifier(Modifier::new().weight(1.0))
+                .children(move || {
+                    let theme = material.get();
+                    let (loading, patch, error) = data.with(|data| {
+                        (
+                            data.patch_loading,
+                            data.patch.clone(),
+                            data.patch_error.clone(),
+                        )
+                    });
+                    if loading {
+                        text("Latest patch: Loading...")
+                            .color(theme.color_scheme.on_surface_variant);
+                    } else if let Some(patch) = patch {
+                        text(format!("Latest patch: {}", patch.name));
+                        text(format!("Release: {}", patch.released_at))
                             .style(theme.typography.body_small)
                             .color(theme.color_scheme.on_surface_variant);
+                        if let Some(timestamp) = patch.cached_at {
+                            text(format!("Cached: {timestamp}"))
+                                .style(theme.typography.body_small)
+                                .color(theme.color_scheme.on_surface_variant);
+                        }
+                    } else {
+                        text("Latest patch: Unknown").color(theme.color_scheme.on_surface_variant);
+                        if let Some(error) = error {
+                            text(error)
+                                .style(theme.typography.body_small)
+                                .color(theme.color_scheme.error);
+                        }
                     }
-                } else {
-                    text("Latest patch: Unknown").color(theme.color_scheme.on_surface_variant);
-                    if let Some(error) = error {
-                        text(error).style(theme.typography.body_small).color(theme.color_scheme.error);
-                    }
-                }
-            });
+                });
             dota_data_refresh(data.with(|data| data.patch_loading), move || {
-                let (patch, refresh) = data.with(|data| (data.patch.as_ref().map(|patch| patch.name.clone()), data.refresh_patch));
+                let (patch, refresh) = data.with(|data| {
+                    (
+                        data.patch.as_ref().map(|patch| patch.name.clone()),
+                        data.refresh_patch,
+                    )
+                });
                 if let Some(refresh) = refresh {
                     previous_patch.set(patch);
                     refresh.call(patch_refreshed);
@@ -5639,16 +6861,20 @@ fn dota_data_settings(data: State<DotaStatusData>) {
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
 fn dota_data_refresh(loading: bool, on_click: compost_ui::Callback) {
-    button().enabled(!loading).on_click_shared(on_click).child(move || {
-        if loading {
-            compost_components::md3::progress::circular_progress_indicator()
-                .diameter(Dp(16.0)).stroke_width(Dp(2.0));
-        } else {
-            icon().painter(filled::REFRESH_SVG);
-        }
-        spacer().modifier(Modifier::new().width(Dp(8.0)));
-        text("Refresh");
-    });
+    button()
+        .enabled(!loading)
+        .on_click_shared(on_click)
+        .child(move || {
+            if loading {
+                compost_components::md3::progress::circular_progress_indicator()
+                    .diameter(Dp(16.0))
+                    .stroke_width(Dp(2.0));
+            } else {
+                icon().painter(filled::REFRESH_SVG);
+            }
+            spacer().modifier(Modifier::new().width(Dp(8.0)));
+            text("Refresh");
+        });
 }
 
 #[cfg(feature = "workflow-comparisons")]
@@ -5673,13 +6899,20 @@ fn dota_data_dialog(
                         text(message.clone())
                             .style(material.with(|theme| theme.typography.body_small.clone()))
                             .color(material.with(|theme| theme.color_scheme.on_surface))
-                            .modifier(Modifier::new().fill_max_width().height(Dp(240.0)).vertical_scroll(scroll));
+                            .modifier(
+                                Modifier::new()
+                                    .fill_max_width()
+                                    .height(Dp(240.0))
+                                    .vertical_scroll(scroll),
+                            );
                     } else {
                         text(message.clone());
                     }
                 })
                 .confirm_button(move || {
-                    button().on_click_shared(dismiss.clone()).child(|| { text("Close"); });
+                    button().on_click_shared(dismiss.clone()).child(|| {
+                        text("Close");
+                    });
                 });
         });
 }
@@ -5738,7 +6971,12 @@ impl DotaMatchDataView {
         use DotaMatchCachingStatus::*;
 
         match self.status {
-            Ready => format!("{} loaded", self.match_count.map(|count| count.to_string()).unwrap_or_else(|| "null".into())),
+            Ready => format!(
+                "{} loaded",
+                self.match_count
+                    .map(|count| count.to_string())
+                    .unwrap_or_else(|| "null".into())
+            ),
             LoadingFromFile | CachingFromSource => "Loading...".into(),
             Uninitialized => "UNINITIALIZED".into(),
             Stopping => "STOPPING".into(),
@@ -5900,9 +7138,14 @@ fn next_displayed_draft(
 ) -> Option<DotaDraftSnapshot> {
     match observation {
         Some(DotaDraftObservation::Empty) => Some(DotaDraftSnapshot::default()),
-        Some(DotaDraftObservation::Snapshot(draft)) if !draft.radiant_picks.is_empty()
-            || !draft.dire_picks.is_empty() || !draft.radiant_bans.is_empty()
-            || !draft.dire_bans.is_empty() => Some(draft),
+        Some(DotaDraftObservation::Snapshot(draft))
+            if !draft.radiant_picks.is_empty()
+                || !draft.dire_picks.is_empty()
+                || !draft.radiant_bans.is_empty()
+                || !draft.dire_bans.is_empty() =>
+        {
+            Some(draft)
+        }
         _ => previous,
     }
 }
@@ -5931,7 +7174,8 @@ struct DotaDraftPresentation {
 #[cfg(feature = "workflow-comparisons")]
 impl DotaDraftPresentation {
     fn is_engine_ready(self) -> bool {
-        self.engine_ready.unwrap_or(self.initialization_status.is_none())
+        self.engine_ready
+            .unwrap_or(self.initialization_status.is_none())
     }
 
     fn displayed_hero(self) -> Option<&'static str> {
@@ -6011,12 +7255,20 @@ fn dota_draft(
         }
         previous_detected_team.set(draft.player_is_radiant);
     });
-    let drafting_radiant = manual_team.get().or(draft.player_is_radiant).unwrap_or(true);
+    let drafting_radiant = manual_team
+        .get()
+        .or(draft.player_is_radiant)
+        .unwrap_or(true);
     compost_ui::launch((draft.observation, drafting_radiant), async move {
-        displayed_draft.set_if_changed(next_displayed_draft(displayed_draft.get(), draft.observation));
+        displayed_draft.set_if_changed(next_displayed_draft(
+            displayed_draft.get(),
+            draft.observation,
+        ));
     });
     if let Some(side_changed) = on_side_changed {
-        compost_ui::launch(drafting_radiant, async move { side_changed.call(drafting_radiant); });
+        compost_ui::launch(drafting_radiant, async move {
+            side_changed.call(drafting_radiant);
+        });
     }
     let capture = on_capture.unwrap_or_else(compost_ui::Callback::noop);
     column()
@@ -6212,7 +7464,8 @@ fn dota_draft(
                 compost_components::md3::dialog::basic_dialog()
                     .headline("STRATZ API Error")
                     .content(move || {
-                        text(message).style(material.with(|theme| theme.typography.body_medium.clone()));
+                        text(message)
+                            .style(material.with(|theme| theme.typography.body_medium.clone()));
                     })
                     .confirm_button(move || {
                         button().on_click(move || error.set(None)).child(|| {
@@ -6247,58 +7500,82 @@ fn dota_draft_suggestion_section(
     on_hero: compost_ui::CallbackWith<(&'static str, Option<usize>)>,
 ) {
     let material = compost_ui::use_context::<MaterialTheme>().expect("Dota Material theme");
-    compost_compose_lib::collapsible_section(move || {
-        row().cross_axis_alignment(CrossAxisAlignment::Center).children(move || {
-            text(if section.strategy { "Hero Guide" } else { "Suggestions" }).style(material.with(|theme| theme.typography.title_large.clone()));
-            spacer().modifier(Modifier::new().width(Dp(16.0)));
-            column().children(move || {
-                spacer().modifier(Modifier::new().height(Dp(4.0)));
-                text(match engine.get() {
-                    1 => "Role-Based Meta Engine (DIVINE/IMMORTAL)",
-                    2 => "Naive Role-Facet Meta Engine (NRFME)",
-                    _ => "ML Evaluator (embeddings v2)",
-                })
-                .style(material.with(|theme| theme.typography.body_small.clone()))
-                .color(material.with(|theme| theme.color_scheme.primary));
-            });
-        });
-    }, move || {
-        let on_hero = on_hero.clone();
-        let suggestions: &'static [dota_suggestion::PickSuggestion] = if section.strategy {
-            &[]
-        } else if let Some(suggestions) = section.suggestions {
-            suggestions
-        } else if section.has_suggestions {
-            draft_fixture_suggestions(position.get())
-        } else {
-            &[]
-        };
-        column()
-            .modifier(Modifier::new().fill_max_width().weight_with_fill(1.0, false).vertical_scroll(scroll))
-            .children(move || {
-                let on_hero = on_hero.clone();
-                column().modifier(Modifier::new().fill_max_width()).children(move || {
-                    if suggestions.is_empty() {
-                        if !section.strategy {
-                            dota_draft_empty_suggestions(section);
-                        }
+    compost_compose_lib::collapsible_section(
+        move || {
+            row()
+                .cross_axis_alignment(CrossAxisAlignment::Center)
+                .children(move || {
+                    text(if section.strategy {
+                        "Hero Guide"
                     } else {
-                        draft_suggestions(suggestions, on_hero.clone());
-                    }
+                        "Suggestions"
+                    })
+                    .style(material.with(|theme| theme.typography.title_large.clone()));
+                    spacer().modifier(Modifier::new().width(Dp(16.0)));
+                    column().children(move || {
+                        spacer().modifier(Modifier::new().height(Dp(4.0)));
+                        text(match engine.get() {
+                            1 => "Role-Based Meta Engine (DIVINE/IMMORTAL)",
+                            2 => "Naive Role-Facet Meta Engine (NRFME)",
+                            _ => "ML Evaluator (embeddings v2)",
+                        })
+                        .style(material.with(|theme| theme.typography.body_small.clone()))
+                        .color(material.with(|theme| theme.color_scheme.primary));
+                    });
                 });
-            });
-        if let Some(hero) = section.selected_hero {
-            let suggested_facet = suggestions.iter().find(|suggestion| suggestion.hero == hero)
-                .and_then(|suggestion| suggestion.facet)
-                .map(|facet| facet.slot)
-                .filter(|&slot| slot > 0);
-            dota_hero_browser_destination(Modifier::new().fill_max_width().size_in(
-                None, None, Some(Dp(2400.0)), None,
-            )).hero(hero).selected_position(position.get())
+        },
+        move || {
+            let on_hero = on_hero.clone();
+            let suggestions: &'static [dota_suggestion::PickSuggestion] = if section.strategy {
+                &[]
+            } else if let Some(suggestions) = section.suggestions {
+                suggestions
+            } else if section.has_suggestions {
+                draft_fixture_suggestions(position.get())
+            } else {
+                &[]
+            };
+            column()
+                .modifier(
+                    Modifier::new()
+                        .fill_max_width()
+                        .weight_with_fill(1.0, false)
+                        .vertical_scroll(scroll),
+                )
+                .children(move || {
+                    let on_hero = on_hero.clone();
+                    column()
+                        .modifier(Modifier::new().fill_max_width())
+                        .children(move || {
+                            if suggestions.is_empty() {
+                                if !section.strategy {
+                                    dota_draft_empty_suggestions(section);
+                                }
+                            } else {
+                                draft_suggestions(suggestions, on_hero.clone());
+                            }
+                        });
+                });
+            if let Some(hero) = section.selected_hero {
+                let suggested_facet = suggestions
+                    .iter()
+                    .find(|suggestion| suggestion.hero == hero)
+                    .and_then(|suggestion| suggestion.facet)
+                    .map(|facet| facet.slot)
+                    .filter(|&slot| slot > 0);
+                dota_hero_browser_destination(Modifier::new().fill_max_width().size_in(
+                    None,
+                    None,
+                    Some(Dp(2400.0)),
+                    None,
+                ))
+                .hero(hero)
+                .selected_position(position.get())
                 .suggested_facet_optional(suggested_facet)
                 .game_facet_optional(section.game_facet);
-        }
-    })
+            }
+        },
+    )
     .initial_collapsed(collapsed.get())
     .on_change(move |is_collapsed| {
         collapsed.set_if_changed(is_collapsed);
@@ -6311,22 +7588,33 @@ fn dota_draft_suggestion_section(
 fn dota_draft_empty_suggestions(section: DotaDraftSection) {
     let material = compost_ui::use_context::<MaterialTheme>().expect("Dota Material theme");
     column()
-        .modifier(Modifier::new().fill_max_width().padding_symmetric(Dp::ZERO, Dp(24.0)))
+        .modifier(
+            Modifier::new()
+                .fill_max_width()
+                .padding_symmetric(Dp::ZERO, Dp(24.0)),
+        )
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .main_axis_alignment(MainAxisAlignment::Center)
         .children(move || {
             let theme = material.get();
             if !section.engine_ready {
                 compost_components::md3::progress::circular_progress_indicator()
-                    .diameter(Dp(32.0)).color(theme.color_scheme.primary).stroke_width(Dp(3.0));
+                    .diameter(Dp(32.0))
+                    .color(theme.color_scheme.primary)
+                    .stroke_width(Dp(3.0));
                 spacer().modifier(Modifier::new().height(Dp(12.0)));
                 text(section.initialization_status.unwrap_or_default())
                     .style(theme.typography.body_medium)
                     .color(theme.color_scheme.on_surface.with_alpha(0.7));
             } else {
-                let message = if section.detected { "No suggestions yet." }
-                    else { "No draft detected yet. Suggestions will appear once a draft is found." };
-                text(message).style(theme.typography.body_medium).color(theme.color_scheme.on_surface.with_alpha(0.5));
+                let message = if section.detected {
+                    "No suggestions yet."
+                } else {
+                    "No draft detected yet. Suggestions will appear once a draft is found."
+                };
+                text(message)
+                    .style(theme.typography.body_medium)
+                    .color(theme.color_scheme.on_surface.with_alpha(0.5));
             }
         });
 }
@@ -6349,20 +7637,29 @@ fn dota_draft_win_rate(draft_detected: bool, estimate: Option<DotaWinRateEstimat
             let theme = material.get();
             let on_surface_variant = theme.color_scheme.on_surface_variant;
             if let Some(estimate) = estimate {
-                let chance = estimate.probability.map_or_else(|| "unknown".to_owned(), |value| {
-                    format!("{}%", (value * 100.0) as i32)
-                });
-                text(format!("Estimated win chance (your team): {chance}")).style(theme.typography.body_large);
+                let chance = estimate.probability.map_or_else(
+                    || "unknown".to_owned(),
+                    |value| format!("{}%", (value * 100.0) as i32),
+                );
+                text(format!("Estimated win chance (your team): {chance}"))
+                    .style(theme.typography.body_large);
                 spacer().modifier(Modifier::new().height(Dp(4.0)));
-                text(estimate.reason).style(theme.typography.body_small).color(on_surface_variant);
+                text(estimate.reason)
+                    .style(theme.typography.body_small)
+                    .color(on_surface_variant);
                 spacer().modifier(Modifier::new().height(Dp(16.0)));
                 text(dota_win_rate_guidance(estimate.probability))
                     .modifier(Modifier::new().align(Alignment::Center))
                     .style(theme.typography.body_medium)
                     .color(theme.color_scheme.on_surface.with_alpha(0.5));
             } else {
-                text(if draft_detected { "Calculating..." } else { "No draft detected yet." })
-                    .style(theme.typography.body_large).color(on_surface_variant);
+                text(if draft_detected {
+                    "Calculating..."
+                } else {
+                    "No draft detected yet."
+                })
+                .style(theme.typography.body_large)
+                .color(on_surface_variant);
             }
         });
 }
@@ -6378,12 +7675,24 @@ fn dota_win_rate_guidance(probability: Option<f64>) -> &'static str {
             "Make the call — whole game flips.",
             "Find your timing — then fight.",
         ][(RandomState::new().hash_one(0_u8) & 3) as usize],
-        Some(chance) if (0.0..0.35).contains(&chance) => "You can do this — keep lanes stable, defend waves, strike on your timing.",
-        Some(chance) if (0.35..0.45).contains(&chance) => "Stand your ground — tighten up, protect vision, and take one decisive fight.",
-        Some(chance) if (0.45..0.49).contains(&chance) => "Make them blink — stay calm, trade efficiently, and punish mistakes.",
-        Some(chance) if (0.49..=0.51).contains(&chance) => "Take the wheel — you decide this. Win runes, make the first move.",
-        Some(chance) if (0.51..0.55).contains(&chance) => "Step on the gas — be the first to group, take vision, and force objectives.",
-        Some(chance) if (0.55..0.65).contains(&chance) => "Play like winners — play with confidence, force objectives, stay disciplined.",
+        Some(chance) if (0.0..0.35).contains(&chance) => {
+            "You can do this — keep lanes stable, defend waves, strike on your timing."
+        }
+        Some(chance) if (0.35..0.45).contains(&chance) => {
+            "Stand your ground — tighten up, protect vision, and take one decisive fight."
+        }
+        Some(chance) if (0.45..0.49).contains(&chance) => {
+            "Make them blink — stay calm, trade efficiently, and punish mistakes."
+        }
+        Some(chance) if (0.49..=0.51).contains(&chance) => {
+            "Take the wheel — you decide this. Win runes, make the first move."
+        }
+        Some(chance) if (0.51..0.55).contains(&chance) => {
+            "Step on the gas — be the first to group, take vision, and force objectives."
+        }
+        Some(chance) if (0.55..0.65).contains(&chance) => {
+            "Play like winners — play with confidence, force objectives, stay disciplined."
+        }
         Some(_) => "No fear — choke the map, take Roshan, end it clean.",
     }
 }
@@ -6393,7 +7702,10 @@ fn draft_fixture_suggestions(position: usize) -> &'static [dota_suggestion::Pick
     static ROLES: LazyLock<[Vec<dota_suggestion::PickSuggestion>; 5]> = LazyLock::new(|| {
         let mut roles: [Vec<_>; 5] = std::array::from_fn(|_| Vec::new());
         for line in include_str!("../assets/halp/first-pick-suggestions.tsv").lines() {
-            let fields: [&str; 8] = line.split('\t').collect::<Vec<_>>().try_into()
+            let fields: [&str; 8] = line
+                .split('\t')
+                .collect::<Vec<_>>()
+                .try_into()
                 .expect("bundled Dota first-pick columns");
             let [role, hero, confidence, reason, win_rate, slot, facet, color] = fields;
             let index = role.parse::<usize>().expect("bundled Dota position") - 1;
@@ -6431,15 +7743,15 @@ fn draft_suggestions(
 
 #[compost]
 fn dota_position_icon(#[prop(into)] bitmap: compost_components::painter::Painter, position: usize) {
-    image().painter(bitmap).modifier(
-        Modifier::new().size(Dp(18.0), Dp(18.0)).semantics(
+    image()
+        .painter(bitmap)
+        .modifier(Modifier::new().size(Dp(18.0), Dp(18.0)).semantics(
             compost_foundation::modifier::SemanticsArgs {
                 role: Some(compost_ui::accesskit::Role::Image),
                 label: Some(format!("Position {position}")),
                 ..Default::default()
             },
-        ),
-    );
+        ));
 }
 
 #[compost]
@@ -6519,11 +7831,13 @@ fn draft_side(
                     false,
                 );
             }
-            let label = label.clickable(material_click_args(
-                compost_ui::Callback::new(move || manual_team.set(Some(radiant))),
-                interaction,
-                ripple,
-            )).ripple_indication(interaction, ripple, theme.color_scheme.on_surface);
+            let label = label
+                .clickable(material_click_args(
+                    compost_ui::Callback::new(move || manual_team.set(Some(radiant))),
+                    interaction,
+                    ripple,
+                ))
+                .ripple_indication(interaction, ripple, theme.color_scheme.on_surface);
             if !radiant {
                 text("DIRE")
                     .modifier(label.clone())
@@ -6679,15 +7993,16 @@ fn draft_portrait(
 #[compost]
 fn empty_hero_portrait_slot(aspect_ratio: f32) {
     let material = compost_ui::use_context::<MaterialTheme>().expect("Dota Material theme");
-    boxed().modifier(Modifier::new().width(Dp(96.0)).aspect_ratio(aspect_ratio)
-        .background(material.with(|theme| theme.color_scheme.surface_variant)));
+    boxed().modifier(
+        Modifier::new()
+            .width(Dp(96.0))
+            .aspect_ratio(aspect_ratio)
+            .background(material.with(|theme| theme.color_scheme.surface_variant)),
+    );
 }
 
 #[compost]
-fn dota_portrait_tooltip(
-    #[prop(into)] label: String,
-    hover: State<InteractionState>,
-) {
+fn dota_portrait_tooltip(#[prop(into)] label: String, hover: State<InteractionState>) {
     let material = compost_ui::use_context::<MaterialTheme>().expect("Dota Material theme");
     use std::time::Duration;
 
@@ -6704,8 +8019,8 @@ fn dota_portrait_tooltip(
         let theme = material.get();
         let scheme = theme.color_scheme;
         let style = theme.typography.body_small;
-        compost_ui::popup::popup(compost_components::md3::tooltip::TooltipPlacement::Above)
-            .child(move || {
+        compost_ui::popup::popup(compost_components::md3::tooltip::TooltipPlacement::Above).child(
+            move || {
                 let style = style.clone();
                 let label = label.clone();
                 surface()
@@ -6718,7 +8033,8 @@ fn dota_portrait_tooltip(
                             .style(style.clone())
                             .modifier(Modifier::new().padding_symmetric(Dp(8.0), Dp(6.0)));
                     });
-            });
+            },
+        );
     }
 }
 
@@ -6731,7 +8047,11 @@ struct TeamGridMetrics {
 
 impl TeamGridMetrics {
     fn columns_for_panel_width(width: Dp) -> usize {
-        if (width.0 - 16.0) / 3.0 >= 300.0 { 3 } else { 2 }
+        if (width.0 - 16.0) / 3.0 >= 300.0 {
+            3
+        } else {
+            2
+        }
     }
 
     fn for_panel_width(width: Dp) -> Self {
@@ -6864,7 +8184,10 @@ fn canonical_team_name(value: &str) -> String {
 }
 
 fn team_species_slug(name: &str) -> String {
-    let slug = name.to_lowercase().replace(['’', '\'', '.', ':'], "").replace(' ', "-");
+    let slug = name
+        .to_lowercase()
+        .replace(['’', '\'', '.', ':'], "")
+        .replace(' ', "-");
     if let Some(base) = slug.strip_suffix("-f") {
         format!("{base}-female")
     } else if let Some(base) = slug.strip_suffix("-m") {
@@ -6881,7 +8204,8 @@ struct PokemonFormIndex {
 }
 
 static POKEMON_FORMS: LazyLock<PokemonFormIndex> = LazyLock::new(|| {
-    let by_name: std::collections::HashMap<_, _> = DATABASE_ENTRIES.iter()
+    let by_name: std::collections::HashMap<_, _> = DATABASE_ENTRIES
+        .iter()
         .filter(|entry| entry.kind == 1)
         .map(|&entry| (entry.name, entry))
         .collect();
@@ -6915,17 +8239,24 @@ fn tournament_member_dex(species: &str) -> Option<DatabaseEntry> {
 
 fn resolve_team_slug(slug: &str) -> Option<DatabaseEntry> {
     let base = slug.split_once('-').map_or(slug, |(base, _)| base);
-    POKEMON_FORMS.by_slug.get(slug)
+    POKEMON_FORMS
+        .by_slug
+        .get(slug)
         .or_else(|| POKEMON_FORMS.by_slug.get(base))
         .or_else(|| POKEMON_FORMS.by_base.get(base))
         .copied()
 }
 
 fn team_member_reference(kind: usize, name: &'static str) -> DatabaseEntry {
-    find_entry(kind, name).or_else(|| {
-        let name_key = canonical_team_name(name);
-        DATABASE_ENTRIES.iter().copied().find(|entry| entry.kind == kind && canonical_team_name(entry.name) == name_key)
-    }).unwrap_or_else(|| DatabaseEntry::reference(kind, name))
+    find_entry(kind, name)
+        .or_else(|| {
+            let name_key = canonical_team_name(name);
+            DATABASE_ENTRIES
+                .iter()
+                .copied()
+                .find(|entry| entry.kind == kind && canonical_team_name(entry.name) == name_key)
+        })
+        .unwrap_or_else(|| DatabaseEntry::reference(kind, name))
 }
 
 pub(crate) fn halp_query_terms(query: &str) -> Vec<String> {
@@ -6956,7 +8287,8 @@ struct TeamNameTerm {
 
 fn team_name_terms(words: &[String]) -> Vec<TeamNameTerm> {
     static PREFIXES: LazyLock<Vec<String>> = LazyLock::new(|| {
-        let mut keys: Vec<_> = DATABASE_ENTRIES.iter()
+        let mut keys: Vec<_> = DATABASE_ENTRIES
+            .iter()
             .filter(|entry| entry.kind == 1)
             .flat_map(|entry| [entry.name, entry.sort_name])
             .chain(TEAM_SPECIES_ALIASES.iter().map(|(slug, _)| *slug))
@@ -6979,7 +8311,10 @@ fn team_name_terms(words: &[String]) -> Vec<TeamNameTerm> {
             {
                 let combined = format!("{key}{}", canonical_team_name(next));
                 let at = PREFIXES.partition_point(|name| name < &combined);
-                if !PREFIXES.get(at).is_some_and(|name| name.starts_with(&combined)) {
+                if !PREFIXES
+                    .get(at)
+                    .is_some_and(|name| name.starts_with(&combined))
+                {
                     break;
                 }
                 key = combined;
@@ -7074,19 +8409,36 @@ impl TeamQuery {
     }
 
     fn matches_showdown(&self, team: ReplayTeamResult) -> bool {
-        self.showdown_filters(team) && self.negated.iter().all(|query| {
-            query.showdown_filters(team) != (query.has_ladder_keys() || !query.names.is_empty())
-        })
+        self.showdown_filters(team)
+            && self.negated.iter().all(|query| {
+                query.showdown_filters(team) != (query.has_ladder_keys() || !query.names.is_empty())
+            })
     }
 
     fn showdown_filters(&self, team: ReplayTeamResult) -> bool {
-        self.tournament_types.is_empty() && self.after.is_none() && self.before.is_none()
-            && self.elo.iter().all(|filter| filter.test(team.average_elo()))
-            && self.win_rate.iter().all(|filter| filter.test(Some(team.win_rate())))
-            && self.matches.iter().all(|filter| filter.test(Some(f64::from(team.games()))))
+        self.tournament_types.is_empty()
+            && self.after.is_none()
+            && self.before.is_none()
+            && self
+                .elo
+                .iter()
+                .all(|filter| filter.test(team.average_elo()))
+            && self
+                .win_rate
+                .iter()
+                .all(|filter| filter.test(Some(team.win_rate())))
+            && self
+                .matches
+                .iter()
+                .all(|filter| filter.test(Some(f64::from(team.games()))))
             && self.names.iter().all(|term| {
                 team.sets.iter().any(|set| {
-                    team_member_name_matches(set.species, set.items.iter().map(|(item, _)| *item), term, false)
+                    team_member_name_matches(
+                        set.species,
+                        set.items.iter().map(|(item, _)| *item),
+                        term,
+                        false,
+                    )
                 })
             })
     }
@@ -7105,14 +8457,22 @@ impl TeamNumericFilter {
             return None;
         }
         let operator = [">=", "<=", ">", "<", "=", ":"]
-            .into_iter().find(|operator| predicate.starts_with(*operator))?;
+            .into_iter()
+            .find(|operator| predicate.starts_with(*operator))?;
         let digits = &predicate[operator.len()..];
-        let is_digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+        let is_digits =
+            |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
         let valid = digits.split_once('.').map_or_else(
             || is_digits(digits),
             |(whole, fraction)| is_digits(whole) && is_digits(fraction),
         );
-        Some((field, Self { operator, target: valid.then(|| digits.parse().ok()).flatten()? }))
+        Some((
+            field,
+            Self {
+                operator,
+                target: valid.then(|| digits.parse().ok()).flatten()?,
+            },
+        ))
     }
 
     fn test(&self, value: Option<f64>) -> bool {
@@ -7134,7 +8494,9 @@ fn tournament_name_matches(team: &str, term: &TeamNameTerm) -> bool {
 }
 
 fn team_name_matches(members: &[TeamMember], term: &TeamNameTerm) -> bool {
-    members.iter().any(|(name, _, item, _, _)| team_member_name_matches(name, [*item], term, true))
+    members
+        .iter()
+        .any(|(name, _, item, _, _)| team_member_name_matches(name, [*item], term, true))
 }
 
 struct TeamMemberNames {
@@ -7149,18 +8511,32 @@ impl TeamMemberNames {
         let mut words = Vec::new();
         for name in names {
             whole.push(canonical_team_name(name));
-            words.extend(name.split(|c: char| !c.is_ascii_alphanumeric())
-                .filter(|word| !word.is_empty()).map(canonical_team_name));
+            words.extend(
+                name.split(|c: char| !c.is_ascii_alphanumeric())
+                    .filter(|word| !word.is_empty())
+                    .map(canonical_team_name),
+            );
         }
-        Self { dex_id, whole, words }
+        Self {
+            dex_id,
+            whole,
+            words,
+        }
     }
 
     fn for_species(name: &str, from_slug: bool) -> Self {
-        let dex = if from_slug { tournament_member_dex(name) } else { team_member_dex(name) };
+        let dex = if from_slug {
+            tournament_member_dex(name)
+        } else {
+            team_member_dex(name)
+        };
         let names = dex.into_iter().flat_map(|entry| {
             std::iter::once(entry.name).chain(POKEMON_FORMS.slug_by_name.get(entry.name).copied())
         });
-        Self::new(dex.map(|entry| entry.id), std::iter::once(name).chain(names))
+        Self::new(
+            dex.map(|entry| entry.id),
+            std::iter::once(name).chain(names),
+        )
     }
 
     fn matches(&self, term: &TeamNameTerm) -> bool {
@@ -7169,22 +8545,44 @@ impl TeamMemberNames {
     }
 }
 
-fn team_member_name_matches<'a>(name: &str, items: impl IntoIterator<Item = &'a str>, term: &TeamNameTerm, from_slug: bool) -> bool {
-    static MEMBERS: LazyLock<[std::collections::HashMap<&str, TeamMemberNames>; 2]> = LazyLock::new(|| {
-        let mut members = [std::collections::HashMap::new(), std::collections::HashMap::new()];
-        let tournament = TOURNAMENT_RESULTS.iter().flat_map(|team| team.members.iter().map(|member| member.0));
-        for (name, from_slug) in tournament.map(|name| (name, true))
-            .chain(REPLAY_SPECIES.iter().map(|set| (set.species, false))) {
-            members[usize::from(from_slug)].entry(name).or_insert_with(|| TeamMemberNames::for_species(name, from_slug));
-        }
-        members
-    });
-    static STONES: LazyLock<std::collections::HashMap<String, TeamMemberNames>> = LazyLock::new(|| {
-        TEAM_MEGA_FORMS.iter().filter_map(|&(stone, display, slug)| {
-            let dex = find_entry(1, display)?;
-            Some((canonical_team_name(stone), TeamMemberNames::new(Some(dex.id), [display, slug].into_iter())))
-        }).collect()
-    });
+fn team_member_name_matches<'a>(
+    name: &str,
+    items: impl IntoIterator<Item = &'a str>,
+    term: &TeamNameTerm,
+    from_slug: bool,
+) -> bool {
+    static MEMBERS: LazyLock<[std::collections::HashMap<&str, TeamMemberNames>; 2]> =
+        LazyLock::new(|| {
+            let mut members = [
+                std::collections::HashMap::new(),
+                std::collections::HashMap::new(),
+            ];
+            let tournament = TOURNAMENT_RESULTS
+                .iter()
+                .flat_map(|team| team.members.iter().map(|member| member.0));
+            for (name, from_slug) in tournament
+                .map(|name| (name, true))
+                .chain(REPLAY_SPECIES.iter().map(|set| (set.species, false)))
+            {
+                members[usize::from(from_slug)]
+                    .entry(name)
+                    .or_insert_with(|| TeamMemberNames::for_species(name, from_slug));
+            }
+            members
+        });
+    static STONES: LazyLock<std::collections::HashMap<String, TeamMemberNames>> =
+        LazyLock::new(|| {
+            TEAM_MEGA_FORMS
+                .iter()
+                .filter_map(|&(stone, display, slug)| {
+                    let dex = find_entry(1, display)?;
+                    Some((
+                        canonical_team_name(stone),
+                        TeamMemberNames::new(Some(dex.id), [display, slug].into_iter()),
+                    ))
+                })
+                .collect()
+        });
     let fallback;
     let member = match MEMBERS[usize::from(from_slug)].get(name) {
         Some(member) => member,
@@ -7193,11 +8591,12 @@ fn team_member_name_matches<'a>(name: &str, items: impl IntoIterator<Item = &'a 
             &fallback
         }
     };
-    member.matches(term) || items.into_iter().any(|item| {
-        STONES.get(&canonical_team_name(item)).is_some_and(|form| {
-            (member.dex_id.is_none() || member.dex_id == form.dex_id) && form.matches(term)
+    member.matches(term)
+        || items.into_iter().any(|item| {
+            STONES.get(&canonical_team_name(item)).is_some_and(|form| {
+                (member.dex_id.is_none() || member.dex_id == form.dex_id) && form.matches(term)
+            })
         })
-    })
 }
 
 #[derive(Clone, Copy)]
@@ -7216,7 +8615,12 @@ const TOURNAMENT_RESULTS: &[TournamentResult] = include!("../assets/halp/tournam
 impl TournamentResult {
     fn for_fixture(key: &str) -> Option<Self> {
         static INDEX: LazyLock<std::collections::HashMap<&str, TournamentResult>> =
-            LazyLock::new(|| TOURNAMENT_RESULTS.iter().map(|team| (team.key, *team)).collect());
+            LazyLock::new(|| {
+                TOURNAMENT_RESULTS
+                    .iter()
+                    .map(|team| (team.key, *team))
+                    .collect()
+            });
         let key = match key {
             "Team Alder" => "450:7551:1",
             "Team Birch" => "450:7552:2",
@@ -7228,14 +8632,19 @@ impl TournamentResult {
 
     fn tier_placement(self) -> usize {
         let tier = ["worlds", "international", "national", "regional"]
-            .iter().position(|&tier| tier == self.tier).unwrap_or(4);
+            .iter()
+            .position(|&tier| tier == self.tier)
+            .unwrap_or(4);
         tier * 10 + self.placement
     }
 
     #[cfg(feature = "workflow-comparisons")]
     fn major_top_10(self) -> bool {
         (1..=10).contains(&self.placement)
-            && matches!(self.tier, "worlds" | "international" | "national" | "regional")
+            && matches!(
+                self.tier,
+                "worlds" | "international" | "national" | "regional"
+            )
     }
 
     fn header(self) -> String {
@@ -7243,17 +8652,31 @@ impl TournamentResult {
         let suffix = if (11..=13).contains(&(placement % 100)) {
             "th"
         } else {
-            match placement % 10 { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" }
+            match placement % 10 {
+                1 => "st",
+                2 => "nd",
+                3 => "rd",
+                _ => "th",
+            }
         };
         let date = self.date;
-        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        let months = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
         let formatted = (|| {
             let month: usize = date.get(5..7)?.parse().ok()?;
             let day: usize = date.get(8..10)?.parse().ok()?;
             let year = date.get(2..4)?;
-            Some(format!("{day} {} {year}", months.get(month.checked_sub(1)?)?))
-        })().unwrap_or_else(|| date.to_owned());
-        format!("{} · {placement}{suffix} · {} · {formatted}", self.player, self.event)
+            Some(format!(
+                "{day} {} {year}",
+                months.get(month.checked_sub(1)?)?
+            ))
+        })()
+        .unwrap_or_else(|| date.to_owned());
+        format!(
+            "{} · {placement}{suffix} · {} · {formatted}",
+            self.player, self.event
+        )
     }
 }
 
@@ -7286,20 +8709,32 @@ struct ReplayMemberSet {
 include!("../assets/halp/replay-teams.rs");
 
 impl ReplayTeamResult {
-    fn games(self) -> u32 { self.wins + self.losses }
+    fn games(self) -> u32 {
+        self.wins + self.losses
+    }
 
     fn win_rate(self) -> f64 {
         f64::from(self.wins) / f64::from(self.games().max(1)) * 100.0
     }
 
     fn average_elo(self) -> Option<f64> {
-        let (sum, count) = self.players.iter().filter(|(_, elo)| *elo > 0)
-            .fold((0.0, 0), |(sum, count), (_, elo)| (sum + f64::from(*elo), count + 1));
+        let (sum, count) = self
+            .players
+            .iter()
+            .filter(|(_, elo)| *elo > 0)
+            .fold((0.0, 0), |(sum, count), (_, elo)| {
+                (sum + f64::from(*elo), count + 1)
+            });
         (count > 0).then(|| sum / f64::from(count))
     }
 
     fn header(self) -> String {
-        let record = format!("{:.0}% win rate ({}-{})", self.win_rate().round(), self.wins, self.losses);
+        let record = format!(
+            "{:.0}% win rate ({}-{})",
+            self.win_rate().round(),
+            self.wins,
+            self.losses
+        );
         match self.players {
             [] => record,
             [(name, 0)] => format!("{name} · {record}"),
@@ -7319,12 +8754,17 @@ impl ReplayTeamResult {
         let assigned = assign_team_items(self.sets);
         let mut members = std::array::from_fn(|index| {
             let set = self.sets[index];
-            let ability = set.abilities.iter().enumerate()
+            let ability = set
+                .abilities
+                .iter()
+                .enumerate()
                 .max_by_key(|(index, (_, count))| (*count, std::cmp::Reverse(*index)))
                 .map_or("", |(_, (name, _))| *name);
             let mut moves = set.moves.to_vec();
             moves.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-            let mut moves = moves.into_iter().take(8)
+            let mut moves = moves
+                .into_iter()
+                .take(8)
                 .filter(|(name, _)| !name.eq_ignore_ascii_case("Struggle"));
             TeamPanelMember {
                 species: set.species,
@@ -7338,9 +8778,14 @@ impl ReplayTeamResult {
         members.sort_by_key(|member| {
             let is_primary = Some(member.species) == primary;
             let stone = member.assigned_item.filter(|item| {
-                TEAM_MEGA_FORMS.iter().any(|(stone, ..)| canonical_team_name(stone) == canonical_team_name(item.display))
+                TEAM_MEGA_FORMS.iter().any(|(stone, ..)| {
+                    canonical_team_name(stone) == canonical_team_name(item.display)
+                })
             });
-            std::cmp::Reverse((is_primary, stone.map_or(0, |item| if item.revealed { 2 } else { 1 })))
+            std::cmp::Reverse((
+                is_primary,
+                stone.map_or(0, |item| if item.revealed { 2 } else { 1 }),
+            ))
         });
         members
     }
@@ -7363,16 +8808,27 @@ fn assign_team_items(sets: &[ReplayMemberSet; 6]) -> [Option<TeamAssignedItem>; 
         best: &mut (f64, [Option<TeamAssignedItem>; 6]),
     ) {
         if index == candidates.len() {
-            if score > best.0 { *best = (score, *current); }
+            if score > best.0 {
+                *best = (score, *current);
+            }
             return;
         }
         let mut has_item = false;
         for candidate in &candidates[index] {
-            if used.contains(&candidate.key.as_str()) { continue; }
+            if used.contains(&candidate.key.as_str()) {
+                continue;
+            }
             has_item = true;
             used.push(&candidate.key);
             current[index] = Some(candidate.item);
-            assign(candidates, index + 1, used, current, score + candidate.score, best);
+            assign(
+                candidates,
+                index + 1,
+                used,
+                current,
+                score + candidate.score,
+                best,
+            );
             used.pop();
         }
         if !has_item {
@@ -7386,9 +8842,14 @@ fn assign_team_items(sets: &[ReplayMemberSet; 6]) -> [Option<TeamAssignedItem>; 
         for &(name, count) in set.items {
             let key = canonical_team_name(name);
             let score = 10_000.0 + f64::from(count);
-            let item = TeamAssignedItem { display: name.trim(), revealed: true };
+            let item = TeamAssignedItem {
+                display: name.trim(),
+                revealed: true,
+            };
             if let Some(previous) = candidates.iter_mut().find(|candidate| candidate.key == key) {
-                if score > previous.score { *previous = ItemCandidate { key, item, score }; }
+                if score > previous.score {
+                    *previous = ItemCandidate { key, item, score };
+                }
             } else {
                 candidates.push(ItemCandidate { key, item, score });
             }
@@ -7398,7 +8859,14 @@ fn assign_team_items(sets: &[ReplayMemberSet; 6]) -> [Option<TeamAssignedItem>; 
             if let Some(previous) = candidates.iter_mut().find(|candidate| candidate.key == key) {
                 previous.score += usage;
             } else {
-                candidates.push(ItemCandidate { key, item: TeamAssignedItem { display, revealed: false }, score: usage });
+                candidates.push(ItemCandidate {
+                    key,
+                    item: TeamAssignedItem {
+                        display,
+                        revealed: false,
+                    },
+                    score: usage,
+                });
             }
         }
         candidates.sort_by(|left, right| right.score.total_cmp(&left.score));
@@ -7406,7 +8874,14 @@ fn assign_team_items(sets: &[ReplayMemberSet; 6]) -> [Option<TeamAssignedItem>; 
         candidates
     });
     let mut best = (f64::NEG_INFINITY, [None; 6]);
-    assign(&candidates, 0, &mut Vec::with_capacity(6), &mut [None; 6], 0.0, &mut best);
+    assign(
+        &candidates,
+        0,
+        &mut Vec::with_capacity(6),
+        &mut [None; 6],
+        0.0,
+        &mut best,
+    );
     best.1
 }
 
@@ -7437,28 +8912,41 @@ fn keyed_team_results(rows: impl Iterator<Item = TeamResultRow>) -> std::rc::Rc<
         let key = row.key();
         let count = counts.entry(key.clone()).or_insert(0);
         *count += 1;
-        KeyedTeamResult { key: (key, *count), row }
-    }).collect()
+        KeyedTeamResult {
+            key: (key, *count),
+            row,
+        }
+    })
+    .collect()
 }
 
 #[compost]
 fn team_header(#[prop(into)] title: String, accent: Option<Color>, modifier: Option<Modifier>) {
-    let theme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").get();
+    let theme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .get();
     let mut style = theme.typography.label_medium;
     style.font_weight = 600;
-    row().modifier(modifier.unwrap_or_default())
+    row()
+        .modifier(modifier.unwrap_or_default())
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .item_spacing(Dp(5.0))
         .children(move || {
             if let Some(accent) = accent {
-                icon().painter(filled::MILITARY_TECH_SVG).size(Dp(18.0)).tint(accent);
+                icon()
+                    .painter(filled::MILITARY_TECH_SVG)
+                    .size(Dp(18.0))
+                    .tint(accent);
             }
-            text(title.clone()).style(style)
-                .shadow_optional(accent.map(|color| compost_components::md3::text::TextShadow {
-                    color,
-                    offset: compost_ui::PxPosition::ZERO,
-                    blur_sigma: 18.0,
-                }))
+            text(title.clone())
+                .style(style)
+                .shadow_optional(
+                    accent.map(|color| compost_components::md3::text::TextShadow {
+                        color,
+                        offset: compost_ui::PxPosition::ZERO,
+                        blur_sigma: 18.0,
+                    }),
+                )
                 .color(accent.unwrap_or(theme.color_scheme.primary));
         });
 }
@@ -7474,7 +8962,10 @@ fn team_row(
     let members = tournament_members(name.as_str(), None).map(TeamPanelMember::from);
     let (title, accent) = tournament_header(&name);
     let panel_modifier = Modifier::new().padding(compost_ui::Insets::new(
-        Dp::ZERO, Dp(4.0), Dp::ZERO, Dp(10.0),
+        Dp::ZERO,
+        Dp(4.0),
+        Dp::ZERO,
+        Dp(10.0),
     ));
     if !fixture_controls {
         team_panel(title, members, grid, panel_width)
@@ -7489,10 +8980,16 @@ fn team_row(
         .children(move || {
             let title = title.clone();
             let name = name.clone();
-            row().cross_axis_alignment(CrossAxisAlignment::Center).children(move || {
-                team_header(title.clone()).accent(accent).modifier(Modifier::new().weight(1.0));
-                checkbox(saved.get()).accessibility_label(format!("Save {name}")).on_toggle(move |next| saved.set(next));
-            });
+            row()
+                .cross_axis_alignment(CrossAxisAlignment::Center)
+                .children(move || {
+                    team_header(title.clone())
+                        .accent(accent)
+                        .modifier(Modifier::new().weight(1.0));
+                    checkbox(saved.get())
+                        .accessibility_label(format!("Save {name}"))
+                        .on_toggle(move |next| saved.set(next));
+                });
             spacer().modifier(Modifier::new().height(Dp(6.0)));
             team_grid(members, grid).navigate_optional(navigate);
         });
@@ -7506,23 +9003,41 @@ fn team_grid(
     primary_toggle: Option<compost_ui::Callback>,
 ) {
     let shape = badges::rounded(12.0);
-    let grout = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.outline_variant);
+    let grout = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.color_scheme.outline_variant);
     column()
-        .modifier(Modifier::new().fill_max_width().clip_shape(shape)
-            .border_with_shape(Dp(1.0), grout, shape).background(grout))
+        .modifier(
+            Modifier::new()
+                .fill_max_width()
+                .clip_shape(shape)
+                .border_with_shape(Dp(1.0), grout, shape)
+                .background(grout),
+        )
         .item_spacing(Dp(1.0))
         .children(move || {
             for start in (0..members.len()).step_by(grid.columns) {
                 let primary_toggle = primary_toggle.clone();
-                row().modifier(Modifier::new().fill_max_width()).item_spacing(Dp(1.0)).children(move || {
-                    for (col, &member) in members[start..(start + grid.columns).min(members.len())].iter().enumerate() {
-                        let toggle = if start == 0 && col == 0 { primary_toggle.clone() } else { None };
-                        team_member_card(member, grid)
-                            .modifier(Modifier::new().weight(1.0))
-                            .navigate_optional(navigate)
-                            .on_click_optional(toggle);
-                    }
-                });
+                row()
+                    .modifier(Modifier::new().fill_max_width())
+                    .item_spacing(Dp(1.0))
+                    .children(move || {
+                        for (col, &member) in members
+                            [start..(start + grid.columns).min(members.len())]
+                            .iter()
+                            .enumerate()
+                        {
+                            let toggle = if start == 0 && col == 0 {
+                                primary_toggle.clone()
+                            } else {
+                                None
+                            };
+                            team_member_card(member, grid)
+                                .modifier(Modifier::new().weight(1.0))
+                                .navigate_optional(navigate)
+                                .on_click_optional(toggle);
+                        }
+                    });
             }
         });
 }
@@ -7554,14 +9069,22 @@ struct TeamPanelMember {
 impl From<TeamMember> for TeamPanelMember {
     fn from(set: TeamMember) -> Self {
         let (species, nature_and_ability, item, ev_summary, revealed_moves) = set;
-        let (nature, ability) = nature_and_ability.split_once(" · ").unwrap_or((nature_and_ability, ""));
+        let (nature, ability) = nature_and_ability
+            .split_once(" · ")
+            .unwrap_or((nature_and_ability, ""));
         Self {
             species,
             nature_override: (!nature.is_empty()).then_some(nature),
             revealed_ability: (!ability.is_empty()).then_some(ability),
             revealed_moves,
-            usage: TeamMemberUsage { ev_summary: Some(ev_summary), ..Default::default() },
-            assigned_item: (!item.is_empty()).then_some(TeamAssignedItem { display: item, revealed: true }),
+            usage: TeamMemberUsage {
+                ev_summary: Some(ev_summary),
+                ..Default::default()
+            },
+            assigned_item: (!item.is_empty()).then_some(TeamAssignedItem {
+                display: item,
+                revealed: true,
+            }),
         }
     }
 }
@@ -7576,7 +9099,14 @@ fn team_member_card(
 ) {
     use compost_components::md3::text::TextOverflow;
 
-    let TeamPanelMember { species, nature_override, revealed_ability, revealed_moves, usage, assigned_item } = member;
+    let TeamPanelMember {
+        species,
+        nature_override,
+        revealed_ability,
+        revealed_moves,
+        usage,
+        assigned_item,
+    } = member;
     let nature = nature_override.or(usage.nature);
     let ability = revealed_ability.or(usage.ability);
     let dex = team_member_dex(species);
@@ -7586,7 +9116,9 @@ fn team_member_card(
         dex.zip(navigate)
             .map(|(entry, navigate)| compost_ui::Callback::new(move || navigate.call(entry)))
     });
-    let scheme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.clone());
+    let scheme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.color_scheme.clone());
     let interaction = remember(InteractionState::new);
     let ripple = remember(RippleState::new);
     let frame = modifier
@@ -7595,7 +9127,11 @@ fn team_member_card(
         .background(scheme.surface)
         .clickable(ClickableArgs {
             enabled,
-            ..material_click_args(click.unwrap_or_else(compost_ui::Callback::noop), interaction, ripple)
+            ..material_click_args(
+                click.unwrap_or_else(compost_ui::Callback::noop),
+                interaction,
+                ripple,
+            )
         })
         .ripple_indication(interaction, ripple, scheme.on_surface);
     row()
@@ -7626,7 +9162,9 @@ fn team_member_card(
                 .modifier(Modifier::new().weight(1.2))
                 .item_spacing(Dp(2.0))
                 .children(move || {
-                    let typography = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography);
+                    let typography = compost_ui::use_context::<MaterialTheme>()
+                        .expect("Poké Material theme")
+                        .with(|theme| theme.typography);
                     let mut heading = typography.body_medium;
                     heading.font_weight = 600;
                     let muted = scheme.on_surface_variant;
@@ -7644,17 +9182,33 @@ fn team_member_card(
                                 text(nature)
                                     .max_lines(1)
                                     .overflow(TextOverflow::Ellipsis)
-                                    .style(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.label_small))
-                                    .color(if nature_override.is_some() { muted } else { inferred });
+                                    .style(
+                                        compost_ui::use_context::<MaterialTheme>()
+                                            .expect("Poké Material theme")
+                                            .with(|theme| theme.typography.label_small),
+                                    )
+                                    .color(if nature_override.is_some() {
+                                        muted
+                                    } else {
+                                        inferred
+                                    });
                             }
                             if nature.is_some() && ability.is_some() {
                                 text(" · ")
-                                    .style(compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.typography.label_small))
+                                    .style(
+                                        compost_ui::use_context::<MaterialTheme>()
+                                            .expect("Poké Material theme")
+                                            .with(|theme| theme.typography.label_small),
+                                    )
                                     .color(muted);
                             }
                             if let Some(ability) = ability {
                                 let entry = team_member_reference(3, ability);
-                                let color = if revealed_ability.is_some() { muted } else { inferred };
+                                let color = if revealed_ability.is_some() {
+                                    muted
+                                } else {
+                                    inferred
+                                };
                                 entry_tooltip(entry, move || {
                                     let interaction = remember(InteractionState::new);
                                     let ripple = remember(RippleState::new);
@@ -7699,18 +9253,28 @@ fn team_member_card(
                     });
                     let mut moves = revealed.peekable();
                     let fallback = moves.peek().is_none();
-                    for label in moves.chain(usage.moves.iter().copied().filter(|_| fallback)).take(4) {
+                    for label in moves
+                        .chain(usage.moves.iter().copied().filter(|_| fallback))
+                        .take(4)
+                    {
                         let entry = team_member_reference(2, label);
                         entry_tooltip(entry, move || {
                             let interaction = remember(InteractionState::new);
                             let ripple = remember(RippleState::new);
-                            move_pill(entry.name, entry.affinity, entry.damage_class).stretch(true)
+                            move_pill(entry.name, entry.affinity, entry.damage_class)
+                                .stretch(true)
                                 .show_type(grid.show_move_type)
                                 .modifier(
                                     Modifier::new()
                                         .size_in(None, Some(Dp(160.0)), None, None)
                                         .fill_max_width()
-                                        .then(entry_click(entry, navigate, interaction, ripple, scheme.on_surface)),
+                                        .then(entry_click(
+                                            entry,
+                                            navigate,
+                                            interaction,
+                                            ripple,
+                                            scheme.on_surface,
+                                        )),
                                 );
                         });
                     }
@@ -7744,49 +9308,81 @@ fn fixture_meta_teams(entry: DatabaseEntry, replay: &[ReplayTeamResult]) -> Vec<
     let required_stone = TEAM_MEGA_FORMS
         .iter()
         .find_map(|&(stone, display, _)| (entry.name == display).then_some(stone));
-    if required_stone.is_none() && (entry.name.starts_with("Mega ") || entry.name.starts_with("Primal ")) {
+    if required_stone.is_none()
+        && (entry.name.starts_with("Mega ") || entry.name.starts_with("Primal "))
+    {
         return Vec::new();
     }
     let anchor = |members: &[TeamMember]| {
-        members.iter().find(|(name, _, item, _, _)| {
-            team_member_dex(name).is_some_and(|base| base.id == entry.id)
-                && required_stone.is_none_or(|stone| canonical_team_name(item) == canonical_team_name(stone))
-        }).map(|member| member.0)
+        members
+            .iter()
+            .find(|(name, _, item, _, _)| {
+                team_member_dex(name).is_some_and(|base| base.id == entry.id)
+                    && required_stone
+                        .is_none_or(|stone| canonical_team_name(item) == canonical_team_name(stone))
+            })
+            .map(|member| member.0)
     };
-    let ladder: Vec<_> = replay.iter().copied().filter(|team| team.wins > 0)
+    let ladder: Vec<_> = replay
+        .iter()
+        .copied()
+        .filter(|team| team.wins > 0)
         .filter_map(|team| {
             team.sets.iter().find_map(|set| {
                 (team_member_dex(set.species).is_some_and(|base| base.id == entry.id)
                     && required_stone.is_none_or(|stone| {
-                        set.items.iter().any(|(item, _)| canonical_team_name(item) == canonical_team_name(stone))
-                    })).then_some((team, set.species))
+                        set.items.iter().any(|(item, _)| {
+                            canonical_team_name(item) == canonical_team_name(stone)
+                        })
+                    }))
+                .then_some((team, set.species))
             })
         })
         .collect();
     let mut selected = Vec::new();
     for threshold in [1800.0, 1700.0, 1600.0] {
-        if let Some((index, _)) = ladder.iter().enumerate()
-            .filter(|(index, (team, _))| !selected.contains(index) && team.games() >= 5 && team.average_elo().unwrap_or(0.0) > threshold)
+        if let Some((index, _)) = ladder
+            .iter()
+            .enumerate()
+            .filter(|(index, (team, _))| {
+                !selected.contains(index)
+                    && team.games() >= 5
+                    && team.average_elo().unwrap_or(0.0) > threshold
+            })
             .max_by(|(left_index, (left, _)), (right_index, (right, _))| {
-                left.win_rate().total_cmp(&right.win_rate()).then_with(|| right_index.cmp(left_index))
+                left.win_rate()
+                    .total_cmp(&right.win_rate())
+                    .then_with(|| right_index.cmp(left_index))
             })
         {
             selected.push(index);
         }
     }
-    if let Some((index, _)) = ladder.iter().enumerate()
-        .filter(|(index, (team, _))| !selected.contains(index) && team.average_elo().unwrap_or(0.0) > 1600.0)
+    if let Some((index, _)) = ladder
+        .iter()
+        .enumerate()
+        .filter(|(index, (team, _))| {
+            !selected.contains(index) && team.average_elo().unwrap_or(0.0) > 1600.0
+        })
         .max_by_key(|(index, (team, _))| (team.games(), std::cmp::Reverse(*index)))
     {
         selected.push(index);
     }
     for index in 0..ladder.len() {
-        if selected.len() >= 6 { break; }
-        if !selected.contains(&index) { selected.push(index); }
+        if selected.len() >= 6 {
+            break;
+        }
+        if !selected.contains(&index) {
+            selected.push(index);
+        }
     }
     let mut ladder = selected.into_iter().map(|index| {
         let (team, primary) = ladder[index];
-        MetaTeamView { title: team.header(), accent: None, members: team.view_members(Some(primary)) }
+        MetaTeamView {
+            title: team.header(),
+            accent: None,
+            members: team.view_members(Some(primary)),
+        }
     });
     let mut matching: Vec<_> = TOURNAMENT_RESULTS
         .iter()
@@ -7794,15 +9390,23 @@ fn fixture_meta_teams(entry: DatabaseEntry, replay: &[ReplayTeamResult]) -> Vec<
         .filter_map(|team| anchor(team.members).map(|primary| (team, primary)))
         .collect();
     matching.sort_by_key(|(team, _)| (team.placement, std::cmp::Reverse(team.date)));
-    let premium: Vec<_> = matching.iter().copied()
-        .filter(|(team, _)| team.major_top_10()).take(2).collect();
+    let premium: Vec<_> = matching
+        .iter()
+        .copied()
+        .filter(|(team, _)| team.major_top_10())
+        .take(2)
+        .collect();
     let winner = matching.into_iter().find(|(team, _)| {
         !premium.iter().any(|(other, _)| other.key == team.key)
             && (team.placement == 1 || team.major_top_10())
     });
     let tournament = |(team, primary): (TournamentResult, &'static str)| {
         let (title, accent) = tournament_header(team.key);
-        MetaTeamView { title, accent: Some(accent), members: tournament_members(team.key, Some(primary)).map(TeamPanelMember::from) }
+        MetaTeamView {
+            title,
+            accent: Some(accent),
+            members: tournament_members(team.key, Some(primary)).map(TeamPanelMember::from),
+        }
     };
     let mut premium = premium.into_iter().map(tournament);
     let mut views = Vec::new();
@@ -7816,10 +9420,7 @@ fn fixture_meta_teams(entry: DatabaseEntry, replay: &[ReplayTeamResult]) -> Vec<
 
 #[cfg(feature = "workflow-comparisons")]
 #[compost]
-fn pokemon_meta_teams(
-    entry: DatabaseEntry,
-    navigate: compost_ui::CallbackWith<DatabaseEntry>,
-) {
+fn pokemon_meta_teams(entry: DatabaseEntry, navigate: compost_ui::CallbackWith<DatabaseEntry>) {
     let views = remember(Vec::new);
     compost_ui::launch(entry, async move {
         views.set_if_changed(fixture_meta_teams(entry, REPLAY_RESULTS));
@@ -7833,27 +9434,35 @@ fn pokemon_meta_teams(
         expanded.set(!expanded.get());
     });
     if expanded.get() {
-        compost_components::boxed::box_with_constraints(move |constraints: compost_ui::Constraint| {
-            let width = Dp::from(constraints.width.resolve_max().unwrap_or(constraints.width.min));
-            let grid = TeamGridMetrics::for_panel_width(width);
-            let views = views.clone();
-            column().modifier(Modifier::new().fill_max_width()).children(move || {
-                for (index, view) in views.iter().enumerate() {
-                    team_panel(view.title.clone(), view.members, grid, width)
-                        .accent_optional(view.accent)
-                        .navigate_shared(navigate)
-                        .has_primary(true)
-                        .modifier(
-                        Modifier::new().padding(compost_ui::Insets::new(
-                            Dp::ZERO,
-                            Dp(if index == 0 { 2.0 } else { 14.0 }),
-                            Dp::ZERO,
-                            Dp::ZERO,
-                        )),
-                    );
-                }
-            });
-        }).modifier(Modifier::new().fill_max_width());
+        compost_components::boxed::box_with_constraints(
+            move |constraints: compost_ui::Constraint| {
+                let width = Dp::from(
+                    constraints
+                        .width
+                        .resolve_max()
+                        .unwrap_or(constraints.width.min),
+                );
+                let grid = TeamGridMetrics::for_panel_width(width);
+                let views = views.clone();
+                column()
+                    .modifier(Modifier::new().fill_max_width())
+                    .children(move || {
+                        for (index, view) in views.iter().enumerate() {
+                            team_panel(view.title.clone(), view.members, grid, width)
+                                .accent_optional(view.accent)
+                                .navigate_shared(navigate)
+                                .has_primary(true)
+                                .modifier(Modifier::new().padding(compost_ui::Insets::new(
+                                    Dp::ZERO,
+                                    Dp(if index == 0 { 2.0 } else { 14.0 }),
+                                    Dp::ZERO,
+                                    Dp::ZERO,
+                                )));
+                        }
+                    });
+            },
+        )
+        .modifier(Modifier::new().fill_max_width());
     }
 }
 
@@ -7874,11 +9483,13 @@ fn team_panel(
             team_header(title.clone()).accent_optional(accent);
             spacer().modifier(Modifier::new().height(Dp(6.0)));
             if has_primary.unwrap_or(false) {
-                let collapsed = compost_ui::remember_with_key(members.map(|member| member.species), || true);
+                let collapsed =
+                    compost_ui::remember_with_key(members.map(|member| member.species), || true);
                 if collapsed.get() {
                     collapsed_meta_team(members, grid, width, move || {
                         collapsed.set(false);
-                    }).navigate_optional(navigate);
+                    })
+                    .navigate_optional(navigate);
                 } else {
                     team_grid(members, grid)
                         .navigate_optional(navigate)
@@ -7898,50 +9509,85 @@ fn collapsed_meta_team(
     navigate: Option<compost_ui::CallbackWith<DatabaseEntry>>,
     on_expand: compost_ui::Callback,
 ) {
-    let scheme = compost_ui::use_context::<MaterialTheme>().expect("Poké Material theme").with(|theme| theme.color_scheme.clone());
+    let scheme = compost_ui::use_context::<MaterialTheme>()
+        .expect("Poké Material theme")
+        .with(|theme| theme.color_scheme.clone());
     let panel_shape = badges::rounded(12.0);
     let strip_interaction = remember(InteractionState::new);
     let strip_ripple = remember(RippleState::new);
     let primary_weight = if panel_width >= Dp(470.0) { 1.0 } else { 1.5 };
     row()
-        .modifier(Modifier::new().fill_max_width().clip_shape(panel_shape)
-            .border_with_shape(Dp(1.0), scheme.outline_variant, panel_shape))
+        .modifier(
+            Modifier::new()
+                .fill_max_width()
+                .clip_shape(panel_shape)
+                .border_with_shape(Dp(1.0), scheme.outline_variant, panel_shape),
+        )
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
             team_member_card(members[0], grid)
                 .modifier(Modifier::new().weight(primary_weight))
                 .navigate_optional(navigate)
                 .on_click_shared(on_expand.clone());
-            boxed().modifier(Modifier::new().width(Dp(1.0)).height(Dp(110.0)).background(scheme.outline_variant));
+            boxed().modifier(
+                Modifier::new()
+                    .width(Dp(1.0))
+                    .height(Dp(110.0))
+                    .background(scheme.outline_variant),
+            );
             boxed()
-                .modifier(Modifier::new().weight(1.0).height(Dp(110.0)).background(scheme.surface)
-                    .clickable(material_click_args(on_expand.clone(), strip_interaction, strip_ripple))
-                    .ripple_indication(strip_interaction, strip_ripple, scheme.on_surface)
-                    .padding_all(Dp(8.0)))
+                .modifier(
+                    Modifier::new()
+                        .weight(1.0)
+                        .height(Dp(110.0))
+                        .background(scheme.surface)
+                        .clickable(material_click_args(
+                            on_expand.clone(),
+                            strip_interaction,
+                            strip_ripple,
+                        ))
+                        .ripple_indication(strip_interaction, strip_ripple, scheme.on_surface)
+                        .padding_all(Dp(8.0)),
+                )
                 .alignment(Alignment::Center)
                 .children(move || {
-                    compost_components::boxed::box_with_constraints(move |constraints: compost_ui::Constraint| {
-                        let others = &members[1..];
-                        let count = others.len().max(1);
-                        let gap = Dp(6.0);
-                        let sprite_size = constraints.width.resolve_max().map_or(Dp(56.0), |width| {
-                            Dp(((Dp::from(width).0 - gap.0 * (count - 1) as f64) / count as f64).clamp(20.0, 56.0))
-                        });
-                        row().main_axis_alignment(MainAxisAlignment::Center)
-                            .cross_axis_alignment(CrossAxisAlignment::Center).item_spacing(gap)
-                            .children(move || {
-                                for member in &members[1..] {
-                                    let name = member.species;
-                                    if let Some(entry) = team_member_dex(name) {
-                                        entry_tooltip(entry, move || { database_sprite(entry, sprite_size); });
-                                    } else {
-                                        entry_tooltip(DatabaseEntry::reference(1, name), move || {
-                                            spacer().modifier(Modifier::new().size(sprite_size, sprite_size));
-                                        });
+                    compost_components::boxed::box_with_constraints(
+                        move |constraints: compost_ui::Constraint| {
+                            let others = &members[1..];
+                            let count = others.len().max(1);
+                            let gap = Dp(6.0);
+                            let sprite_size =
+                                constraints.width.resolve_max().map_or(Dp(56.0), |width| {
+                                    Dp(((Dp::from(width).0 - gap.0 * (count - 1) as f64)
+                                        / count as f64)
+                                        .clamp(20.0, 56.0))
+                                });
+                            row()
+                                .main_axis_alignment(MainAxisAlignment::Center)
+                                .cross_axis_alignment(CrossAxisAlignment::Center)
+                                .item_spacing(gap)
+                                .children(move || {
+                                    for member in &members[1..] {
+                                        let name = member.species;
+                                        if let Some(entry) = team_member_dex(name) {
+                                            entry_tooltip(entry, move || {
+                                                database_sprite(entry, sprite_size);
+                                            });
+                                        } else {
+                                            entry_tooltip(
+                                                DatabaseEntry::reference(1, name),
+                                                move || {
+                                                    spacer().modifier(
+                                                        Modifier::new()
+                                                            .size(sprite_size, sprite_size),
+                                                    );
+                                                },
+                                            );
+                                        }
                                     }
-                                }
-                            });
-                    });
+                                });
+                        },
+                    );
                 });
         });
 }
@@ -7975,8 +9621,20 @@ fn teams_screen(
         Some(query) => query,
         None => remember(|| None),
     };
-    let source = remember(move || if standalone { 1 } else { team_preferences::source() });
-    let formats = remember(move || if standalone { initial_team_formats() } else { team_preferences::formats() });
+    let source = remember(move || {
+        if standalone {
+            1
+        } else {
+            team_preferences::source()
+        }
+    });
+    let formats = remember(move || {
+        if standalone {
+            initial_team_formats()
+        } else {
+            team_preferences::formats()
+        }
+    });
     let scroll = remember(compost_components::md3::lazy_list::LazyListController::default);
     let query = remember(String::new);
     #[cfg(feature = "workflow-comparisons")]
@@ -8010,16 +9668,31 @@ fn teams_screen(
         let teams = compost_ui::on(compost_ui::Dispatcher::Default, async move {
             let (formats, search) = filters;
             let query = TeamQuery::parse(halp_query_terms(&search));
-            let mut teams: Vec<_> = REPLAY_RESULTS.iter().copied()
+            let mut teams: Vec<_> = REPLAY_RESULTS
+                .iter()
+                .copied()
                 .filter(|team| team.games() >= 3 && team.win_rate() >= 40.0)
-                .filter(|team| team_legal(team.sets.iter().map(|set| team_member_dex(set.species)), &formats))
+                .filter(|team| {
+                    team_legal(
+                        team.sets.iter().map(|set| team_member_dex(set.species)),
+                        &formats,
+                    )
+                })
                 .filter(|team| query.matches_showdown(*team))
                 .collect();
-            teams.sort_by(|left, right| right.average_elo().unwrap_or(-1.0).total_cmp(&left.average_elo().unwrap_or(-1.0))
-                .then_with(|| right.win_rate().total_cmp(&left.win_rate())));
+            teams.sort_by(|left, right| {
+                right
+                    .average_elo()
+                    .unwrap_or(-1.0)
+                    .total_cmp(&left.average_elo().unwrap_or(-1.0))
+                    .then_with(|| right.win_rate().total_cmp(&left.win_rate()))
+            });
             teams
-        }).await;
-        showdown_teams.set_if_changed(Some(keyed_team_results(teams.into_iter().map(TeamResultRow::Showdown))));
+        })
+        .await;
+        showdown_teams.set_if_changed(Some(keyed_team_results(
+            teams.into_iter().map(TeamResultRow::Showdown),
+        )));
     });
     let candidates = teams.get();
     compost_ui::launch(
@@ -8029,7 +9702,14 @@ fn teams_screen(
                 let query = TeamQuery::parse(halp_query_terms(&search));
                 let mut filtered: Vec<_> = candidates
                     .into_iter()
-                    .filter(|name| team_legal(team_members(name).iter().map(|member| tournament_member_dex(member.0)), &filter))
+                    .filter(|name| {
+                        team_legal(
+                            team_members(name)
+                                .iter()
+                                .map(|member| tournament_member_dex(member.0)),
+                            &filter,
+                        )
+                    })
                     .filter(|name| {
                         let result = TournamentResult::for_fixture(name);
                         query.matches_tournament(
@@ -8041,15 +9721,18 @@ fn teams_screen(
                     .collect();
                 if !fixture_controls {
                     filtered.sort_by_key(|name| {
-                        TournamentResult::for_fixture(name).map_or(
-                            (usize::MAX, std::cmp::Reverse("")),
-                            |team| (team.tier_placement(), std::cmp::Reverse(team.date)),
-                        )
+                        TournamentResult::for_fixture(name)
+                            .map_or((usize::MAX, std::cmp::Reverse("")), |team| {
+                                (team.tier_placement(), std::cmp::Reverse(team.date))
+                            })
                     });
                 }
                 filtered
-            }).await;
-            tournament_teams.set_if_changed(Some(keyed_team_results(filtered.into_iter().map(TeamResultRow::Tournament))));
+            })
+            .await;
+            tournament_teams.set_if_changed(Some(keyed_team_results(
+                filtered.into_iter().map(TeamResultRow::Tournament),
+            )));
         },
     );
     material_theme().theme(poke_theme).child(move || {
@@ -8195,15 +9878,18 @@ fn initial_team_formats() -> compost_compose_lib::FilterSelection {
     formats
 }
 
-fn team_legal(members: impl Iterator<Item = Option<DatabaseEntry>> + Clone, selection: &compost_compose_lib::FilterSelection) -> bool {
+fn team_legal(
+    members: impl Iterator<Item = Option<DatabaseEntry>> + Clone,
+    selection: &compost_compose_lib::FilterSelection,
+) -> bool {
     let fits = |formats: &std::collections::BTreeSet<usize>| {
         members.clone().all(|entry| {
             entry.is_some_and(|entry| {
-                formats
-                    .iter()
-                    .any(|&index| {
-                        FORMATS.get(index).is_some_and(|(label, ids)| entry.allowed_in_format(label, ids))
-                    })
+                formats.iter().any(|&index| {
+                    FORMATS
+                        .get(index)
+                        .is_some_and(|(label, ids)| entry.allowed_in_format(label, ids))
+                })
             })
         })
     };
@@ -8218,35 +9904,76 @@ mod team_source_tests {
     #[cfg(feature = "workflow-comparisons")]
     #[test]
     fn ability_details_include_regional_mega_and_hidden_ability_holders() {
-        let ability = DATABASE_ENTRIES.iter().copied()
+        let ability = DATABASE_ENTRIES
+            .iter()
+            .copied()
             .find(|entry| entry.kind == 3 && entry.name == "Snow Warning")
             .unwrap();
-        let mut names: Vec<_> = referenced_pokemon_fixture(ability).unwrap()
-            .into_iter().map(|entry| entry.name).collect();
+        let mut names: Vec<_> = referenced_pokemon_fixture(ability)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
         names.sort_unstable();
-        assert_eq!(names, [
-            "Abomasnow", "Alolan Ninetales", "Alolan Vulpix", "Amaura", "Aurorus",
-            "Mega Abomasnow", "Mega Froslass", "Snover", "Vanilluxe",
-        ]);
+        assert_eq!(
+            names,
+            [
+                "Abomasnow",
+                "Alolan Ninetales",
+                "Alolan Vulpix",
+                "Amaura",
+                "Aurorus",
+                "Mega Abomasnow",
+                "Mega Froslass",
+                "Snover",
+                "Vanilluxe",
+            ]
+        );
     }
 
     #[test]
     fn team_filters_resolve_the_requested_form_and_its_regulation() {
-        assert_eq!(team_member_dex("Aegislash").unwrap().name, "Aegislash Shield");
-        assert_eq!(team_member_dex("Lycanroc-Dusk").unwrap().name, "Lycanroc Dusk");
-        assert_eq!(team_member_dex("Raichu-Mega-Y").unwrap().name, "Mega Raichu Y");
+        assert_eq!(
+            team_member_dex("Aegislash").unwrap().name,
+            "Aegislash Shield"
+        );
+        assert_eq!(
+            team_member_dex("Lycanroc-Dusk").unwrap().name,
+            "Lycanroc Dusk"
+        );
+        assert_eq!(
+            team_member_dex("Raichu-Mega-Y").unwrap().name,
+            "Mega Raichu Y"
+        );
 
         let mut selection = compost_compose_lib::FilterSelection::default();
-        selection.toggle(FORMATS.iter().position(|(name, _)| *name == "Reg H").unwrap(), false);
-        assert!(team_legal(["Abomasnow"].into_iter().map(team_member_dex), &selection));
-        assert!(!team_legal(["Abomasnow-Mega"].into_iter().map(team_member_dex), &selection));
+        selection.toggle(
+            FORMATS
+                .iter()
+                .position(|(name, _)| *name == "Reg H")
+                .unwrap(),
+            false,
+        );
+        assert!(team_legal(
+            ["Abomasnow"].into_iter().map(team_member_dex),
+            &selection
+        ));
+        assert!(!team_legal(
+            ["Abomasnow-Mega"].into_iter().map(team_member_dex),
+            &selection
+        ));
     }
 
     #[test]
     fn tournament_team_filters_recognize_regional_forms_by_slug_and_display_name() {
         let team = TournamentResult::for_fixture("451:7628:1").unwrap();
         let formats = initial_team_formats();
-        assert!(team_legal(team.members.iter().map(|member| tournament_member_dex(member.0)), &formats));
+        assert!(team_legal(
+            team.members
+                .iter()
+                .map(|member| tournament_member_dex(member.0)),
+            &formats
+        ));
         for search in ["hisuian arcanine", "arcanine-hisui"] {
             let query = TeamQuery::parse(halp_query_terms(search));
             assert!(query.matches_tournament(team.key, team.tier, team.date));
@@ -8256,13 +9983,22 @@ mod team_source_tests {
     #[test]
     fn replay_set_assignment_reserves_a_shared_item_for_its_revealed_holder() {
         let mut sets = [ReplayMemberSet::default(); 6];
-        sets[0].usage_items = &[("focussash", "Focus Sash", 86.0), ("lifeorb", "Life Orb", 14.0)];
+        sets[0].usage_items = &[
+            ("focussash", "Focus Sash", 86.0),
+            ("lifeorb", "Life Orb", 14.0),
+        ];
         sets[1].items = &[("Focus Sash", 2)];
         sets[1].usage_items = &[("focussash", "Focus Sash", 19.0)];
 
         let assigned = assign_team_items(&sets);
-        assert_eq!(assigned[0].map(|item| (item.display, item.revealed)), Some(("Life Orb", false)));
-        assert_eq!(assigned[1].map(|item| (item.display, item.revealed)), Some(("Focus Sash", true)));
+        assert_eq!(
+            assigned[0].map(|item| (item.display, item.revealed)),
+            Some(("Life Orb", false))
+        );
+        assert_eq!(
+            assigned[1].map(|item| (item.display, item.revealed)),
+            Some(("Focus Sash", true))
+        );
         assert!(assigned[2..].iter().all(Option::is_none));
     }
 
@@ -8437,12 +10173,16 @@ fn dota_hero_browser_destination(
     browser_modifier: Option<Modifier>,
 ) {
     let name = match hero {
-        Some(hero) => if roster_contains_hero(hero) {
-            hero
-        } else {
-            name_override.as_deref().unwrap_or("Unknown")
-        },
-        None => game_hero.filter(|hero| roster_contains_hero(hero)).unwrap_or("None"),
+        Some(hero) => {
+            if roster_contains_hero(hero) {
+                hero
+            } else {
+                name_override.as_deref().unwrap_or("Unknown")
+            }
+        }
+        None => game_hero
+            .filter(|hero| roster_contains_hero(hero))
+            .unwrap_or("None"),
     };
     let url = if force_heroes_home.unwrap_or(false) || matches!(name, "None" | "Unknown") {
         "https://dota2protracker.com/heroes".to_owned()
@@ -8467,17 +10207,19 @@ fn dota_hero_browser_destination(
             .suggested_facet_optional(suggested_facet)
             .game_facet_optional(game_facet)
             .modifier(
-            browser_modifier
-                .clone()
-                .unwrap_or_default()
-                .fill_max_width()
-                .weight(1.0),
-        );
+                browser_modifier
+                    .clone()
+                    .unwrap_or_default()
+                    .fill_max_width()
+                    .weight(1.0),
+            );
     });
 }
 
 fn roster_contains_hero(name: &str) -> bool {
-    HERO_GROUPS.iter().any(|(_, heroes)| heroes.iter().any(|(entry, _)| *entry == name))
+    HERO_GROUPS
+        .iter()
+        .any(|(_, heroes)| heroes.iter().any(|(entry, _)| *entry == name))
 }
 
 #[compost]
@@ -8497,11 +10239,24 @@ fn hero_grid_browser(selected: State<HeroTabSelection>, modifier: Option<Modifie
         let query = search_query.to_lowercase();
         let blank = query.trim().is_empty();
         let mut sections = Vec::new();
-        for ((attribute, heroes), code) in HERO_GROUPS.iter().copied().zip(["str", "agi", "int", "all"]) {
-            let mut matches: Vec<_> = heroes.iter().copied().filter(|(name, attack)| {
-                blank || [*name, code, *attack].iter().any(|value| value.to_lowercase().contains(&query))
-                    || images::hero_internal_name(name).is_some_and(|internal| internal.contains(&query))
-            }).map(|(name, _)| name).collect();
+        for ((attribute, heroes), code) in HERO_GROUPS
+            .iter()
+            .copied()
+            .zip(["str", "agi", "int", "all"])
+        {
+            let mut matches: Vec<_> = heroes
+                .iter()
+                .copied()
+                .filter(|(name, attack)| {
+                    blank
+                        || [*name, code, *attack]
+                            .iter()
+                            .any(|value| value.to_lowercase().contains(&query))
+                        || images::hero_internal_name(name)
+                            .is_some_and(|internal| internal.contains(&query))
+                })
+                .map(|(name, _)| name)
+                .collect();
             if !matches.is_empty() {
                 matches.sort_unstable();
                 sections.push((attribute, matches));
@@ -8604,7 +10359,11 @@ fn hero_grid_portrait(#[prop(into)] name: String, activate: compost_ui::Callback
                 ));
         } else {
             boxed()
-                .modifier(Modifier::new().fill_max_size().background(scheme.surface_variant))
+                .modifier(
+                    Modifier::new()
+                        .fill_max_size()
+                        .background(scheme.surface_variant),
+                )
                 .alignment(Alignment::Center)
                 .children(move || {
                     text("?")

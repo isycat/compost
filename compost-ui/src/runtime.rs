@@ -1402,7 +1402,8 @@ pub(crate) fn tick_frame_clock(defer_input: bool) {
 
 pub(crate) fn tick_frame_clock_after_input() {
     let pending = with_frame_clock_tracker(|tracker| tracker.input_tick_pending);
-    if pending && !CompostRuntime::with(|runtime| runtime.component_tree.has_deferred_layout_input())
+    if pending
+        && !CompostRuntime::with(|runtime| runtime.component_tree.has_deferred_layout_input())
     {
         with_frame_clock_tracker_mut(|tracker| tracker.input_tick_pending = false);
         with_batched_state_writes(crate::async_dispatch::resume_input_frame_waiters);

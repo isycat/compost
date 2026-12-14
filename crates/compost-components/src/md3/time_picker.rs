@@ -1030,7 +1030,11 @@ struct ClockInput {
 
 impl PointerInputModifierNode for ClockInput {
     fn on_pointer_input(&self, mut input: PointerInput<'_>) {
-        if input.pointer_changes.iter().all(|change| change.content.is_navigation_button()) {
+        if input
+            .pointer_changes
+            .iter()
+            .all(|change| change.content.is_navigation_button())
+        {
             return;
         }
         if input

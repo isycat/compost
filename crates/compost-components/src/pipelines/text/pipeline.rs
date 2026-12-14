@@ -210,8 +210,9 @@ fn system_fonts() -> glyphon::FontSystem {
     #[cfg(target_family = "wasm")]
     {
         let files: &[&'static [u8]] = include!(concat!(env!("OUT_DIR"), "/web_fonts.rs"));
-        for &face in std::iter::once(&include_bytes!("../../../assets/Roboto-Regular.ttf").as_slice())
-            .chain(files)
+        for &face in
+            std::iter::once(&include_bytes!("../../../assets/Roboto-Regular.ttf").as_slice())
+                .chain(files)
         {
             db.load_font_source(fontdb::Source::Binary(Arc::new(face)));
         }
@@ -261,17 +262,37 @@ fn configure_generic_fonts(db: &mut fontdb::Database, platform: &str) {
     let families: [&[&str]; 3] = if platform.contains("windows") {
         [&["Segoe UI", "Arial"], &["Times New Roman"], &["Consolas"]]
     } else if platform.contains("android") {
-        [&["Roboto", "Noto Sans"], &["Roboto Serif", "Noto Serif"], &["Roboto Mono", "Noto Sans Mono"]]
+        [
+            &["Roboto", "Noto Sans"],
+            &["Roboto Serif", "Noto Serif"],
+            &["Roboto Mono", "Noto Sans Mono"],
+        ]
     } else if platform.contains("mac") || platform.contains("ios") {
-        [&[".AppleSystemUIFont", ".SF UI", "Helvetica Neue", "Helvetica"], &["Times", "Times New Roman"], &[".AppleSystemUIFontMonospaced", "Menlo", "Courier"]]
+        [
+            &[
+                ".AppleSystemUIFont",
+                ".SF UI",
+                "Helvetica Neue",
+                "Helvetica",
+            ],
+            &["Times", "Times New Roman"],
+            &[".AppleSystemUIFontMonospaced", "Menlo", "Courier"],
+        ]
     } else {
-        [&["Noto Sans", "DejaVu Sans", "Arial"], &["Noto Serif", "DejaVu Serif", "Times New Roman"], &["Noto Sans Mono", "DejaVu Sans Mono", "Consolas"]]
+        [
+            &["Noto Sans", "DejaVu Sans", "Arial"],
+            &["Noto Serif", "DejaVu Serif", "Times New Roman"],
+            &["Noto Sans Mono", "DejaVu Sans Mono", "Consolas"],
+        ]
     };
     let [sans, serif, mono] = families.map(|names| {
-        names.iter().copied().find(|name| db.query(&fontdb::Query {
-            families: &[fontdb::Family::Name(name)],
-            ..Default::default()
-        }).is_some())
+        names.iter().copied().find(|name| {
+            db.query(&fontdb::Query {
+                families: &[fontdb::Family::Name(name)],
+                ..Default::default()
+            })
+            .is_some()
+        })
     });
     if let Some(name) = sans {
         db.set_sans_serif_family(name);
@@ -509,7 +530,11 @@ impl GlyphonTextRender {
         space: compost_ui::render::SceneBlendSpace,
     ) -> Self {
         let cache = glyphon::Cache::new(gpu);
-        let mode = if space == compost_ui::render::SceneBlendSpace::Srgb { glyphon::ColorMode::Web } else { glyphon::ColorMode::Accurate };
+        let mode = if space == compost_ui::render::SceneBlendSpace::Srgb {
+            glyphon::ColorMode::Web
+        } else {
+            glyphon::ColorMode::Accurate
+        };
         let atlas = glyphon::TextAtlas::with_color_mode(gpu, queue, &cache, config.format, mode);
         let swash_cache = glyphon::SwashCache::new();
         let msaa = wgpu::MultisampleState {
@@ -581,7 +606,8 @@ impl DrawablePipeline<TextCommand> for GlyphonTextRender {
             .unwrap_or_else(|| {
                 let index = self.active_viewports;
                 if index == self.viewports.len() {
-                    self.viewports.push(glyphon::Viewport::new(context.device, &self.cache));
+                    self.viewports
+                        .push(glyphon::Viewport::new(context.device, &self.cache));
                 }
                 self.viewports[index].update(context.queue, resolution);
                 self.active_viewports += 1;
@@ -590,14 +616,18 @@ impl DrawablePipeline<TextCommand> for GlyphonTextRender {
         let viewport = &self.viewports[viewport_index];
         let unchanged = batch.resolution == Some(resolution)
             && batch.areas.len() == areas.len()
-            && batch.areas.iter().zip(areas.clone()).all(|(old, (data, origin, scale))| {
-                old.layout.as_ptr() == Arc::as_ptr(&data.layout)
-                    && old.paragraph_bounds == data.paragraph_bounds
-                    && old.origin == origin
-                    && old.scale == scale
-                    && old.color == data.current_color
-                    && old.shadow_sigma == data.shadow_sigma
-            });
+            && batch
+                .areas
+                .iter()
+                .zip(areas.clone())
+                .all(|(old, (data, origin, scale))| {
+                    old.layout.as_ptr() == Arc::as_ptr(&data.layout)
+                        && old.paragraph_bounds == data.paragraph_bounds
+                        && old.origin == origin
+                        && old.scale == scale
+                        && old.color == data.current_color
+                        && old.shadow_sigma == data.shadow_sigma
+                });
         if !unchanged || !batch.renderer.reuse_prepared(&mut self.atlas) {
             batch.areas.clear();
             let text_areas = areas.map(|(data, origin, scale)| {
@@ -612,20 +642,23 @@ impl DrawablePipeline<TextCommand> for GlyphonTextRender {
                 (data.text_area(origin, scale), data.shadow_sigma * scale)
             });
             let mut font_system = shaping_fonts();
-            batch.renderer.prepare_with_shadows(
-                context.device,
-                context.queue,
-                &mut font_system,
-                &mut self.atlas,
-                viewport,
-                text_areas,
-                &mut self.swash_cache,
-            )
-            .expect("glyphon prepare failed");
+            batch
+                .renderer
+                .prepare_with_shadows(
+                    context.device,
+                    context.queue,
+                    &mut font_system,
+                    &mut self.atlas,
+                    viewport,
+                    text_areas,
+                    &mut self.swash_cache,
+                )
+                .expect("glyphon prepare failed");
             batch.resolution = Some(resolution);
         }
 
-        batch.renderer
+        batch
+            .renderer
             .render(&self.atlas, viewport, context.render_pass)
             .expect("glyphon render failed");
     }
@@ -678,7 +711,9 @@ impl ShapedText {
         let Some(format) = self.block_format else {
             return;
         };
-        if format.align.is_some() && let Some(width) = self.buffer.size().0 {
+        if format.align.is_some()
+            && let Some(width) = self.buffer.size().0
+        {
             self.measure.size[0] = width.ceil() as u32;
         }
         let Some(trim) = format.trim else {
@@ -704,19 +739,33 @@ impl ShapedText {
                 let mut descent = f32::NEG_INFINITY;
                 let mut include = |above: f32, below: f32| {
                     let leading = (line_height - above - below) * 0.5;
-                    ascent = ascent.max(if trim_outer && index == 0 { above } else { above + leading });
-                    descent = descent.max(if trim_outer && index + 1 == count { below } else { below + leading });
+                    ascent = ascent.max(if trim_outer && index == 0 {
+                        above
+                    } else {
+                        above + leading
+                    });
+                    descent = descent.max(if trim_outer && index + 1 == count {
+                        below
+                    } else {
+                        below + leading
+                    });
                 };
                 if !faces.for_each(line, fonts, &mut include) {
                     let (above, below) = *default_extents.get_or_insert_with(|| {
-                        format.natural_font_extents(fonts).unwrap_or((format.font_size, 0.0))
+                        format
+                            .natural_font_extents(fonts)
+                            .unwrap_or((format.font_size, 0.0))
                     });
                     include(above, below);
                 }
                 let (height, baseline) = if empty {
                     let (above, below) = default_extents.unwrap_or((format.font_size, 0.0));
                     let natural = (above + below).round().max(1.0);
-                    let height = if trim_outer { natural } else { natural.max(line_height) };
+                    let height = if trim_outer {
+                        natural
+                    } else {
+                        natural.max(line_height)
+                    };
                     (height, above * height / natural)
                 } else {
                     let height = (ascent + descent).round().max(0.0);
@@ -843,7 +892,10 @@ impl TextData {
         &self.layout.buffer
     }
 
-    pub(crate) fn natural_font_extents(&self, fonts: &mut glyphon::FontSystem) -> Option<(f32, f32)> {
+    pub(crate) fn natural_font_extents(
+        &self,
+        fonts: &mut glyphon::FontSystem,
+    ) -> Option<(f32, f32)> {
         self.format.natural_font_extents(fonts)
     }
 
@@ -995,7 +1047,11 @@ impl TextData {
                 let mut fonts = resources.font_system.write();
                 let mut glyph_bounds = resources.glyph_bounds.lock();
                 super::font_metrics::paragraph_paint_bounds(
-                    &self.layout.buffer, width, height, &mut fonts, &mut glyph_bounds,
+                    &self.layout.buffer,
+                    width,
+                    height,
+                    &mut fonts,
+                    &mut glyph_bounds,
                 )
             })
         };
@@ -1174,9 +1230,9 @@ mod tests {
 
         let session = compost_ui::RuntimeSession::new();
         let _session = session.enter();
-        super::write_font_system().db_mut().load_font_data(
-            include_bytes!("../../../assets/Roboto-Regular.ttf").to_vec(),
-        );
+        super::write_font_system()
+            .db_mut()
+            .load_font_data(include_bytes!("../../../assets/Roboto-Regular.ttf").to_vec());
         let mut style = MaterialTypography::default().body_large;
         style.font_family = Some("Roboto");
         style.font_size = Dp(32.0);
@@ -1201,14 +1257,19 @@ mod tests {
             glyphon::Color::rgb(0, 0, 0),
             |x, y, w, h, color| {
                 if color.a() > 0 {
-                    overhang |= x < 0 || y < 0 || x + w as i32 > width as i32
+                    overhang |= x < 0
+                        || y < 0
+                        || x + w as i32 > width as i32
                         || y + h as i32 > height as i32;
                     assert!(x >= bounds.left && y >= bounds.top);
                     assert!(x + w as i32 <= bounds.right && y + h as i32 <= bounds.bottom);
                 }
             },
         );
-        assert!(overhang, "the stacked marks must extend beyond the line box");
+        assert!(
+            overhang,
+            "the stacked marks must extend beyond the line box"
+        );
     }
 
     #[test]
@@ -1223,11 +1284,22 @@ mod tests {
             db.push_face_info(semibold);
             db.set_sans_serif_family("Roboto");
             let policy = crate::pipelines::text::font_metrics::LocaleFallback { windows };
-            let mut fonts = FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, policy);
-            let attrs = Attrs::new().family(Family::SansSerif).weight(Weight::MEDIUM);
+            let mut fonts =
+                FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, policy);
+            let attrs = Attrs::new()
+                .family(Family::SansSerif)
+                .weight(Weight::MEDIUM);
             let matches = fonts.get_font_matches(&attrs);
-            let face = FontFallbackIter::new(&mut fonts, &matches, &[&attrs.family], &[], "", attrs.weight)
-                .next().unwrap();
+            let face = FontFallbackIter::new(
+                &mut fonts,
+                &matches,
+                &[&attrs.family],
+                &[],
+                "",
+                attrs.weight,
+            )
+            .next()
+            .unwrap();
             assert_eq!(fonts.db().face(face.id()).unwrap().weight, expected);
         }
     }
@@ -1250,7 +1322,10 @@ mod tests {
                 0,
                 "MMMM\nM",
                 super::TextFormat::from(style).with_alignment(Some(align)),
-                &TextConstraint { max_width: Some(width), ..Default::default() },
+                &TextConstraint {
+                    max_width: Some(width),
+                    ..Default::default()
+                },
                 TextLineLimit::default(),
             );
             assert_eq!(layout.measure.size[0], 100);
@@ -1260,7 +1335,10 @@ mod tests {
             for run in runs {
                 let expected_x = (width - run.line_w) * fraction;
                 let x = run.glyphs[0].x;
-                assert!((x - expected_x).abs() < 0.01, "{align:?}: {x} vs {expected_x}");
+                assert!(
+                    (x - expected_x).abs() < 0.01,
+                    "{align:?}: {x} vs {expected_x}"
+                );
             }
         }
     }

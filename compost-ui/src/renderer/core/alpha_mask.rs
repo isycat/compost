@@ -32,8 +32,16 @@ impl MaskLayer {
         let frame = parent.offscreen.texture();
         let transformed = mask == crate::render::AlphaMask::Transformed;
         let descriptor = ScratchTextureDescriptor {
-            width: if transformed { geometry.local_size.width.positive().max(1) } else { frame.width() },
-            height: if transformed { geometry.local_size.height.positive().max(1) } else { frame.height() },
+            width: if transformed {
+                geometry.local_size.width.positive().max(1)
+            } else {
+                frame.width()
+            },
+            height: if transformed {
+                geometry.local_size.height.positive().max(1)
+            } else {
+                frame.height()
+            },
             format: frame.format(),
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
@@ -49,14 +57,20 @@ impl MaskLayer {
                 ..descriptor
             })
         });
-        let stencil = transformed.then(|| graphics.scratch_texture(ScratchTextureDescriptor {
-            format: wgpu::TextureFormat::Stencil8,
-            sample_count: parent.sample_count,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            ..descriptor
-        }));
+        let stencil = transformed.then(|| {
+            graphics.scratch_texture(ScratchTextureDescriptor {
+                format: wgpu::TextureFormat::Stencil8,
+                sample_count: parent.sample_count,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                ..descriptor
+            })
+        });
         Self {
-            viewport_size: if transformed { geometry.local_size } else { parent_viewport_size },
+            viewport_size: if transformed {
+                geometry.local_size
+            } else {
+                parent_viewport_size
+            },
             targets: FrameTargets {
                 offscreen: (*color).clone(),
                 offscreen_copy: None,
@@ -106,9 +120,16 @@ impl MaskLayer {
             return false;
         };
         self.filtered = blur.cached_output(
-            graphics, &self.targets.offscreen,
-            layer_blur::BlurRegions { input: self.geometry.window_bounds().outward(), output: region },
-            sigma, self.targets.sample_count, draw, frame,
+            graphics,
+            &self.targets.offscreen,
+            layer_blur::BlurRegions {
+                input: self.geometry.window_bounds().outward(),
+                output: region,
+            },
+            sigma,
+            self.targets.sample_count,
+            draw,
+            frame,
         );
         self.written = self.filtered.is_some();
         self.written
@@ -156,21 +177,38 @@ impl MaskLayer {
         let (stops, opacity) = match self.mask {
             crate::render::AlphaMask::Vertical(stops) => (stops, 1.0),
             crate::render::AlphaMask::Uniform(opacity) => ([0.0, 1.0], opacity),
-            crate::render::AlphaMask::Blur { .. } | crate::render::AlphaMask::Transformed => ([0.0, 1.0], 1.0),
+            crate::render::AlphaMask::Blur { .. } | crate::render::AlphaMask::Transformed => {
+                ([0.0, 1.0], 1.0)
+            }
         };
-        let filtered = self.filtered.clone().or_else(|| (sigma > 0.0).then(|| {
-            let blur = pipeline.blur.get_or_init(|| {
-                layer_blur::BlurPipeline::new(device, encoded_target, pipeline.sampler.clone())
-            });
-            blur.apply_and_cache(
-                graphics, encoder, &self.targets.offscreen,
-                layer_blur::BlurRegions { input: self.geometry.window_bounds().outward(), output: region }, sigma,
-                self.targets.sample_count, blur_candidate, frame,
+        let filtered = self.filtered.clone().or_else(|| {
+            (sigma > 0.0).then(|| {
+                let blur = pipeline.blur.get_or_init(|| {
+                    layer_blur::BlurPipeline::new(device, encoded_target, pipeline.sampler.clone())
+                });
+                blur.apply_and_cache(
+                    graphics,
+                    encoder,
+                    &self.targets.offscreen,
+                    layer_blur::BlurRegions {
+                        input: self.geometry.window_bounds().outward(),
+                        output: region,
+                    },
+                    sigma,
+                    self.targets.sample_count,
+                    blur_candidate,
+                    frame,
+                )
+            })
+        });
+        let backdrop = (!encoded_target && !clear).then(|| {
+            super::RenderCore::copy_target_region(
+                graphics,
+                parent.offscreen.texture(),
+                encoder,
+                scissor,
             )
-        }));
-        let backdrop = (!encoded_target && !clear).then(|| super::RenderCore::copy_target_region(
-            graphics, parent.offscreen.texture(), encoder, scissor,
-        ));
+        });
         let transform = self.geometry.local_to_window;
         let axis = transform.inverse_vector(PxPosition::from_f32_xy(1.0, 0.0));
         let origin = transform.inverse_point(PxPosition::ZERO);
@@ -189,15 +227,32 @@ impl MaskLayer {
             scissor.y.to_f32(),
             if self.transformed() { 1.0 } else { 0.0 },
             reduced.map_or(0.0, |layer| layer.scale),
-            if filtered.is_some() { region.x.to_f32() } else { 0.0 },
-            if filtered.is_some() { region.y.to_f32() } else { 0.0 },
-            if filtered.is_some() || graphics.scene_blend_space() == crate::render::SceneBlendSpace::Srgb {
+            if filtered.is_some() {
+                region.x.to_f32()
+            } else {
+                0.0
+            },
+            if filtered.is_some() {
+                region.y.to_f32()
+            } else {
+                0.0
+            },
+            if filtered.is_some()
+                || graphics.scene_blend_space() == crate::render::SceneBlendSpace::Srgb
+            {
                 1.0
             } else {
                 0.0
             },
-            if graphics.scene_blend_space() == crate::render::SceneBlendSpace::Srgb { 1.0 } else { 0.0 },
-            axis.x, axis.y, sample_offset[0], sample_offset[1],
+            if graphics.scene_blend_space() == crate::render::SceneBlendSpace::Srgb {
+                1.0
+            } else {
+                0.0
+            },
+            axis.x,
+            axis.y,
+            sample_offset[0],
+            sample_offset[1],
         ];
         let uniform =
             graphics.frame_buffer(wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&uniform));
@@ -209,7 +264,10 @@ impl MaskLayer {
                 wgpu::BindGroupEntry {
                     binding: 0,
                     resource: wgpu::BindingResource::TextureView(
-                        filtered.as_deref().map(|layer| &*layer.texture).unwrap_or(&self.targets.offscreen),
+                        filtered
+                            .as_deref()
+                            .map(|layer| &*layer.texture)
+                            .unwrap_or(&self.targets.offscreen),
                     ),
                 },
                 wgpu::BindGroupEntry {
@@ -219,7 +277,7 @@ impl MaskLayer {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(
-                        backdrop.as_deref().unwrap_or(&self.targets.offscreen)
+                        backdrop.as_deref().unwrap_or(&self.targets.offscreen),
                     ),
                 },
                 wgpu::BindGroupEntry {
@@ -253,7 +311,14 @@ impl MaskLayer {
             })],
             ..Default::default()
         });
-        pass.set_viewport(0.0, 0.0, target_size.width.to_f32(), target_size.height.to_f32(), 0.0, 1.0);
+        pass.set_viewport(
+            0.0,
+            0.0,
+            target_size.width.to_f32(),
+            target_size.height.to_f32(),
+            0.0,
+            1.0,
+        );
         clipper.restore(&mut pass, target_size);
         pass.set_pipeline(&pipeline.pipeline);
         pass.set_bind_group(0, &inputs, &[offset]);
@@ -287,7 +352,12 @@ impl MaskPipeline {
         }
     }
 
-    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, sample_count: u32, encoded_target: bool) -> Self {
+    fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        sample_count: u32,
+        encoded_target: bool,
+    ) -> Self {
         let inputs = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Alpha mask inputs"),
             entries: &[
@@ -295,7 +365,9 @@ impl MaskPipeline {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: encoded_target },
+                        sample_type: wgpu::TextureSampleType::Float {
+                            filterable: encoded_target,
+                        },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
@@ -378,6 +450,11 @@ impl MaskPipeline {
             mag_filter: filter,
             ..Default::default()
         });
-        Self { inputs, sampler, pipeline, blur: OnceLock::new() }
+        Self {
+            inputs,
+            sampler,
+            pipeline,
+            blur: OnceLock::new(),
+        }
     }
 }

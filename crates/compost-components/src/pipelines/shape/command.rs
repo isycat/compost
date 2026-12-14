@@ -202,7 +202,11 @@ impl ShadowFalloff {
     fn spot(penumbra: f32, size: [f32; 2], fill_core: bool) -> Self {
         let half_short_side = 0.5 * size[0].min(size[1]);
         let inset = (half_short_side - 0.01).clamp(0.0, penumbra);
-        let inner_ratio = if penumbra > 0.0 { inset / penumbra } else { 0.0 };
+        let inner_ratio = if penumbra > 0.0 {
+            inset / penumbra
+        } else {
+            0.0
+        };
         Self {
             inner_ratio,
             peak: (1.0 + inner_ratio) * 0.5,
@@ -212,7 +216,12 @@ impl ShadowFalloff {
     }
 
     fn uniforms(self) -> Vec4 {
-        Vec4::new(self.inner_ratio, self.peak, if self.fill_core { 1.0 } else { 0.0 }, 0.0)
+        Vec4::new(
+            self.inner_ratio,
+            self.peak,
+            if self.fill_core { 1.0 } else { 0.0 },
+            0.0,
+        )
     }
 }
 
@@ -265,7 +274,12 @@ mod tests {
             let (projected, offset) = command
                 .resolve_viewport(bounds, PxSize::new(Px(width), Px(height)))
                 .expect("projected geometry");
-            let ShapeCommand::Shadow { smoothness, cutout: Some(cutout), .. } = command else {
+            let ShapeCommand::Shadow {
+                smoothness,
+                cutout: Some(cutout),
+                ..
+            } = command
+            else {
                 panic!("resolved opaque caster shadow");
             };
             assert!((offset.x - expected_x).abs() < 0.001);
@@ -278,7 +292,9 @@ mod tests {
             assert!((caster_origin + expected_x).abs() < 0.001);
             assert_eq!(
                 command.sample_region_in(SceneBlendSpace::Linear),
-                Some(SampleRegion::PaddedLocal(PaddingRect::uniform(Px(expected_penumbra.ceil() as i32)))),
+                Some(SampleRegion::PaddedLocal(PaddingRect::uniform(Px(
+                    expected_penumbra.ceil() as i32
+                )))),
             );
             assert_eq!(command.sample_region_in(SceneBlendSpace::Srgb), None);
         }
@@ -289,10 +305,9 @@ mod tests {
         let viewport = PxSize::new(Px(780), Px(540));
         let size = PxSize::new(Px(129), Px(36));
         let position = PxPosition::from_f32_xy(210.0, 150.0);
-        for (elevation, expected_extent, expected_peak) in [
-            (9.0, 15.6295, 1.0),
-            (36.0, 65.0602, 0.645756),
-        ] {
+        for (elevation, expected_extent, expected_peak) in
+            [(9.0, 15.6295, 1.0), (36.0, 65.0602, 0.645756)]
+        {
             let mut spot = ShapeCommand::Shadow {
                 color: Color::WHITE,
                 shape: ResolvedShape::Ellipse,
@@ -326,7 +341,13 @@ impl DrawCommand for ShapeCommand {
     }
 
     fn samples_destination_pixel_only(&self) -> bool {
-        matches!(self, Self::Shadow { srgb_composite: true, .. })
+        matches!(
+            self,
+            Self::Shadow {
+                srgb_composite: true,
+                ..
+            }
+        )
     }
 
     fn supports_partial_redraw(&self) -> bool {
@@ -367,7 +388,13 @@ impl DrawCommand for ShapeCommand {
     }
 
     fn uses_viewport(&self) -> bool {
-        matches!(self, Self::Shadow { projection: Some(_), .. })
+        matches!(
+            self,
+            Self::Shadow {
+                projection: Some(_),
+                ..
+            }
+        )
     }
 
     fn resolve_viewport(
@@ -375,7 +402,15 @@ impl DrawCommand for ShapeCommand {
         geometry: DrawGeometry,
         viewport: PxSize,
     ) -> Option<(PxSize, PxPosition)> {
-        let Self::Shadow { shape, smoothness, cutout, projection, falloff, .. } = self else {
+        let Self::Shadow {
+            shape,
+            smoothness,
+            cutout,
+            projection,
+            falloff,
+            ..
+        } = self
+        else {
             return None;
         };
         let projection = projection.take()?;
@@ -387,7 +422,11 @@ impl DrawCommand for ShapeCommand {
             *corner_radii = corner_radii.map(|radius| radius * scale);
         }
         *smoothness = penumbra;
-        *falloff = Some(ShadowFalloff::spot(penumbra, projected, !projection.opaque_caster));
+        *falloff = Some(ShadowFalloff::spot(
+            penumbra,
+            projected,
+            !projection.opaque_caster,
+        ));
         *cutout = projection.opaque_caster.then_some(ShadowCutout {
             center: [
                 (size.width.to_f32() - projected[0]) * 0.5 - offset.x,
@@ -396,7 +435,10 @@ impl DrawCommand for ShapeCommand {
             size,
             shape: caster,
         });
-        let bounds = PxSize::new(Px(projected[0].ceil() as i32), Px(projected[1].ceil() as i32));
+        let bounds = PxSize::new(
+            Px(projected[0].ceil() as i32),
+            Px(projected[1].ceil() as i32),
+        );
         Some((bounds, offset))
     }
 
@@ -428,7 +470,9 @@ impl DrawCommand for ShapeCommand {
         let factor = opacity.clamp(0.0, 1.0);
         match self {
             Self::GradientBand { colors, .. } => {
-                for color in colors { scale_color(color, factor); }
+                for color in colors {
+                    scale_color(color, factor);
+                }
             }
             Self::VerticalGradient { top, bottom, .. } => {
                 scale_color(top, factor);
@@ -523,7 +567,10 @@ pub(crate) fn rect_to_uniforms(
         }
         ShapeCommand::VerticalGradient { top, bottom, shape } => {
             let (radii, exponents) = match *shape {
-                ResolvedShape::Rounded { corner_radii, corner_g2 } => (corner_radii, corner_g2),
+                ResolvedShape::Rounded {
+                    corner_radii,
+                    corner_g2,
+                } => (corner_radii, corner_g2),
                 ResolvedShape::Ellipse => ([-1.0; 4], [0.0; 4]),
             };
             (*top, *bottom, radii, exponents, 0.0, 9.0, None)
@@ -542,7 +589,9 @@ pub(crate) fn rect_to_uniforms(
             None,
         ),
         ShapeCommand::FractionalRoundRect {
-            color, corner_radii, ..
+            color,
+            corner_radii,
+            ..
         } => (
             *color,
             Color::TRANSPARENT,
@@ -701,7 +750,11 @@ pub(crate) fn rect_to_uniforms(
                 Color::TRANSPARENT,
                 corner_radii,
                 corner_g2,
-                if falloff.is_some() { *smoothness } else { smoothness / 3.0 },
+                if falloff.is_some() {
+                    *smoothness
+                } else {
+                    smoothness / 3.0
+                },
                 if falloff.is_some() { 7.0 } else { 6.0 },
                 None,
             )
@@ -729,7 +782,12 @@ pub(crate) fn rect_to_uniforms(
             ),
             radii.into(),
         )
-    } else if let ShapeCommand::GradientBand { projection: [x, y, offset], interval: [lo, hi], .. } = *command {
+    } else if let ShapeCommand::GradientBand {
+        projection: [x, y, offset],
+        interval: [lo, hi],
+        ..
+    } = *command
+    {
         (Vec4::new(x, y, offset, 0.0), Vec4::new(lo, hi, 0.0, 0.0))
     } else if let ShapeCommand::FractionalRoundRect { extent, .. } = command {
         assert!(
@@ -761,7 +819,10 @@ pub(crate) fn rect_to_uniforms(
     };
 
     let border_color = match command {
-        ShapeCommand::Shadow { falloff: Some(falloff), .. } => falloff.uniforms(),
+        ShapeCommand::Shadow {
+            falloff: Some(falloff),
+            ..
+        } => falloff.uniforms(),
         _ => border_color_rgba.to_array().into(),
     };
 

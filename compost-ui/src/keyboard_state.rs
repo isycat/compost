@@ -27,7 +27,10 @@ struct WindowKeyRegistration {
 impl Drop for WindowKeyRegistration {
     fn drop(&mut self) {
         if let Some(handlers) = self.handlers.upgrade() {
-            handlers.0.borrow_mut().retain(|entry| !Rc::ptr_eq(entry, &self.callback));
+            handlers
+                .0
+                .borrow_mut()
+                .retain(|entry| !Rc::ptr_eq(entry, &self.callback));
         }
     }
 }
@@ -40,15 +43,23 @@ pub fn window_key_handler(on_key: CallbackWith<(KeyboardEvent, ModifiersState), 
         let handlers = crate::runtime_resource::<WindowKeyHandlers>();
         let callback = Rc::new(Cell::new(on_key));
         handlers.0.borrow_mut().push(callback.clone());
-        WindowKeyRegistration { handlers: Rc::downgrade(&handlers), callback }
+        WindowKeyRegistration {
+            handlers: Rc::downgrade(&handlers),
+            callback,
+        }
     });
     registration.with(|registration| registration.callback.set(on_key));
 }
 
 pub(crate) fn dispatch_window_key(event: &KeyboardEvent, modifiers: ModifiersState) {
     let handlers = crate::local_runtime_resource::<WindowKeyHandlers>();
-    let callbacks: smallvec::SmallVec<[_; 2]> =
-        handlers.0.borrow().iter().rev().map(|callback| callback.get()).collect();
+    let callbacks: smallvec::SmallVec<[_; 2]> = handlers
+        .0
+        .borrow()
+        .iter()
+        .rev()
+        .map(|callback| callback.get())
+        .collect();
     for callback in callbacks {
         if callback.call((event.clone(), modifiers)) {
             break;

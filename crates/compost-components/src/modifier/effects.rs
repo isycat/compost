@@ -1,10 +1,12 @@
 //! Size-aware drawing effects for control backgrounds.
 
-use crate::pipelines::shape::command::{ShadowCutout, ShadowFalloff, ShapeCommand, SpotShadow};
 use compost_foundation::shape_def::Shape;
 use compost_ui::{
-    Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier, PxSize, RenderInput, modifier::ModifierCapabilityExt,
+    Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier, PxSize,
+    RenderInput, modifier::ModifierCapabilityExt,
 };
+
+use crate::pipelines::shape::command::{ShadowCutout, ShadowFalloff, ShapeCommand, SpotShadow};
 
 use super::visual::shape_background_command;
 
@@ -144,7 +146,11 @@ pub fn blurred_shape(base: Modifier, color: Color, sigma: Dp, shape: Shape) -> M
 
 /// Draws an unbounded rounded-shape blur with the given radius.
 pub fn blurred_shape_radius(base: Modifier, color: Color, radius: Dp, shape: Shape) -> Modifier {
-    base.push_draw(BlurredShape { color, radius, shape })
+    base.push_draw(BlurredShape {
+        color,
+        radius,
+        shape,
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -158,7 +164,10 @@ struct ShapeFill(ShapeCommand);
 
 impl DrawModifierContent for ShapeFill {
     fn draw(&mut self, input: &mut RenderInput<'_>) {
-        input.metadata_mut().fragment_mut().push_draw_command(self.0.clone());
+        input
+            .metadata_mut()
+            .fragment_mut()
+            .push_draw_command(self.0.clone());
     }
 }
 
@@ -166,7 +175,11 @@ impl DrawModifierNode for BlurredShape {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
         let input = &mut *ctx.render_input;
         if let Some(size) = input.metadata_mut().computed_data() {
-            let mut fill = ShapeFill(shape_background_command(self.color, self.shape, size.into()));
+            let mut fill = ShapeFill(shape_background_command(
+                self.color,
+                self.shape,
+                size.into(),
+            ));
             let sigma_px = blur_sigma_px(self.radius);
             if sigma_px > 0.0 {
                 input.draw_layer(compost_ui::render::AlphaMask::Blur { sigma_px }, &mut fill);
@@ -256,7 +269,8 @@ mod gradient_tests {
 
     #[test]
     #[ignore = "requires a native GPU adapter for gradient readback"]
-    fn transparent_stop_does_not_tint_the_gradient_and_rounded_corners_leave_the_backdrop_visible() {
+    fn transparent_stop_does_not_tint_the_gradient_and_rounded_corners_leave_the_backdrop_visible()
+    {
         let mut ui = UiTest::new()
             .viewport(101, 101)
             .rendered(crate::CompostComponents)

@@ -147,9 +147,13 @@ impl FontSources {
         }
         let mut include = |character| {
             let matches = self.matches.get_or_insert((family, character), || {
-                self.entries.iter().enumerate().filter_map(|(index, source)| {
-                    source.matches(family, character).then_some(index)
-                }).collect()
+                self.entries
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, source)| {
+                        source.matches(family, character).then_some(index)
+                    })
+                    .collect()
             });
             for &index in matches {
                 if let Err(at) = selected.binary_search(&index) {
@@ -271,7 +275,8 @@ pub(crate) fn prepare(text: &str, family: Option<&'static str>) -> u64 {
                     });
                     let mut fonts = write_font_system();
                     if replace {
-                        let existing = fonts.db()
+                        let existing = fonts
+                            .db()
                             .faces()
                             .filter(|face| {
                                 face.families.iter().any(|(name, _)| *name == font.family)
@@ -314,9 +319,13 @@ pub(crate) fn hold_font_load(font: Font) {
 
 impl FontSource {
     fn matches(&self, family: Option<&str>, character: Option<char>) -> bool {
-        let contains = |ranges: &[(u32, u32)]| character.is_some_and(|c| {
-            ranges.iter().any(|&(start, end)| (start..=end).contains(&(c as u32)))
-        });
+        let contains = |ranges: &[(u32, u32)]| {
+            character.is_some_and(|c| {
+                ranges
+                    .iter()
+                    .any(|&(start, end)| (start..=end).contains(&(c as u32)))
+            })
+        };
         (family == Some(&*self.family) || contains(&self.fallback))
             && (self.coverage.is_empty() || contains(&self.coverage))
     }

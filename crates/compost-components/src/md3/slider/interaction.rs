@@ -9,8 +9,8 @@ use compost_ui::{
 };
 
 use super::{
-    ACCESSIBILITY_STEP, SliderArgs, SliderLayout, SliderOrientation,
-    SliderValueRange, axis::SliderAxis,
+    ACCESSIBILITY_STEP, SliderArgs, SliderLayout, SliderOrientation, SliderValueRange,
+    axis::SliderAxis,
 };
 
 #[derive(Clone, Copy, PartialEq)]

@@ -277,7 +277,9 @@ impl CardDefaults {
         let color = if enabled {
             scheme.outline_variant
         } else {
-            scheme.outline.with_alpha(Self::DISABLED_OUTLINE_ALPHA)
+            scheme
+                .outline
+                .with_alpha(Self::DISABLED_OUTLINE_ALPHA)
                 .composite_over_srgb(scheme.surface_container_low)
         };
         CardBorder {

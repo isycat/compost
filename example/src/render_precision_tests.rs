@@ -377,7 +377,10 @@ fn check_nested_alpha_mask(format: TextureFormat, sample_count: u32) {
             let offset = (y * stride + x) * 4;
             let actual = &pixels[offset..offset + 4];
             assert!(
-                actual.iter().zip(expected).all(|(&a, b)| a.abs_diff(b) <= 1),
+                actual
+                    .iter()
+                    .zip(expected)
+                    .all(|(&a, b)| a.abs_diff(b) <= 1),
                 "pixel ({x}, {y}) is {actual:?}, expected {expected:?}; {format:?}, MSAA {sample_count}"
             );
         }
@@ -394,8 +397,18 @@ macro_rules! precision_case {
     };
 }
 
-precision_case!(nested_alpha_mask_srgb_msaa1, check_nested_alpha_mask, Rgba8UnormSrgb, 1);
-precision_case!(nested_alpha_mask_unorm_msaa4, check_nested_alpha_mask, Rgba8Unorm, 4);
+precision_case!(
+    nested_alpha_mask_srgb_msaa1,
+    check_nested_alpha_mask,
+    Rgba8UnormSrgb,
+    1
+);
+precision_case!(
+    nested_alpha_mask_unorm_msaa4,
+    check_nested_alpha_mask,
+    Rgba8Unorm,
+    4
+);
 
 precision_case!(
     dark_surface_srgb_msaa1,

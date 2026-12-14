@@ -2,8 +2,8 @@ use crate::{
     AccessibilityActionHandler, AccessibilityNode, ComputedData, Constraint, CursorEventContent,
     DrawModifierContent, DrawModifierContext, DrawModifierNode, FloatRect, FocusRequester,
     KeyboardInput, KeyboardInputModifierNode, LayoutPolicy, LayoutResult, Modifier,
-    PlacementModifierNode, PointerEventPass, PointerInput,
-    PointerInputModifierNode, PressKeyEventType, Px, PxPosition, SemanticsModifierNode, State,
+    PlacementModifierNode, PointerEventPass, PointerInput, PointerInputModifierNode,
+    PressKeyEventType, Px, PxPosition, SemanticsModifierNode, State,
     accesskit::Role,
     compost,
     layout::{MeasureScope, layout},
@@ -387,7 +387,11 @@ fn keyboard_routing_screen(probe: RoutingProbe, settings: RoutingSettings) {
         window_wide: true,
     };
     layout(Fixed(300, 200))
-        .modifier(Modifier::new().push_keyboard_preview_input(shortcut).push_keyboard_preview_input(local))
+        .modifier(
+            Modifier::new()
+                .push_keyboard_preview_input(shortcut)
+                .push_keyboard_preview_input(local),
+        )
         .child(move || {
             keyboard_routing_anchor(probe.clone());
             if open.get() {
@@ -401,17 +405,21 @@ fn keyboard_routing_screen(probe: RoutingProbe, settings: RoutingSettings) {
 fn keyboard_routing_anchor(probe: RoutingProbe) {
     let requester = remember(FocusRequester::new).get();
     probe.anchor.set(Some(requester));
-    layout(Fixed(100, 25)).modifier(Modifier::new()
-        .focus_requester(requester)
-        .focusable()
-        .push_semantics(Label("Anchor")));
+    layout(Fixed(100, 25)).modifier(
+        Modifier::new()
+            .focus_requester(requester)
+            .focusable()
+            .push_semantics(Label("Anchor")),
+    );
 }
 
 #[compost]
 fn unrelated_escape_popup(log: Log) {
     popup(WindowOrigin)
         .on_dismiss_request(move || log.with_mut(|log| log.push("other dismissed")))
-        .child(|| { layout(Fixed(100, 100)); });
+        .child(|| {
+            layout(Fixed(100, 100));
+        });
 }
 
 #[compost]
@@ -435,17 +443,20 @@ fn keyboard_routing_popup(open: State<bool>, probe: RoutingProbe, settings: Rout
         .child(move || {
             let requester = remember(FocusRequester::new).get();
             probe.popup.set(Some(requester));
-            layout(Fixed(60, 25)).modifier(Modifier::new()
-                .focus_requester(requester)
-                .focusable()
-                .push_semantics(Label("Popup field"))
-                .push_keyboard_preview_input(child.clone()));
+            layout(Fixed(60, 25)).modifier(
+                Modifier::new()
+                    .focus_requester(requester)
+                    .focusable()
+                    .push_semantics(Label("Popup field"))
+                    .push_keyboard_preview_input(child.clone()),
+            );
         });
 }
 
 fn keyboard_routing_test(probe: &RoutingProbe, settings: RoutingSettings) -> UiTest<'static> {
     let fixture = probe.clone();
-    let mut ui = UiTest::new().viewport(300, 200)
+    let mut ui = UiTest::new()
+        .viewport(300, 200)
         .content(move || keyboard_routing_screen(fixture.clone(), settings));
     ui.frame();
     ui.run(|| probe.anchor.get().expect("anchor focus").request_focus());
@@ -484,9 +495,16 @@ impl KeyboardInputModifierNode for OpenOnEnter {
 fn effect_focused_popup(observed: Log) {
     let open = remember(|| false);
     let anchor = remember(FocusRequester::new).get();
-    crate::launch_once(async move { anchor.request_focus(); });
+    crate::launch_once(async move {
+        anchor.request_focus();
+    });
     layout(Fixed(300, 200))
-        .modifier(Modifier::new().focus_requester(anchor).focusable().push_keyboard_input(OpenOnEnter(open)))
+        .modifier(
+            Modifier::new()
+                .focus_requester(anchor)
+                .focusable()
+                .push_keyboard_input(OpenOnEnter(open)),
+        )
         .child(move || {
             if open.get() {
                 let field = remember(FocusRequester::new).get();
@@ -498,9 +516,14 @@ fn effect_focused_popup(observed: Log) {
                     window_wide: false,
                 };
                 popup(Below).child(move || {
-                    crate::launch_once(async move { field.request_focus(); });
+                    crate::launch_once(async move {
+                        field.request_focus();
+                    });
                     layout(Fixed(60, 25)).modifier(
-                        Modifier::new().focus_requester(field).focusable().push_keyboard_input(key.clone()),
+                        Modifier::new()
+                            .focus_requester(field)
+                            .focusable()
+                            .push_keyboard_input(key.clone()),
                     );
                 });
             }
@@ -510,7 +533,9 @@ fn effect_focused_popup(observed: Log) {
 #[test]
 fn opening_a_popup_preserves_the_next_key_for_its_effect_focused_field() {
     let log = Log::default();
-    let mut ui = UiTest::new().viewport(300, 200).content(|| effect_focused_popup(log.clone()));
+    let mut ui = UiTest::new()
+        .viewport(300, 200)
+        .content(|| effect_focused_popup(log.clone()));
     ui.frames(3);
     ui.press_key(NamedKey::Enter);
     ui.press_key(NamedKey::ArrowDown);
@@ -521,9 +546,15 @@ fn opening_a_popup_preserves_the_next_key_for_its_effect_focused_field() {
 #[test]
 fn modal_escape_runs_popup_preview_before_dismissal_and_restores_focus() {
     let probe = RoutingProbe::default();
-    let mut ui = keyboard_routing_test(&probe, RoutingSettings {
-        modal: true, isolate: false, dismiss_on_escape: true, child_consumes_escape: false,
-    });
+    let mut ui = keyboard_routing_test(
+        &probe,
+        RoutingSettings {
+            modal: true,
+            isolate: false,
+            dismiss_on_escape: true,
+            child_consumes_escape: false,
+        },
+    );
     issue_key(&mut ui, NamedKey::F1);
     assert_eq!(probe.log.take(), vec!["window shortcut"]);
     issue_key(&mut ui, NamedKey::Escape);
@@ -536,9 +567,15 @@ fn modal_escape_runs_popup_preview_before_dismissal_and_restores_focus() {
 #[test]
 fn focused_popup_handler_can_consume_escape_before_dismissal() {
     let probe = RoutingProbe::default();
-    let mut ui = keyboard_routing_test(&probe, RoutingSettings {
-        modal: false, isolate: true, dismiss_on_escape: true, child_consumes_escape: true,
-    });
+    let mut ui = keyboard_routing_test(
+        &probe,
+        RoutingSettings {
+            modal: false,
+            isolate: true,
+            dismiss_on_escape: true,
+            child_consumes_escape: true,
+        },
+    );
     issue_key(&mut ui, NamedKey::Escape);
     assert_eq!(probe.log.take(), vec!["popup Escape"]);
     ui.on_node_with_label("Popup field").assert_focused();
@@ -547,9 +584,15 @@ fn focused_popup_handler_can_consume_escape_before_dismissal() {
 #[test]
 fn escape_does_not_fall_through_a_focused_popup_with_dismissal_disabled() {
     let probe = RoutingProbe::default();
-    let mut ui = keyboard_routing_test(&probe, RoutingSettings {
-        modal: false, isolate: true, dismiss_on_escape: false, child_consumes_escape: false,
-    });
+    let mut ui = keyboard_routing_test(
+        &probe,
+        RoutingSettings {
+            modal: false,
+            isolate: true,
+            dismiss_on_escape: false,
+            child_consumes_escape: false,
+        },
+    );
     issue_key(&mut ui, NamedKey::Escape);
     assert_eq!(probe.log.take(), vec!["popup Escape"]);
     ui.on_node_with_label("Popup field").assert_focused();
@@ -558,9 +601,15 @@ fn escape_does_not_fall_through_a_focused_popup_with_dismissal_disabled() {
 #[test]
 fn ordinary_nonmodal_popup_preserves_ancestor_key_preview() {
     let probe = RoutingProbe::default();
-    let mut ui = keyboard_routing_test(&probe, RoutingSettings {
-        modal: false, isolate: false, dismiss_on_escape: true, child_consumes_escape: false,
-    });
+    let mut ui = keyboard_routing_test(
+        &probe,
+        RoutingSettings {
+            modal: false,
+            isolate: false,
+            dismiss_on_escape: true,
+            child_consumes_escape: false,
+        },
+    );
     issue_key(&mut ui, NamedKey::Escape);
     assert_eq!(probe.log.take(), vec!["ancestor Escape"]);
     ui.on_node_with_label("Popup field").assert_focused();

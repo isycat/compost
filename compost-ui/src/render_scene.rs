@@ -133,10 +133,12 @@ impl Command {
             Self::Draw(command) => command.sample_region(),
             // Currently, compute can only be used for after effects,
             Self::Compute(command) => Some(command.barrier()),
-            Self::ClipPush(_) | Self::ShapeClipPush(_) | Self::ClipPop | Self::PlatformView(_)
-            | Self::AlphaMaskPush(_) | Self::AlphaMaskPop => {
-                None
-            }
+            Self::ClipPush(_)
+            | Self::ShapeClipPush(_)
+            | Self::ClipPop
+            | Self::PlatformView(_)
+            | Self::AlphaMaskPush(_)
+            | Self::AlphaMaskPop => None,
         }
     }
 }

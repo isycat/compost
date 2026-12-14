@@ -108,17 +108,23 @@ mod tests {
 
     #[test]
     fn cursor_tooltip_follows_the_pointer_and_flips_with_the_source_margins() {
-        let mut ui = UiTest::new().viewport(300, 240).auto_advance(false).content(|| {
-            hover_tooltip(
-                || {
-                    spacer().modifier(Modifier::new().size(Dp(30.0), Dp(20.0)).semantics(SemanticsArgs {
-                        label: Some("Hover details".to_owned()),
-                        ..Default::default()
-                    }));
-                },
-                || {},
-            ).modifier(Modifier::new().fill_max_size());
-        });
+        let mut ui = UiTest::new()
+            .viewport(300, 240)
+            .auto_advance(false)
+            .content(|| {
+                hover_tooltip(
+                    || {
+                        spacer().modifier(Modifier::new().size(Dp(30.0), Dp(20.0)).semantics(
+                            SemanticsArgs {
+                                label: Some("Hover details".to_owned()),
+                                ..Default::default()
+                            },
+                        ));
+                    },
+                    || {},
+                )
+                .modifier(Modifier::new().fill_max_size());
+            });
         ui.frame();
         ui.pointer_move(MOUSE_POINTER_ID, PxPosition::from_f32_xy(20.0, 20.0));
         ui.frame();

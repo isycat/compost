@@ -112,7 +112,12 @@ impl Color {
     #[must_use]
     pub fn from_srgba8(r: u8, g: u8, b: u8, a: u8) -> Self {
         let table = &*SRGB_TO_LINEAR;
-        Self::new(table[r as usize], table[g as usize], table[b as usize], f32::from(a) / 255.0)
+        Self::new(
+            table[r as usize],
+            table[g as usize],
+            table[b as usize],
+            f32::from(a) / 255.0,
+        )
     }
 
     /// Encodes this color as straight, eight-bit sRGB with linear alpha.
@@ -144,7 +149,12 @@ impl Color {
             ((u32::from(fg) * foreground_weight + u32::from(bg) * background_weight + total / 2)
                 / total) as u8
         };
-        Self::from_srgba8(channel(r, br), channel(g, bg), channel(b, bb), ((total + 127) / 255) as u8)
+        Self::from_srgba8(
+            channel(r, br),
+            channel(g, bg),
+            channel(b, bb),
+            ((total + 127) / 255) as u8,
+        )
     }
 
     /// Converts the color to an array of `[f32; 4]`.
@@ -276,9 +286,20 @@ mod tests {
     fn srgb_compositing_preserves_straight_channels_on_translucent_backgrounds() {
         let foreground = Color::from_srgba8(0xdf, 0x37, 0x21, 0x80);
         let background = Color::from_srgba8(0x41, 0x48, 0xb3, 0x60);
-        assert_eq!(foreground.composite_over_srgb(background).to_srgba8(), [0xb4, 0x3c, 0x49, 0xb0]);
-        assert_eq!(foreground.with_alpha(0.0).composite_over_srgb(background), background);
-        assert_eq!(foreground.with_alpha(0.0).composite_over_srgb(background.with_alpha(0.0)), Color::TRANSPARENT);
+        assert_eq!(
+            foreground.composite_over_srgb(background).to_srgba8(),
+            [0xb4, 0x3c, 0x49, 0xb0]
+        );
+        assert_eq!(
+            foreground.with_alpha(0.0).composite_over_srgb(background),
+            background
+        );
+        assert_eq!(
+            foreground
+                .with_alpha(0.0)
+                .composite_over_srgb(background.with_alpha(0.0)),
+            Color::TRANSPARENT
+        );
     }
 
     fn assert_color(actual: Color, expected: Color) {
