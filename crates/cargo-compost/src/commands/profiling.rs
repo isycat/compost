@@ -2,7 +2,7 @@ use std::{
     cmp::Reverse,
     collections::HashMap,
     fs::{self, File},
-    io::{BufRead, BufReader},
+    io::BufReader,
     path::Path,
     process::Command,
 };
@@ -371,11 +371,12 @@ pub fn analyze(
     output::status("Analyzing", path.display().to_string());
     let file = File::open(path)
         .with_context(|| format!("failed to open profiler file at {}", path.display()))?;
-    let reader = BufReader::new(file);
+    let mut reader = BufReader::new(file);
 
     let mut summary = Summary::default();
     let mut stats_by_name: HashMap<String, Stats> = HashMap::new();
-    let mut lines = reader.lines().enumerate();
+    let mut lines =
+        std::iter::from_fn(|| super::json_record::read(&mut reader).transpose()).enumerate();
 
     let header = loop {
         let Some((line_idx, line_result)) = lines.next() else {
@@ -387,7 +388,7 @@ pub fn analyze(
             continue;
         }
 
-        let header: TraceFileHeader = parse_json_line(trimmed)
+        let header: TraceFileHeader = super::json_record::parse(trimmed)
             .with_context(|| format!("invalid profiler header at line {}", line_idx + 1))?;
         break header;
     };
@@ -409,7 +410,7 @@ pub fn analyze(
             continue;
         }
 
-        match parse_json_line::<TraceEvent>(trimmed) {
+        match super::json_record::parse::<TraceEvent>(trimmed) {
             Ok(TraceEvent::Frame(frame)) => process_frame(*frame, &mut summary, &mut stats_by_name),
             Ok(TraceEvent::Wake(wake)) => process_wake(wake, &mut summary),
             Ok(TraceEvent::Runtime(runtime)) => process_runtime(runtime, &mut summary),
@@ -437,15 +438,6 @@ pub fn analyze(
         print_compact_report(&summary, &stats_by_name, min_count, top);
     }
     Ok(())
-}
-
-fn parse_json_line<T>(line: &str) -> Result<T, serde_json::Error>
-where
-    T: serde::de::DeserializeOwned,
-{
-    let mut deserializer = serde_json::Deserializer::from_str(line);
-    deserializer.disable_recursion_limit();
-    T::deserialize(&mut deserializer)
 }
 
 pub struct AnalyzeAndroidOptions<'a> {

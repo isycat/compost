@@ -5,7 +5,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, Sender, channel},
+        mpsc::{Receiver, SyncSender, channel, sync_channel},
     },
     thread,
     time::Duration,
@@ -35,7 +35,8 @@ use ratatui::{
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use super::{RenderBatchKind, TraceEvent, parse_json_line};
+use super::super::json_record::{RECORD_BYTES, parse as parse_json_line};
+use super::{RenderBatchKind, TraceEvent};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SortKey {
@@ -133,6 +134,7 @@ struct WatchState {
     events: StreamReader,
     connected: bool,
     buffer: Vec<u8>,
+    skipping_record: bool,
     logs: VecDeque<Line<'static>>,
     progress: Option<Line<'static>>,
     logs_rx: Receiver<DevOutput>,
@@ -162,6 +164,7 @@ impl WatchState {
             events,
             connected: false,
             buffer: Vec::new(),
+            skipping_record: false,
             logs: VecDeque::new(),
             progress: None,
             logs_rx,
@@ -553,6 +556,8 @@ struct StreamReader {
 impl Drop for StreamReader {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // Disconnect before joining so a reader waiting for queue space wakes up.
+        self.events = channel().1;
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -560,7 +565,7 @@ impl Drop for StreamReader {
 }
 
 fn spawn_reader(listener: Listener, stop: Arc<AtomicBool>) -> io::Result<StreamReader> {
-    let (tx, rx) = channel();
+    let (tx, rx) = sync_channel(64);
     let worker_stop = Arc::clone(&stop);
     let worker = thread::Builder::new()
         .name("compost-profiler-ipc".to_string())
@@ -574,7 +579,7 @@ fn spawn_reader(listener: Listener, stop: Arc<AtomicBool>) -> io::Result<StreamR
     })
 }
 
-fn read_loop(listener: Listener, stop: Arc<AtomicBool>, tx: Sender<StreamEvent>) {
+fn read_loop(listener: Listener, stop: Arc<AtomicBool>, tx: SyncSender<StreamEvent>) {
     loop {
         if stop.load(Ordering::Relaxed) {
             return;
@@ -653,50 +658,43 @@ fn read_chunk(
 }
 
 fn poll_stream(state: &mut WatchState) {
-    while let Ok(event) = state.events.events.try_recv() {
+    for _ in 0..64 {
+        let Ok(event) = state.events.events.try_recv() else { break };
         match event {
             StreamEvent::Connected => {
                 state.connected = true;
                 state.buffer.clear();
+                state.skipping_record = false;
             }
             StreamEvent::Bytes(bytes) => {
                 state.connected = true;
-                state.buffer.extend_from_slice(&bytes);
+                for part in bytes.split_inclusive(|&byte| byte == b'\n') {
+                    let complete = part.last() == Some(&b'\n');
+                    if !state.skipping_record {
+                        if state.buffer.len() + part.len() > RECORD_BYTES {
+                            state.skipping_record = true;
+                            state.buffer.clear();
+                        } else {
+                            state.buffer.extend_from_slice(part);
+                        }
+                    }
+                    if complete {
+                        if !state.skipping_record
+                            && let Some(event) = std::str::from_utf8(&state.buffer)
+                                .ok()
+                                .and_then(|line| parse_json_line::<TraceEvent>(line.trim()).ok())
+                        {
+                            state.ingest(event);
+                        }
+                        state.buffer.clear();
+                        state.skipping_record = false;
+                    }
+                }
             }
             StreamEvent::Disconnected => {
                 state.connected = false;
                 state.buffer.clear();
             }
-        }
-    }
-
-    let mut lines: Vec<String> = Vec::new();
-    let mut consumed = 0usize;
-    while let Some(relative) = state.buffer[consumed..]
-        .iter()
-        .position(|&byte| byte == b'\n')
-    {
-        let end = consumed + relative;
-        if let Ok(text) = std::str::from_utf8(&state.buffer[consumed..end]) {
-            lines.push(text.to_string());
-        }
-        consumed = end + 1;
-    }
-    if consumed > 0 {
-        state.buffer.drain(..consumed);
-    }
-    // Guard against an unbounded partial line from a corrupt sender.
-    if state.buffer.len() > (1 << 20) {
-        state.buffer.clear();
-    }
-
-    for line in lines {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Ok(event) = parse_json_line::<TraceEvent>(trimmed) {
-            state.ingest(event);
         }
     }
 }
@@ -1271,6 +1269,21 @@ mod tests {
         client.flush().unwrap();
         pump(&mut state, 100);
         assert_eq!(state.frames, 1);
+    }
+
+    #[test]
+    fn finished_records_survive_a_disconnect_in_the_same_poll() {
+        let (mut state, _client, _directory) = listening_state();
+        let (tx, rx) = channel();
+        state.events.events = rx;
+        tx.send(StreamEvent::Connected).unwrap();
+        let record = format!("{}\npartial", frame_line(1, 100, 50));
+        tx.send(StreamEvent::Bytes(record.into_bytes())).unwrap();
+        tx.send(StreamEvent::Disconnected).unwrap();
+        poll_stream(&mut state);
+        assert_eq!(state.frames, 1);
+        assert!(!state.connected);
+        assert!(state.buffer.is_empty());
     }
 
     fn screen_text(terminal: &Terminal<ratatui::backend::TestBackend>) -> String {
