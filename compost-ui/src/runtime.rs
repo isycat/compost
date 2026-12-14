@@ -3512,7 +3512,13 @@ pub(crate) fn ensure_build_phase_at(phase: Option<RuntimePhase>) {
 
 fn remember_functor_cell<T: 'static>(init: &mut dyn FnMut() -> T) -> (Rc<T>, FunctorHandle) {
     ensure_build_phase();
-    let (instance_logic_id, slot_hash) = compute_functor_slot_key();
+    functor_cell_at(compute_functor_slot_key(), init)
+}
+
+fn functor_cell_at<T: 'static>(
+    (instance_logic_id, slot_hash): (u64, u64),
+    init: &mut dyn FnMut() -> T,
+) -> (Rc<T>, FunctorHandle) {
     let slot_key = SlotKey {
         kind: SlotKind::Functor,
         owned_owner: None,
@@ -3672,7 +3678,25 @@ where
     R: 'static,
     F: Fn(T) -> R + 'static,
 {
-    let (cell, handle) = remember_functor_cell(&mut || {
+    ensure_build_phase();
+    callback_with_at(compute_functor_slot_key(), handler)
+}
+
+pub(crate) fn modifier_callback_with<T: 'static, R: 'static>(
+    instance: u64,
+    path: &[u64],
+    ordinal: usize,
+    handler: impl Fn(T) -> R + 'static,
+) -> FunctorHandle {
+    let slot = hash_components(&[&("modifier-callback", path, ordinal)]);
+    callback_with_at((instance, slot), handler)
+}
+
+fn callback_with_at<T: 'static, R: 'static>(
+    key: (u64, u64),
+    handler: impl Fn(T) -> R + 'static,
+) -> FunctorHandle {
+    let (cell, handle) = functor_cell_at(key, &mut || {
         CallbackWithCell::<T, R>::new(
             Rc::new(|_: T| -> R { unreachable!("placeholder callback") }),
             TypeId::of::<()>(),

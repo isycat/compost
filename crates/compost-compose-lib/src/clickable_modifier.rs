@@ -7,7 +7,7 @@ use compost_ui::{
     modifier::{BuildModifierNode, ModifierBuildContext, ModifierCapabilityExt as _},
 };
 
-use crate::{decoration::rounded, selection::material_click_args};
+use crate::{decoration::rounded, selection::material_click};
 
 /// Clips the node to an 8 dp rounded rectangle, with a bounded ripple when clickable.
 pub fn clickable_modifier(base: Modifier, on_click: Option<Callback>) -> Modifier {
@@ -30,9 +30,11 @@ impl BuildModifierNode for ClickIndication {
         let interaction = context.state(InteractionState::new);
         let ripple = context.state(RippleState::new);
         Some(
-            Modifier::new()
-                .clickable(material_click_args(self.0, interaction, ripple))
-                .ripple_indication(interaction, ripple, color),
+            material_click(self.0, interaction, ripple).ripple_indication(
+                interaction,
+                ripple,
+                color,
+            ),
         )
     }
 }

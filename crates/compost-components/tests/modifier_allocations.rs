@@ -122,7 +122,9 @@ fn remembered_state_mutations_do_not_allocate_after_initialization() {
     let state = Rc::new(Cell::new(None));
     let mut session = {
         let state = state.clone();
-        compost_ui::testing::UiTest::new().content(move || remember_allocation_probe(state.clone()))
+        compost_ui::testing::UiTest::new().content(move || {
+            remember_allocation_probe(state.clone());
+        })
     };
     session.frame();
     let state = state.get().expect("component initialized remembered state");
