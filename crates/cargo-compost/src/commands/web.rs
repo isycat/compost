@@ -788,15 +788,15 @@ fn handle_http_request(mut stream: TcpStream, project_dir: &Path) -> Result<()> 
         );
     };
 
-    let body =
-        fs::read(&file_path).with_context(|| format!("Failed to read {}", file_path.display()))?;
-    let content_type = content_type_for_path(&file_path);
-
-    if method == "HEAD" {
-        write_headers(&mut stream, "200 OK", content_type, body.len())
-    } else {
-        write_response(&mut stream, "200 OK", content_type, &body)
+    let file = fs::File::open(&file_path)
+        .with_context(|| format!("Failed to open {}", file_path.display()))?;
+    let size = file.metadata()?.len();
+    write_headers(&mut stream, "200 OK", content_type_for_path(&file_path), size)?;
+    if method == "GET" {
+        std::io::copy(&mut file.take(size), &mut stream)
+            .context("Failed to stream HTTP response body")?;
     }
+    Ok(())
 }
 
 fn resolve_served_file(project_dir: &Path, requested_path: &str) -> Option<PathBuf> {
@@ -851,7 +851,7 @@ fn write_response(
     content_type: &str,
     body: &[u8],
 ) -> Result<()> {
-    write_headers(stream, status, content_type, body.len())?;
+    write_headers(stream, status, content_type, body.len() as u64)?;
     stream
         .write_all(body)
         .context("Failed to write HTTP response body")
@@ -861,7 +861,7 @@ fn write_headers(
     stream: &mut TcpStream,
     status: &str,
     content_type: &str,
-    content_length: usize,
+    content_length: u64,
 ) -> Result<()> {
     write!(
         stream,
@@ -956,6 +956,24 @@ mod tests {
             fs::write(root.join("web/nested/index.html"), "nested").expect("write nested index");
             fs::write(root.join("secret.txt"), "outside web root").expect("write outside file");
             Self(directory)
+        }
+    }
+
+    #[test]
+    fn static_file_head_and_get_report_the_same_length() {
+        let fixture = Fixture::new();
+        let root = fixture.0.path().join("web");
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        for (method, body) in [("HEAD", ""), ("GET", "home")] {
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            write!(client, "{method} / HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+            handle_http_request(listener.accept().unwrap().0, &root).unwrap();
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            let (headers, received) = response.split_once("\r\n\r\n").unwrap();
+            assert!(headers.starts_with("HTTP/1.1 200 OK\r\n"));
+            assert!(headers.lines().any(|header| header == "Content-Length: 4"));
+            assert_eq!(received, body);
         }
     }
 

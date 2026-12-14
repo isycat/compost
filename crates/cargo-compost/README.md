@@ -155,6 +155,9 @@ result. Review uncertain suggestions manually. Cargo fix options such as
 
 ### Analyze profiler output
 
+The analyzer streams records up to 64 MiB each, including the line ending, and accepts up to 256 nested JSON containers. The headless supervisor applies the same limits to worker responses. An oversized line ends that input stream.
+
+
 ```bash
 cargo compost-ui profiling analyze profiles/dev.jsonl --top 30
 ```

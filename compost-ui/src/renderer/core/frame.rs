@@ -1189,10 +1189,19 @@ impl RenderCore {
             return Err(OffscreenReadbackError::EmptyTarget);
         }
 
-        let unpadded_bytes_per_row = width * 4;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(align) * align;
-        let buffer_size = (padded_bytes_per_row as u64) * (height as u64);
+        let align = u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let row_bytes = u64::from(width) * 4;
+        let padded_row = row_bytes.next_multiple_of(align);
+        let too_large = || OffscreenReadbackError::Map("readback exceeds device or address-space limits".into());
+        let padded_bytes_per_row = u32::try_from(padded_row).map_err(|_| too_large())?;
+        let buffer_size = padded_row.checked_mul(u64::from(height)).ok_or_else(too_large)?;
+        if buffer_size > self.device.limits().max_buffer_size || buffer_size > isize::MAX as u64 {
+            return Err(too_large());
+        }
+        let output_size = (row_bytes * u64::from(height)) as usize;
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(output_size)
+            .map_err(|error| OffscreenReadbackError::Map(error.to_string()))?;
 
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Offscreen Readback Buffer"),
@@ -1243,15 +1252,16 @@ impl RenderCore {
             Err(err) => return Err(OffscreenReadbackError::Map(err.to_string())),
         }
 
-        let mut pixels = Vec::with_capacity((unpadded_bytes_per_row * height) as usize);
         {
             let mapped = slice
                 .get_mapped_range()
                 .map_err(|err| OffscreenReadbackError::Map(err.to_string()))?;
-            for row in 0..height {
-                let start = (row * padded_bytes_per_row) as usize;
-                let end = start + unpadded_bytes_per_row as usize;
-                pixels.extend_from_slice(&mapped[start..end]);
+            if row_bytes == padded_row {
+                pixels.extend_from_slice(&mapped[..output_size]);
+            } else {
+                for row in mapped.chunks_exact(padded_row as usize) {
+                    pixels.extend_from_slice(&row[..row_bytes as usize]);
+                }
             }
         }
         buffer.unmap();

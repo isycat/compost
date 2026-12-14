@@ -1,7 +1,7 @@
 //! Offscreen rendering, input injection, and resource observations.
 
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     num::NonZero,
     path::Path,
     rc::Rc,
@@ -993,9 +993,17 @@ pub fn run_headless(
     )?;
 
     let stdin = std::io::stdin();
-    let reader = BufReader::new(stdin.lock());
-    for line in reader.lines() {
-        let line = line?;
+    let mut reader = BufReader::new(stdin.lock());
+    const MAX_COMMAND_BYTES: u64 = 64 * 1024 * 1024;
+    loop {
+        let mut line = String::new();
+        let size = (&mut reader).take(MAX_COMMAND_BYTES + 1).read_line(&mut line)?;
+        if size == 0 {
+            break;
+        }
+        if size as u64 > MAX_COMMAND_BYTES {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "headless command exceeds 64 MiB").into());
+        }
         let line = line.trim();
         if line.is_empty() {
             continue;
