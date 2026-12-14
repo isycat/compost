@@ -305,8 +305,6 @@ fn check_linear_scrim(format: TextureFormat, sample_count: u32) {
 
 #[compost]
 fn nested_alpha_mask_fixture() {
-    use compost_ui::layout::{Stack, layout};
-
     boxed()
         .modifier(
             Modifier::new()
@@ -314,45 +312,52 @@ fn nested_alpha_mask_fixture() {
                 .background(Color::from_rgb(0.0, 0.0, 1.0)),
         )
         .children(|| {
-            layout(Stack)
-                .vertical_alpha_mask(0.2, 0.9)
-                .modifier(
-                    Modifier::new()
-                        .offset(Dp(8.0), Dp(8.0))
-                        .size(Dp(24.0), Dp(25.0))
-                        .clip_shape(Shape::rounded_rectangle(Dp(6.0))),
-                )
-                .child(|| {
-                    boxed()
-                        .modifier(Modifier::new().fill_max_size())
-                        .children(|| {
-                            spacer().modifier(
-                                Modifier::new()
-                                    .fill_max_size()
-                                    .background(Color::from_rgb(1.0, 0.0, 0.0)),
-                            );
-                            layout(Stack)
-                                .vertical_alpha_mask(0.0, 1.0)
-                                .modifier(
-                                    Modifier::new()
-                                        .offset(Dp(8.0), Dp::ZERO)
-                                        .size(Dp(16.0), Dp(25.0)),
-                                )
-                                .child(|| {
-                                    spacer().modifier(
-                                        Modifier::new()
-                                            .fill_max_size()
-                                            .background(Color::from_rgb(0.0, 1.0, 0.0)),
-                                    );
-                                });
-                        });
-                });
+            masked_layers();
             spacer().modifier(
                 Modifier::new()
                     .offset(Dp(4.0), Dp(15.0))
                     .size(Dp(8.0), Dp(4.0))
                     .background(Color::WHITE),
             );
+        });
+}
+
+#[compost]
+fn masked_layers() {
+    use compost_ui::layout::{Stack, layout};
+
+    layout(Stack)
+        .vertical_alpha_mask(0.2, 0.9)
+        .modifier(
+            Modifier::new()
+                .offset(Dp(8.0), Dp(8.0))
+                .size(Dp(24.0), Dp(25.0))
+                .clip_shape(Shape::rounded_rectangle(Dp(6.0))),
+        )
+        .child(|| {
+            boxed()
+                .modifier(Modifier::new().fill_max_size())
+                .children(|| {
+                    spacer().modifier(
+                        Modifier::new()
+                            .fill_max_size()
+                            .background(Color::from_rgb(1.0, 0.0, 0.0)),
+                    );
+                    layout(Stack)
+                        .vertical_alpha_mask(0.0, 1.0)
+                        .modifier(
+                            Modifier::new()
+                                .offset(Dp(8.0), Dp::ZERO)
+                                .size(Dp(16.0), Dp(25.0)),
+                        )
+                        .child(|| {
+                            spacer().modifier(
+                                Modifier::new()
+                                    .fill_max_size()
+                                    .background(Color::from_rgb(0.0, 1.0, 0.0)),
+                            );
+                        });
+                });
         });
 }
 
