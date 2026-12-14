@@ -1,6 +1,6 @@
 [package]
 name = "cargo-compost-ui"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version = "1.98"
 license.workspace = true
@@ -19,7 +19,7 @@ path = "src/main.rs"
 compost-ui-build = "0.1.0"
 compost-ui-components = "0.1.0"
 compost-ui-foundation = "0.1.0"
-compost-ui = "0.1.0"
+compost-ui = "0.1.2"
 
 [dependencies]
 ansi-to-tui = { version = "9.0.0", default-features = false }
