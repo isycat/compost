@@ -2557,10 +2557,8 @@ mod native_field_behavior_tests {
 
     #[derive(Clone, Copy, PartialEq)]
     enum Case {
-        Filled,
-        Outlined,
-        FilledWrapping,
-        OutlinedWrapping,
+        Filled { wrap_placeholder: bool },
+        Outlined { wrap_placeholder: bool },
         Multiline,
         ExplicitHeightMultiline,
         Affixes,
@@ -2600,7 +2598,7 @@ mod native_field_behavior_tests {
                     crate::column::column()
                         .modifier(Modifier::new().width(Dp(180.0)))
                         .children(move || {
-                            let field = if matches!(case, Case::Outlined | Case::OutlinedWrapping) {
+                            let field = if matches!(case, Case::Outlined { .. }) {
                                 crate::md3::text_field::text_field().outlined()
                             } else {
                                 crate::md3::text_field::text_field().filled()
@@ -2660,7 +2658,14 @@ mod native_field_behavior_tests {
                                         .size(Dp(24.0));
                                 })
                                 .on_change_shared(on_change);
-                            if matches!(case, Case::Filled | Case::Outlined) {
+                            if matches!(
+                                case,
+                                Case::Filled {
+                                    wrap_placeholder: false
+                                } | Case::Outlined {
+                                    wrap_placeholder: false
+                                }
+                            ) {
                                 field.placeholder_content(|| {
                                     text("Placeholder text longer than the available input")
                                         .max_lines(1);
@@ -2892,10 +2897,42 @@ mod native_field_behavior_tests {
     #[cfg(target_os = "windows")]
     fn narrow_material_fields_measure_wrapping_and_single_line_placeholder_content() {
         for (case, resting, focused, hint_height, hint_y) in [
-            (Case::FilledWrapping, 59, 176, 144.0, 24.0),
-            (Case::OutlinedWrapping, 67, 184, 144.0, 24.0),
-            (Case::Filled, 59, 59, 24.0, 24.0),
-            (Case::Outlined, 67, 67, 24.0, 26.0),
+            (
+                Case::Filled {
+                    wrap_placeholder: true,
+                },
+                59,
+                176,
+                144.0,
+                24.0,
+            ),
+            (
+                Case::Outlined {
+                    wrap_placeholder: true,
+                },
+                67,
+                184,
+                144.0,
+                24.0,
+            ),
+            (
+                Case::Filled {
+                    wrap_placeholder: false,
+                },
+                59,
+                59,
+                24.0,
+                24.0,
+            ),
+            (
+                Case::Outlined {
+                    wrap_placeholder: false,
+                },
+                67,
+                67,
+                24.0,
+                26.0,
+            ),
         ] {
             let probe = Probe::default();
             let output = probe.clone();
@@ -2929,7 +2966,14 @@ mod native_field_behavior_tests {
     #[test]
     #[ignore = "Requires a native GPU adapter for actual text shaping and field rendering"]
     fn narrow_single_line_fields_keep_one_line_decorations_and_queued_commits() {
-        for case in [Case::Filled, Case::Outlined] {
+        for case in [
+            Case::Filled {
+                wrap_placeholder: false,
+            },
+            Case::Outlined {
+                wrap_placeholder: false,
+            },
+        ] {
             let (mut renderer, probe) = renderer(case);
             let editor = probe.editor.get().expect("editor");
             let resting_height = probe.bounds.get().expect("resting bounds").height;
