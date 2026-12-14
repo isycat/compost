@@ -988,7 +988,7 @@ impl RenderCore {
                     filtered_scene = None;
                     blur_candidate = None;
                     single_blur_draw = masks.is_empty()
-                        && clip_stack.levels.is_empty()
+                        && !state.pipelines.clipper.has_stencil_clip()
                         && matches!(stops, crate::render::AlphaMask::Blur { .. });
                     let (parent, viewport_size) = masks.last().map_or(
                         (state.targets, state.target_size()), |layer| (&layer.targets, layer.viewport_size),
@@ -1032,6 +1032,7 @@ impl RenderCore {
                         blur_candidate = match pass {
                             RenderPassRef::Draw { draws: [DrawOrClip::Draw(draw)], reads_scene: false }
                                 if single_blur_draw
+                                    && clip_stack.intersect(draw.draw_rect) == Some(draw.draw_rect)
                                     && draw.command.has_identical_pixels(draw.command) => Some(draw),
                             _ => None,
                         };

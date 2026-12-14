@@ -31,6 +31,7 @@ pub(super) struct ShapeClipper {
     capacity: usize,
     instances: Vec<MaskInstance>,
     stack: Vec<Option<u32>>,
+    stencil_depth: u32,
 }
 
 impl ShapeClipper {
@@ -95,6 +96,7 @@ impl ShapeClipper {
             capacity: 1,
             instances: Vec::new(),
             stack: Vec::new(),
+            stencil_depth: 0,
         }
     }
 
@@ -114,6 +116,7 @@ impl ShapeClipper {
         draws: &mut [DrawOrClip<'_>],
     ) {
         self.stack.clear();
+        self.stencil_depth = 0;
         self.instances.clear();
         for op in draws {
             if let DrawOrClip::Clip(ClipOps::ShapePush { region, index, viewport }) = op {
@@ -130,8 +133,13 @@ impl ShapeClipper {
         }
     }
 
+    pub(super) fn has_stencil_clip(&self) -> bool {
+        self.stencil_depth != 0
+    }
+
     pub(super) fn exchange_stack(&mut self, other: &mut Vec<Option<u32>>) {
         std::mem::swap(&mut self.stack, other);
+        self.stencil_depth = self.stack.iter().flatten().count() as u32;
     }
 
     fn instance(region: ClipRegion, viewport: [f32; 2]) -> MaskInstance {
@@ -184,28 +192,25 @@ impl ShapeClipper {
         size: PxSize,
         index: Option<u32>,
     ) {
-        let depth = self.depth();
         if let Some(index) = index {
+            let depth = self.stencil_depth;
             assert!(
                 depth < 255,
                 "UI shape clips cannot be nested more than 255 levels"
             );
             self.draw_mask(pass, size, index, depth, true);
+            self.stencil_depth += 1;
+            pass.set_stencil_reference(self.stencil_depth);
         }
         self.stack.push(index);
-        pass.set_stencil_reference(self.depth());
     }
 
     pub(super) fn pop(&mut self, pass: &mut wgpu::RenderPass<'_>, size: PxSize) {
-        let depth = self.depth();
         if let Some(Some(index)) = self.stack.pop() {
-            self.draw_mask(pass, size, index, depth, false);
+            self.draw_mask(pass, size, index, self.stencil_depth, false);
+            self.stencil_depth -= 1;
+            pass.set_stencil_reference(self.stencil_depth);
         }
-        pass.set_stencil_reference(self.depth());
-    }
-
-    fn depth(&self) -> u32 {
-        self.stack.iter().flatten().count() as u32
     }
 
     fn draw_mask(
