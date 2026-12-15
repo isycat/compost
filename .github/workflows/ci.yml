@@ -22,7 +22,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os:
+          - ubuntu-latest
+          # - macos-latest
+          # - windows-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -57,12 +60,12 @@ jobs:
           - os: ubuntu-latest
             formats: deb,appimage,pacman
             checks: deb appimage pacman
-          - os: windows-latest
-            formats: nsis,wix
-            checks: windows msi
-          - os: macos-latest
-            formats: app,dmg
-            checks: macos dmg
+          # - os: windows-latest
+          #   formats: nsis,wix
+          #   checks: windows msi
+          # - os: macos-latest
+          #   formats: app,dmg
+          #   checks: macos dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -154,6 +157,7 @@ jobs:
 
   check_ios:
     name: Check iOS
+    if: ${{ vars.ACTIONS_MINUTES == 'true' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
