@@ -536,9 +536,11 @@ pub(super) fn component_index(demo: usize) -> Option<usize> {
 
 #[compost]
 fn directory_group(entries: Vec<(usize, Component)>, on_open: CallbackWith<usize>, width: Dp) {
-    let columns = directory_columns(width) as f64;
+    let columns = directory_columns(width) as i32;
     let inset = directory_inset(width);
-    let card_width = Dp(((width.0 - 2.0 * inset.0 - (columns - 1.0) * 8.0) / columns).max(0.0));
+    let content_px = Px::from(width).0 - 2 * Px::from(inset).0;
+    let gap_px = Px::from(Dp(8.0)).0;
+    let card_width = Dp::from(Px(((content_px - (columns - 1) * gap_px) / columns).max(0)));
     flow_row()
         .modifier(
             Modifier::new()
@@ -969,6 +971,8 @@ mod tests {
                 "scrolling into view must retain the original Specs focus before Clear is pressed"
             );
             let before = bounds(&renderer, &container);
+            let empty = bounds(&renderer, "Outlined measurement with icons empty container");
+            assert!(empty.height() > before.height());
             let position = PxPosition::from_f32_xy(
                 ((target.x0 + target.x1) * 0.5) as f32,
                 ((target.y0 + target.y1) * 0.5) as f32,
@@ -1000,11 +1004,13 @@ mod tests {
             }
             renderer.pointer_release(MOUSE_POINTER_ID, position, PressKeyEventType::Left);
             renderer.frames(5);
+            // Clearing restores the empty line height without moving the scrolled figure.
+            let after = bounds(&renderer, &container);
             assert_eq!(
-                bounds(&renderer, &container),
-                before,
-                "release must preserve the scrolled figure position"
+                (after.x0, after.y0, after.x1),
+                (before.x0, before.y0, before.x1)
             );
+            assert_eq!(after.height(), empty.height());
             let tree = renderer.accessibility_snapshot().unwrap();
             let input = tree
                 .nodes
@@ -1187,9 +1193,9 @@ mod tests {
             "the completed icon must remain stable"
         );
         for (width, image_x, image_width, image_height) in [
-            (390, 8.0, 359.0, 179.0),
-            (1440, 716.0, 700.0, 544.0),
-            (900, 8.0, 869.0, 434.0),
+            (390, 8.0, 359.0, 180.0),
+            (1440, 717.0, 700.0, 544.0),
+            (900, 8.0, 869.0, 435.0),
         ] {
             renderer.resize(width, 1800);
             renderer.frames(5);
@@ -1305,8 +1311,7 @@ mod tests {
             ),
             "padding overlay must be painted above the actual container"
         );
-        let tab = bounds(&renderer, "Accessibility");
-        click(&mut renderer, tab);
+        select_article_page(&mut renderer, "Accessibility");
         bounds(&renderer, "Keyboard navigation");
         assert!(
             !renderer
@@ -1317,8 +1322,7 @@ mod tests {
                 .any(|(_, node)| crate::has_label(&node, "Basic dialog measurement figure")),
             "inactive tab figures must be unmounted"
         );
-        let overview = bounds(&renderer, "Overview");
-        click(&mut renderer, overview);
+        select_article_page(&mut renderer, "Overview");
         let open = control(&renderer, "Open basic dialog");
         let full = control(&renderer, "Open full-screen dialog");
         let illustration = bounds(&renderer, "Dialogs overview figure");
@@ -1341,11 +1345,9 @@ mod tests {
         let cancel = control(&renderer, "Cancel");
         click(&mut renderer, cancel.bounds().unwrap());
         renderer.frames(30);
-        let guidelines = bounds(&renderer, "Guidelines");
-        click(&mut renderer, guidelines);
+        select_article_page(&mut renderer, "Guidelines");
         bounds(&renderer, "Adaptive design");
-        let specs = bounds(&renderer, "Specs");
-        click(&mut renderer, specs);
+        select_article_page(&mut renderer, "Specs");
         bounds(&renderer, "Basic dialog measurement figure");
     }
 
@@ -1354,7 +1356,7 @@ mod tests {
         let mut renderer = UiTest::new().viewport(900, 8000).content(fixture);
         renderer.frames(4);
         for title in ["Checkbox", "Radio button", "Switch"] {
-            let card = bounds(&renderer, &format!("Open {title} specifications"));
+            let card = reveal_card(&mut renderer, &format!("Open {title} specifications"));
             click(&mut renderer, card);
             renderer.frames(4);
             enter_specs(&mut renderer);
@@ -1371,8 +1373,7 @@ mod tests {
             for label in ["Overview", "Specs", "Guidelines", "Accessibility"] {
                 assert_eq!(tab(&renderer, label).is_selected(), Some(label == "Specs"));
             }
-            let overview = tab(&renderer, "Overview").bounds().unwrap();
-            click(&mut renderer, overview);
+            select_article_page(&mut renderer, "Overview");
             if title == "Radio button" {
                 let second = control(&renderer, "Second option").bounds().unwrap();
                 click(&mut renderer, second);
@@ -1413,8 +1414,8 @@ mod tests {
                     ));
                 }
             }
-            let guidelines = tab(&renderer, "Guidelines").bounds().unwrap();
-            click(&mut renderer, guidelines);
+            select_article_page(&mut renderer, "Guidelines");
+            compose_navigation_target(&mut renderer, "Usage", Role::Heading);
             bounds(&renderer, "Usage");
             if title == "Radio button" {
                 assert_eq!(
@@ -1506,8 +1507,8 @@ mod tests {
                 }
                 bounds(&renderer, "Selected items: 3");
             }
-            let accessibility = tab(&renderer, "Accessibility").bounds().unwrap();
-            click(&mut renderer, accessibility);
+            select_article_page(&mut renderer, "Accessibility");
+            compose_navigation_target(&mut renderer, "Keyboard navigation", Role::Heading);
             bounds(&renderer, "Keyboard navigation");
             assert!(
                 !renderer
@@ -1979,9 +1980,147 @@ mod tests {
     }
 
     #[test]
+    fn button_group_specs_reach_both_scroll_limits_and_keep_navigation_live() {
+        let index = COMPONENTS
+            .iter()
+            .position(|component| component.title == "ui-button-groups")
+            .unwrap();
+        let mut renderer = UiTest::new()
+            .viewport(1200, 800)
+            .content(move || fixture().initial_component(index));
+        renderer.frames(8);
+        let start = PxPosition::from_f32_xy(600.0, 400.0);
+        let reveal_tabs = |renderer: &mut UiTest| {
+            renderer.pointer_scroll(MOUSE_POINTER_ID, start, 0.0, -420.0);
+            renderer.frames(30);
+        };
+        reveal_tabs(&mut renderer);
+        enter_specs(&mut renderer);
+
+        let progress = |renderer: &UiTest| {
+            renderer
+                .accessibility_snapshot()
+                .unwrap()
+                .nodes
+                .into_iter()
+                .filter(|(_, node)| {
+                    node.role() == Role::ScrollBar
+                        && !node.is_hidden()
+                        && crate::has_label(node, "Vertical scrollbar")
+                })
+                .filter_map(|(_, node)| Some((node.bounds()?.x1, node.numeric_value()?)))
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .expect("article scrollbar")
+                .1
+        };
+
+        for (y, expected) in [(620.0, 1.0), (180.0, 0.0)].repeat(2) {
+            let end = PxPosition::from_f32_xy(start.x, y);
+            renderer.pointer_move(MOUSE_POINTER_ID, start);
+            renderer.pointer_press(MOUSE_POINTER_ID, start, PressKeyEventType::Middle);
+            renderer.frame();
+            renderer.pointer_move(MOUSE_POINTER_ID, end);
+            for _ in 0..30 {
+                renderer.frames(10);
+                if progress(&renderer) == expected {
+                    break;
+                }
+            }
+            renderer.pointer_release(MOUSE_POINTER_ID, end, PressKeyEventType::Middle);
+            renderer.frames(4);
+            assert_eq!(progress(&renderer), expected);
+            if expected == 1.0 {
+                assert_eq!(tab(&renderer, "Specs").is_selected(), Some(true));
+            }
+        }
+        reveal_tabs(&mut renderer);
+        select_article_page(&mut renderer, "Overview");
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn button_group_specs_repaint_after_middle_button_reversals() {
+        use compost_ui::{EntryPoint, headless::HeadlessConfig};
+
+        let index = COMPONENTS
+            .iter()
+            .position(|component| component.title == "ui-button-groups")
+            .unwrap();
+        let entry = EntryPoint::new(move || {
+            fixture().initial_component(index);
+        });
+        let mut renderer = crate::configure_entry(entry, None)
+            .package(crate::res::i18n())
+            .package(crate::pages::FONTS)
+            .into_headless(HeadlessConfig {
+                width: 900,
+                height: 1000,
+                frame_time: std::time::Duration::from_millis(50),
+                ..Default::default()
+            })
+            .unwrap();
+        renderer.render_frames(10);
+        let specs = renderer
+            .accessibility_snapshot()
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find(|(_, node)| node.role() == Role::Tab && crate::has_label(node, "Specs"))
+            .unwrap()
+            .1
+            .bounds()
+            .unwrap();
+        let target = PxPosition::from_f32_xy(
+            ((specs.x0 + specs.x1) * 0.5) as f32,
+            ((specs.y0 + specs.y1) * 0.5) as f32,
+        );
+        renderer.pointer_move(MOUSE_POINTER_ID, target);
+        renderer.pointer_press(MOUSE_POINTER_ID, target, PressKeyEventType::Left);
+        renderer.render_frames(1);
+        renderer.pointer_release(MOUSE_POINTER_ID, target, PressKeyEventType::Left);
+        renderer.render_frames(12);
+        let mut previous = renderer.read_pixels().unwrap();
+        let anchor = PxPosition::from_f32_xy(450.0, 500.0);
+        for y in [750.0, 250.0, 750.0, 250.0] {
+            let end = PxPosition::from_f32_xy(anchor.x, y);
+            renderer.pointer_move(MOUSE_POINTER_ID, anchor);
+            renderer.pointer_press(MOUSE_POINTER_ID, anchor, PressKeyEventType::Middle);
+            renderer.render_frames(1);
+            renderer.pointer_move(MOUSE_POINTER_ID, end);
+            renderer.render_frames(48);
+            renderer.pointer_release(MOUSE_POINTER_ID, end, PressKeyEventType::Middle);
+            renderer.render_frames(8);
+            let nodes = renderer.accessibility_snapshot().unwrap().nodes;
+            assert!(nodes.iter().any(|(_, node)| {
+                node.role() == Role::Tab
+                    && crate::has_label(node, "Specs")
+                    && node.is_selected() == Some(true)
+            }));
+            let value = nodes
+                .iter()
+                .filter(|(_, node)| node.role() == Role::ScrollBar && !node.is_hidden())
+                .filter_map(|(_, node)| Some((node.bounds()?.x1, node.numeric_value()?)))
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .expect("article scrollbar")
+                .1;
+            assert_eq!(value, if y > anchor.y { 1.0 } else { 0.0 });
+            let pixels = renderer.read_pixels().unwrap();
+            // Exclude the pinned header, scrollbar and pointer feedback at the edges.
+            let body_changed = pixels
+                .chunks_exact(900 * 4)
+                .zip(previous.chunks_exact(900 * 4))
+                .skip(300)
+                .take(400)
+                .any(|(a, b)| a[80 * 4..820 * 4] != b[80 * 4..820 * 4]);
+            assert!(body_changed, "the middle of the article must repaint");
+            previous = pixels;
+        }
+    }
+
+    #[test]
     fn reserved_track_preserves_directory_groups_wheel_and_article_routes() {
         let mut renderer = UiTest::new().viewport(907, 1800).content(fixture);
-        renderer.frames(8);
+        renderer.frames(40);
         let track = |renderer: &UiTest| {
             let bars = renderer
                 .accessibility_snapshot()
@@ -1999,7 +2138,9 @@ mod tests {
         let second = bounds(&renderer, "Open Buttons specifications");
         let third = bounds(&renderer, "Open Extended FABs specifications");
         let next_group = bounds(&renderer, "Open FAB menu specifications");
-        assert_eq!((first.width(), second.width()), (434.0, 434.0));
+        assert_eq!((first.x0, bar.x0 - second.x1), (53.0, 53.0));
+        assert_eq!((first.width(), second.width()), (389.0, 389.0));
+        assert_eq!(second.x0 - first.x1, 8.0);
         assert_eq!(first.y0, second.y0);
         assert_eq!(third.y0, first.y1 + 8.0);
         assert_eq!(
@@ -2030,7 +2171,7 @@ mod tests {
             first
         );
         click(&mut renderer, first);
-        renderer.frames(8);
+        renderer.frames(40);
         assert_eq!(track(&renderer), bar);
         let guidelines = tab(&renderer, "Guidelines").bounds().unwrap();
         click(&mut renderer, guidelines);
@@ -2038,11 +2179,11 @@ mod tests {
         assert_eq!(track(&renderer), bar);
         let back = bounds(&renderer, "Back to components");
         click(&mut renderer, back);
-        renderer.frames(8);
+        renderer.frames(40);
         assert_eq!(track(&renderer), bar);
         assert_eq!(
             bounds(&renderer, "Open Button groups specifications").width(),
-            434.0
+            first.width()
         );
     }
 
@@ -2159,6 +2300,8 @@ mod tests {
             (1980, 3),
             (1650, 2),
             (1980, 3),
+            (3780, 3),
+            (3781, 3),
             (900, 1),
             (1650, 2),
         ] {
