@@ -121,7 +121,7 @@ impl BlitState {
         device: &wgpu::Device,
         source: &wgpu::TextureView,
         target: &wgpu::TextureView,
-        viewport: crate::renderer::viewport::SurfaceViewport,
+        size: winit::dpi::PhysicalSize<u32>,
     ) {
         let group = self.presentation_source.get_or_init(|| {
             let width = source.texture().width() as f32;
@@ -129,30 +129,20 @@ impl BlitState {
             let region = Self::source_region(
                 device,
                 [
-                    viewport.raster.width as f32 / width,
-                    viewport.raster.height as f32 / height,
+                    size.width as f32 / width,
+                    size.height as f32 / height,
                     0.5 / width,
                     0.5 / height,
                 ],
             );
-            let sampler = if viewport.layer == viewport.raster {
-                &self.sampler
-            } else {
-                &self.linear_sampler
-            };
-            self.source_group(device, source, sampler, &region)
+            self.source_group(device, source, &self.sampler, &region)
         });
         RenderCore::blit_bound(
             encoder,
             target,
             &self.present_pipeline,
             group,
-            [
-                viewport.origin.x as f32,
-                viewport.origin.y as f32,
-                viewport.layer.width as f32,
-                viewport.layer.height as f32,
-            ],
+            [0.0, 0.0, size.width as f32, size.height as f32],
         );
     }
 }
@@ -1204,19 +1194,12 @@ impl RenderCore {
             clear_scene_targets(&mut encoder, state.targets);
         }
 
-        let viewport = self.viewport;
-        #[cfg(target_os = "windows")]
-        let viewport = if self.compositor_scales_scene {
-            crate::renderer::viewport::SurfaceViewport::physical(viewport.raster)
-        } else {
-            viewport
-        };
         state.blit.present(
             &mut encoder,
             state.device,
             &state.targets.offscreen,
             output_view,
-            viewport,
+            self.size,
         );
         #[cfg(feature = "debug-dirty-overlay")]
         Self::render_dirty_overlay(
@@ -2110,12 +2093,13 @@ mod tests {
     #[cfg(all(feature = "headless", not(target_family = "wasm")))]
     #[test]
     #[ignore = "requires a GPU adapter"]
-    fn presentation_filters_the_active_raster_and_clips_at_the_client_origin() {
-        use winit::dpi::{PhysicalPosition, PhysicalSize};
+    fn fractional_density_resize_preserves_every_physical_pixel() {
+        use winit::dpi::PhysicalSize;
 
         let session = crate::RuntimeSession::new();
         let _scope = session.enter();
-        let client = PhysicalSize::new(2, 4);
+        crate::dp::set_scale_factor(1.5);
+        let client = PhysicalSize::new(7, 6);
         let mut core = pollster::block_on(RenderCore::new_offscreen_with_blend_space(
             client,
             wgpu::TextureFormat::Rgba8Unorm,
@@ -2123,20 +2107,15 @@ mod tests {
             crate::renderer::DEFAULT_MAX_NON_SAMPLER_BINDINGS,
             crate::render::SceneBlendSpace::Srgb,
         ));
-        core.viewport = crate::renderer::viewport::SurfaceViewport {
-            scene: PhysicalSize::new(3, 2),
-            raster: PhysicalSize::new(3, 2),
-            layer: PhysicalSize::new(3, 4),
-            origin: PhysicalPosition::new(-1, 0),
-        };
+        core.resize(PhysicalSize::new(3, 5));
         core.resize_surface();
         let source = &core.targets.offscreen;
         let extent = source.texture().size();
         let mut pixels = vec![255; (extent.width * extent.height * 4) as usize];
-        for y in 0..2 {
+        for y in 0..5 {
             for x in 0..3 {
                 let i = ((y * extent.width + x) * 4) as usize;
-                pixels[i..i + 4].copy_from_slice(&[x as u8 * 32, y as u8 * 252, 0, 255]);
+                pixels[i..i + 4].copy_from_slice(&[x as u8 * 32, (y % 2) as u8 * 255, 0, 255]);
             }
         }
         core.queue.write_texture(
@@ -2155,12 +2134,16 @@ mod tests {
             &core.device,
             source,
             core.offscreen_copy(),
-            core.viewport,
+            core.size,
         );
         core.queue.submit(Some(encoder.finish()));
         let pixels = core.read_offscreen_rgba().unwrap();
-        for (row, green) in pixels.chunks_exact(8).zip([0, 63, 189, 252]) {
-            assert_eq!(row, [32, green, 0, 255, 64, green, 0, 255]);
+        assert_eq!(pixels.len(), 3 * 5 * 4);
+        for (row, green) in pixels.chunks_exact(12).zip([0, 255, 0, 255, 0]) {
+            assert_eq!(
+                row,
+                [0, green, 0, 255, 32, green, 0, 255, 64, green, 0, 255]
+            );
         }
     }
 
@@ -2224,7 +2207,7 @@ mod tests {
                     &core.device,
                     &core.targets.offscreen,
                     core.offscreen_copy(),
-                    core.viewport,
+                    core.size,
                 );
                 core.queue.submit(Some(encoder.finish()));
                 let output = core

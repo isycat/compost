@@ -5,7 +5,6 @@
 pub(crate) mod core;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod desktop_geometry;
-mod viewport;
 
 #[cfg(target_os = "macos")]
 mod macos_titlebar;
@@ -1328,14 +1327,14 @@ where
         // and tell runtime the new size
         CompostRuntime::with_mut(|rt| {
             rt.component_tree.begin_frame_diagnostics();
-            rt.window_size = args.app.scene_size().into();
+            rt.window_size = args.app.size().into();
         });
         // Build the component tree and measure time
         let mut build_tree_result = build_component_tree(entry_point);
         debug!("Component tree build mode: {:?}", build_tree_result.mode());
 
         // Compute draw commands
-        let screen_size: PxSize = args.app.scene_size().into();
+        let screen_size: PxSize = args.app.size().into();
         let (
             mut new_graph,
             mut window_requests,

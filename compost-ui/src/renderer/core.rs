@@ -123,7 +123,6 @@ struct BlitState {
     pipeline_rgba: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    linear_sampler: wgpu::Sampler,
     full_source: wgpu::Buffer,
     presentation_source: std::sync::OnceLock<wgpu::BindGroup>,
     #[cfg(feature = "debug-dirty-overlay")]
@@ -146,7 +145,6 @@ pub struct RenderCore {
     config: wgpu::SurfaceConfiguration,
     draw_config: wgpu::SurfaceConfiguration,
     size: winit::dpi::PhysicalSize<u32>,
-    viewport: super::viewport::SurfaceViewport,
     size_changed: bool,
     pipelines: RenderPipelines,
     pipeline_factories: FxHashMap<(PipelineKind, TypeId), PipelineFactory>,
@@ -200,8 +198,6 @@ pub struct RenderCore {
     #[cfg(target_os = "windows")]
     windows_platform_views:
         Option<Rc<RefCell<crate::windows_platform_views::WindowsPlatformViews>>>,
-    #[cfg(target_os = "windows")]
-    compositor_scales_scene: bool,
     #[cfg(target_os = "linux")]
     linux_platform_views: Option<Rc<RefCell<crate::linux_platform_views::LinuxPlatformViews>>>,
     #[cfg(target_family = "wasm")]

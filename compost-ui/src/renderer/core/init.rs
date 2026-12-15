@@ -446,24 +446,6 @@ impl RenderCore {
         } else {
             sample_count
         };
-        let viewport =
-            crate::renderer::viewport::SurfaceViewport::for_window(window.as_deref(), size);
-        #[cfg(target_os = "windows")]
-        let compositor_scales_scene = windows_platform_views.as_ref().is_some_and(|host| {
-            host.borrow_mut().configure_scene_geometry(
-                viewport.raster.into(),
-                viewport.layer.into(),
-                viewport.origin.into(),
-            )
-        });
-        let surface_size = size;
-        #[cfg(target_os = "windows")]
-        let surface_size = if compositor_scales_scene {
-            viewport.raster
-        } else {
-            surface_size
-        };
-        // Offscreen cores have no surface capabilities to query.
         let config = match &surface {
             Some(surface) => {
                 let caps = surface.get_capabilities(&adapter);
@@ -491,8 +473,8 @@ impl RenderCore {
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     format,
                     color_space: wgpu::SurfaceColorSpace::Auto,
-                    width: surface_size.width.max(1),
-                    height: surface_size.height.max(1),
+                    width: size.width.max(1),
+                    height: size.height.max(1),
                     present_mode,
                     alpha_mode,
                     view_formats: vec![],
@@ -514,8 +496,6 @@ impl RenderCore {
             },
         };
         let mut draw_config = config.clone();
-        draw_config.width = viewport.raster.width.max(1);
-        draw_config.height = viewport.raster.height.max(1);
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC
@@ -585,11 +565,6 @@ impl RenderCore {
         // Create blit pipeline resources
         let blit_shader = device.create_shader_module(wgpu::include_wgsl!("../shaders/blit.wgsl"));
         let blit_sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
-        let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
         let blit_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("Blit Bind Group Layout"),
@@ -761,7 +736,6 @@ impl RenderCore {
             pipeline_rgba: blit_pipeline_rgba,
             bind_group_layout: blit_bind_group_layout,
             sampler: blit_sampler,
-            linear_sampler,
             full_source: BlitState::source_region(&device, [1.0, 1.0, 0.0, 0.0]),
             presentation_source: Default::default(),
             #[cfg(feature = "debug-dirty-overlay")]
@@ -793,7 +767,6 @@ impl RenderCore {
             config,
             draw_config,
             size,
-            viewport,
             size_changed: false,
             pipelines,
             pipeline_factories: Default::default(),
@@ -844,8 +817,6 @@ impl RenderCore {
             macos_platform_views: None,
             #[cfg(target_os = "windows")]
             windows_platform_views,
-            #[cfg(target_os = "windows")]
-            compositor_scales_scene,
             #[cfg(target_os = "linux")]
             linux_platform_views: None,
             #[cfg(target_family = "wasm")]
@@ -908,22 +879,15 @@ impl RenderCore {
     }
 
     pub(crate) fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
-        let viewport =
-            crate::renderer::viewport::SurfaceViewport::for_window(self.window.as_deref(), size);
-        if self.size == size && self.viewport == viewport {
+        if self.size == size {
             return;
         }
         self.size = size;
-        self.viewport = viewport;
         self.size_changed = true;
     }
 
     pub(crate) fn size(&self) -> winit::dpi::PhysicalSize<u32> {
         self.size
-    }
-
-    pub(crate) fn scene_size(&self) -> winit::dpi::PhysicalSize<u32> {
-        self.viewport.scene
     }
 
     pub(crate) fn resize_surface(&mut self) {
@@ -935,39 +899,21 @@ impl RenderCore {
             let limit = self.graphics.device_limits().max_texture_dimension_2d;
             // DirectComposition clips the unscaled visual to the HWND client area.
             // Other presentation systems can stretch it and need exact extents.
-            let retain_surface = cfg!(target_os = "windows")
+            #[cfg(target_os = "windows")]
+            let retain_surface = self.windows_platform_views.is_some()
                 && self.surface.is_some()
                 && self.adapter_info.backend == wgpu::Backend::Dx12;
-            let surface_size = self.size;
-            #[cfg(target_os = "windows")]
-            let (surface_size, retain_surface) = {
-                let viewport = self.viewport;
-                self.compositor_scales_scene =
-                    self.windows_platform_views.as_ref().is_some_and(|host| {
-                        host.borrow_mut().configure_scene_geometry(
-                            viewport.raster.into(),
-                            viewport.layer.into(),
-                            viewport.origin.into(),
-                        )
-                    });
-                if self.compositor_scales_scene {
-                    (
-                        viewport.raster,
-                        retain_surface && viewport.raster == viewport.layer,
-                    )
-                } else {
-                    (surface_size, false)
-                }
-            };
+            #[cfg(not(target_os = "windows"))]
+            let retain_surface = false;
             let width = if retain_surface {
-                retained_dimension(self.config.width, surface_size.width, limit)
+                retained_dimension(self.config.width, self.size.width, limit)
             } else {
-                surface_size.width
+                self.size.width
             };
             let height = if retain_surface {
-                retained_dimension(self.config.height, surface_size.height, limit)
+                retained_dimension(self.config.height, self.size.height, limit)
             } else {
-                surface_size.height
+                self.size.height
             };
             let configure = force || self.config.width != width || self.config.height != height;
             self.config.width = width;
@@ -1012,8 +958,8 @@ impl RenderCore {
     fn rebuild_pass_targets(&mut self, force: bool) {
         self.previous_graph = None;
         self.blit.presentation_source.take();
-        self.draw_config.width = self.viewport.raster.width;
-        self.draw_config.height = self.viewport.raster.height;
+        self.draw_config.width = self.size.width;
+        self.draw_config.height = self.size.height;
         let limit = self.graphics.device_limits().max_texture_dimension_2d;
         let current = self.targets.offscreen.texture().size();
         let mut allocation = self.draw_config.clone();

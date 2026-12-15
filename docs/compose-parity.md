@@ -467,6 +467,13 @@ equivalent, correct the first differing Compost layout, input, text or
 rendering behavior. Compare the resulting screens at their original
 dimensions; acceptance requires zero differing pixels.
 
+Native windows use the physical client size for layout, drawing and
+presentation. Display density converts dp to pixels once. At fractional
+scales, resizing must preserve one output pixel per scene pixel. A retained
+texture can be larger than the client, but only the active rectangle is
+presented. Compare scene captures at equal dimensions separately from
+window captures when the reference compositor scales or clips its scene.
+
 The report compares the original Windows client rectangles on all eight
 screens. A separate scene comparison captures both renderers at the Kotlin
 scene's physical size. On this Windows setup a 1779 × 1145 scene is
