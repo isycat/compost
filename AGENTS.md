@@ -1,5 +1,7 @@
 # Compost engineering instructions
 
+When translating or reviewing a Compose UI, read [From Compose to Compost](docs/compose-to-compost.md) first. Follow the source call sites, modifier order, state ownership and actions. Fix differences between equivalent calls in the framework or shared control.
+
 Read the [original project specification](docs/project-specification.md) and the [specification update](docs/project-specification-update.md) before reviewing architecture, assessing parity, or proposing source imports. Apply the update where it refines the original.
 
 Use Cranpose and FerroUI as acquisition references and Cranpose IDEA as a tooling reference. Inspect the actual source, dependency manifests, licenses, and pinned revisions. Verify that Compost lacks the capability before proposing a port. Record findings, decisions, and deferred candidates in the project documentation. Keep Compose Multiplatform as the sole framework and public testing API benchmark.
