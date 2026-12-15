@@ -4,6 +4,8 @@ Compost is a native, reactive UI framework for Rust, derived from [Tessera](UPST
 
 **Material 3 is the default design system.** The framework supplies Material controls, theme tokens and interaction states. Applications can tune typography, spacing and visual density for their window sizes and input modes while honoring accessibility settings. Material 3 Expressive coverage is tracked in the roadmap.
 
+Coming from Kotlin? [From Compose to Compost](docs/compose-to-compost.md) pairs Compose Multiplatform and Rust examples, starting with a runnable Material counter and an interaction test.
+
 ## Try it from source
 
 ```sh
