@@ -138,7 +138,7 @@ Building the comparison apps with `workflow-comparisons` requires the local refe
 
 This is the initial import and rebrand. Windows, macOS, Linux, Android, iOS and WebAssembly/browser are first-class targets. Track verified coverage in [testing](docs/testing.md) and [the Compose assessment](docs/compose-parity.md). Compost releases are tracked in [CHANGELOG.md](CHANGELOG.md).
 
-See [architecture](docs/architecture.md), the [roadmap](ROADMAP.md), [contributing](CONTRIBUTING.md) and [upstream provenance](UPSTREAM.md).
+See [architecture](docs/architecture.md), [contributing](CONTRIBUTING.md) and [upstream provenance](UPSTREAM.md).
 
 ## License
 
