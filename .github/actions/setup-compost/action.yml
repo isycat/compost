@@ -40,12 +40,19 @@ runs:
             *) echo "Unsupported platform: $platform" >&2; exit 1 ;;
           esac
         done
+    - name: Compute Cargo tools cache key
+      id: cargo-tools-key
+      if: inputs.tools != ''
+      shell: bash
+      env:
+        COMPOST_SETUP_TOOLS: ${{ inputs.tools }}
+      run: echo "key=$(printf '%s' "$COMPOST_SETUP_TOOLS" | tr ',' '-')" >> "$GITHUB_OUTPUT"
     - name: Cache Cargo tool binaries
       if: inputs.tools != ''
       uses: actions/cache@v4
       with:
         path: ~/.cargo/bin
-        key: ${{ runner.os }}-cargo-tools-1.99.1-${{ inputs.tools }}
+        key: ${{ runner.os }}-cargo-tools-1.99.1-${{ steps.cargo-tools-key.outputs.key }}
         restore-keys: |
           ${{ runner.os }}-cargo-tools-1.99.1-
     - name: Install Cargo tools
