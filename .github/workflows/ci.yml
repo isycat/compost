@@ -18,15 +18,8 @@ defaults:
 
 jobs:
   test:
-    name: Test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-          # - macos-latest
-          # - windows-latest
-    runs-on: ${{ matrix.os }}
+    name: Test (linux)
+    runs-on: [self-hosted, linux, x64, gcp-spot]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-compost
@@ -39,7 +32,7 @@ jobs:
 
   render:
     name: Render tests
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, gcp-spot]
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
@@ -52,21 +45,24 @@ jobs:
           --test-threads 2
 
   package:
-    name: Package (${{ matrix.os }})
+    name: Package (${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - label: linux
+            runs_on: [self-hosted, linux, x64, gcp-spot]
             formats: deb,appimage,pacman
             checks: deb appimage pacman
-          # - os: windows-latest
+          # - label: windows
+          #   runs_on: windows-latest
           #   formats: nsis,wix
           #   checks: windows msi
-          # - os: macos-latest
+          # - label: macos
+          #   runs_on: macos-latest
           #   formats: app,dmg
           #   checks: macos dmg
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runs_on }}
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
@@ -94,7 +90,7 @@ jobs:
 
   scripts:
     name: Scripts, doctests and formatting
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, gcp-spot]
     env:
       RUSTDOCFLAGS: -D warnings
     steps:
@@ -117,7 +113,7 @@ jobs:
 
   check_minimal_versions:
     name: Check minimal dependency versions
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, gcp-spot]
     steps:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -140,7 +136,7 @@ jobs:
 
   check_web:
     name: Check Web
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, gcp-spot]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-compost
@@ -189,6 +185,7 @@ jobs:
 
   check_android:
     name: Check Android
+    if: ${{ vars.ACTIONS_MINUTES == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
