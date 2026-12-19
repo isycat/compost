@@ -584,7 +584,6 @@ Create and maintain:
 | `README.md` | Project identity, purpose, architecture, current status and usage |
 | `AGENTS.md` | Permanent engineering instructions and architectural constraints |
 | `UPSTREAM.md` | Tessera revision tracking and upstream review procedure |
-| `ROADMAP.md` | Prioritized implementation backlog |
 | `docs/architecture.md` | Architecture, subsystem boundaries and major design decisions |
 | `docs/compose-parity.md` | Detailed capability and ergonomics comparison against Compose |
 | `docs/research.md` | Findings and useful ideas from FerroUI and other frameworks |

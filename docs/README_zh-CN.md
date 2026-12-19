@@ -6,4 +6,4 @@ Compost 是一个基于 Rust 的原生响应式 UI 框架，以 Compose Multipla
 
 运行组件示例：`cargo run --locked -p example`。
 
-请参阅[架构](architecture.md)、[路线图](../ROADMAP.md)、[验证状态](testing.md)、[上游来源](../UPSTREAM.md)和[英文说明](../README.md)。
+请参阅[架构](architecture.md)、[验证状态](testing.md)、[上游来源](../UPSTREAM.md)和[英文说明](../README.md)。
