@@ -4,7 +4,6 @@
 
 ## Set up and verify changes
 
-GitHub Actions is reserved for publishing. Contributors and agents must never dispatch, rerun or wait for Actions runs during development. Build and test on your own machine (Windows on the owner's PC) or in the Claude cloud container when working there.
 
 1. Install [Rust](https://rustup.rs/). The checkout includes the pinned source dependencies and their fixtures. See [UPSTREAM.md](UPSTREAM.md) for provenance.
 2. On Linux or macOS, use `nix develop`, or install the platform dependencies manually. Linux needs the X11 (`libx11`, `libxrandr`, `libxcursor`) or Wayland (`wayland`, `libxkbcommon`) development packages; macOS needs the Xcode Command Line Tools.
@@ -19,9 +18,9 @@ For Android setup, see the [CLI guide](crates/cargo-compost/README.md#build-for-
 
 ## Submit changes
 
-- Open a pull request from a short-lived branch against `main`. Include `[skip ci]` in development commits and report the checks you ran locally.
+- Open a pull request from a short-lived branch against `main`. Report the checks you ran locally.
 - Use a [Conventional Commits](https://www.conventionalcommits.org/) title. For breaking changes, add `!` to the title and `BREAKING CHANGE:` to the description, with migration guidance.
 - Follow [AGENTS.md](AGENTS.md). Update English documentation first and keep translations in sync.
-- Contributions are licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at the recipient's option. Only submit work you have the right to license on those terms.
+- Contributions are licensed under the [MIT License](LICENSE). Only submit work you have the right to license on those terms.
 
 Maintainers: see the [release guide](docs/RELEASE_RULE.md).

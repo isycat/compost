@@ -237,7 +237,6 @@ programming contract; the guidelines below also govern framework implementation.
   - Treat `State<T>` (returned by `remember`) and values returned from `use_context::<T>().get()` as cheap `Copy` handles: do **not** call `.clone()` just to pass them into closures.
   - Avoid `*_for_*` “capture helper” variable names (e.g. `state_for_handler`). Prefer capturing the original value directly; if a local alias is needed, keep the same name.
 - **Commit Guidelines**:
-  - GitHub Actions is reserved for publishing. Contributors and agents must never dispatch, rerun or wait for Actions runs during development. Build and test on your own machine (Windows on the owner's PC) or in the Claude cloud container when working there.
   - Use `[skip ci]` on development commits. Follow the owner’s branch instructions.
   - The pull request title becomes the commit subject on `main` and must follow the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0) specification; the description becomes the commit body
   - **Breaking Changes**: If a pull request introduces a breaking change of public api, mark the title with `!` and include `BREAKING CHANGE:` in the pull request description. This is required to trigger a Major version bump.
