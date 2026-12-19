@@ -21,8 +21,10 @@ runs:
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxcursor-dev libxi-dev
+        if ! dpkg -s libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxcursor-dev libxi-dev >/dev/null 2>&1; then
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxcursor-dev libxi-dev
+        fi
     - name: Install Rust targets
       shell: bash
       env:
@@ -38,12 +40,30 @@ runs:
             *) echo "Unsupported platform: $platform" >&2; exit 1 ;;
           esac
         done
+    - name: Cache Cargo tool binaries
+      if: inputs.tools != ''
+      uses: actions/cache@v4
+      with:
+        path: ~/.cargo/bin
+        key: ${{ runner.os }}-cargo-tools-1.99.1-${{ inputs.tools }}
+        restore-keys: |
+          ${{ runner.os }}-cargo-tools-1.99.1-
     - name: Install Cargo tools
+      if: inputs.tools != ''
       shell: bash
       env:
         COMPOST_SETUP_TOOLS: ${{ inputs.tools }}
       run: |
         IFS=, read -ra tools <<< "$COMPOST_SETUP_TOOLS"
         for tool in "${tools[@]}"; do
-          cargo install --locked "$tool"
+          [ -z "$tool" ] && continue
+          if command -v "$tool" >/dev/null 2>&1; then
+            echo "Tool $tool already present at $(command -v "$tool")"
+            continue
+          fi
+          if command -v cargo-binstall >/dev/null 2>&1; then
+            cargo binstall -y --locked "$tool" || cargo install --locked "$tool"
+          else
+            cargo install --locked "$tool"
+          fi
         done
