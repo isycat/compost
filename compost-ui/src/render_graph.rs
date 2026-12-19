@@ -828,7 +828,11 @@ impl RenderGraph {
 
     /// Borrows commands in paint order with their target geometry.
     pub fn commands(&self) -> impl Iterator<Item = (&Command, DrawGeometry)> {
-        self.data.flat().ops.iter().map(|op| (&*op.command, op.geometry))
+        self.data
+            .flat()
+            .ops
+            .iter()
+            .map(|op| (&*op.command, op.geometry))
     }
 
     /// Returns a conservative repaint rectangle and the commands needed to

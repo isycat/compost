@@ -214,7 +214,9 @@ impl HeadlessRenderer {
     /// Unsupported byte counters and allocator reports are null.
     pub fn resource_snapshot(&self) -> Result<Value, wgpu::PollError> {
         let Backend::Gpu(core) = &self.backend else {
-            return Ok(serde_json::json!({"backend": "Cpu", "graphics_work": self.graphics_work()}));
+            return Ok(
+                serde_json::json!({"backend": "Cpu", "graphics_work": self.graphics_work()}),
+            );
         };
         let device = core.device();
         self.wait_for_gpu()?;
@@ -311,7 +313,12 @@ impl HeadlessRenderer {
             }
         }
 
-        Ok(Self::with_backend(session, entry, config, Backend::Gpu(core)))
+        Ok(Self::with_backend(
+            session,
+            entry,
+            config,
+            Backend::Gpu(core),
+        ))
     }
 
     pub(crate) fn new_cpu(
@@ -322,10 +329,15 @@ impl HeadlessRenderer {
         let session = crate::RuntimeSession::for_root();
         session.activate();
         set_scale_factor(normalize_scale_factor(config.scale_factor));
-        Self::with_backend(session, entry, config, Backend::Cpu {
-            renderer,
-            frame: Err("no CPU frame rendered".into()),
-        })
+        Self::with_backend(
+            session,
+            entry,
+            config,
+            Backend::Cpu {
+                renderer,
+                frame: Err("no CPU frame rendered".into()),
+            },
+        )
     }
 
     fn with_backend<Output: 'static>(
@@ -714,7 +726,8 @@ impl HeadlessRenderer {
             }
             Backend::Gpu(core) => core.invalidate_previous_graph(),
             Backend::Cpu { renderer, frame } if submit_gpu => {
-                *frame = renderer.render(&graph, self.physical_size.width, self.physical_size.height);
+                *frame =
+                    renderer.render(&graph, self.physical_size.width, self.physical_size.height);
             }
             Backend::Cpu { .. } => {}
         }
@@ -813,7 +826,9 @@ impl HeadlessRenderer {
         match &self.backend {
             Backend::Gpu(core) => Ok(core.read_offscreen_rgba()?),
             Backend::Cpu { renderer, frame } => {
-                frame.as_ref().map_err(|error| std::io::Error::other(error.clone()))?;
+                frame
+                    .as_ref()
+                    .map_err(|error| std::io::Error::other(error.clone()))?;
                 Ok(renderer.pixels().to_vec())
             }
         }
@@ -1073,12 +1088,18 @@ pub fn run_headless(
     const MAX_COMMAND_BYTES: u64 = 64 * 1024 * 1024;
     loop {
         let mut line = String::new();
-        let size = (&mut reader).take(MAX_COMMAND_BYTES + 1).read_line(&mut line)?;
+        let size = (&mut reader)
+            .take(MAX_COMMAND_BYTES + 1)
+            .read_line(&mut line)?;
         if size == 0 {
             break;
         }
         if size as u64 > MAX_COMMAND_BYTES {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "headless command exceeds 64 MiB").into());
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "headless command exceeds 64 MiB",
+            )
+            .into());
         }
         let line = line.trim();
         if line.is_empty() {

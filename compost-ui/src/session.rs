@@ -111,7 +111,9 @@ pub(crate) fn with_inactive_state_globals<R>(
     let mut access = Some(access);
     let mut result = None;
     visit_inactive_state_globals(session, &mut |globals, foreign| {
-        result = Some(access.take().expect("state access runs once")(globals, foreign));
+        result = Some(access.take().expect("state access runs once")(
+            globals, foreign,
+        ));
     });
     result
 }
@@ -119,7 +121,10 @@ pub(crate) fn with_inactive_state_globals<R>(
 #[inline(never)]
 fn visit_inactive_state_globals(session: u128, access: &mut dyn FnMut(&RuntimeGlobals, bool)) {
     let held = BORROWED_GATES.with_borrow(|held| {
-        held.iter().rev().find(|(id, _)| *id == session).map(|(_, ptr)| *ptr)
+        held.iter()
+            .rev()
+            .find(|(id, _)| *id == session)
+            .map(|(_, ptr)| *ptr)
     });
     if let Some(state) = held {
         // SAFETY: this thread still holds the gate in an enclosing call.
@@ -132,7 +137,9 @@ fn visit_inactive_state_globals(session: u128, access: &mut dyn FnMut(&RuntimeGl
         return;
     };
     if gate.owner == std::thread::current().id() {
-        with_inactive_session(session, || with_runtime_globals(|globals| access(globals, false)));
+        with_inactive_session(session, || {
+            with_runtime_globals(|globals| access(globals, false))
+        });
         return;
     }
     gate.waiting.fetch_add(1, Ordering::AcqRel);
@@ -155,7 +162,9 @@ fn visit_inactive_state_globals(session: u128, access: &mut dyn FnMut(&RuntimeGl
     struct PopBorrowedGate;
     impl Drop for PopBorrowedGate {
         fn drop(&mut self) {
-            BORROWED_GATES.with_borrow_mut(|held| { held.pop(); });
+            BORROWED_GATES.with_borrow_mut(|held| {
+                held.pop();
+            });
         }
     }
     // SAFETY: the owner is parked until this gate is released. Access is confined

@@ -791,7 +791,12 @@ fn handle_http_request(mut stream: TcpStream, project_dir: &Path) -> Result<()> 
     let file = fs::File::open(&file_path)
         .with_context(|| format!("Failed to open {}", file_path.display()))?;
     let size = file.metadata()?.len();
-    write_headers(&mut stream, "200 OK", content_type_for_path(&file_path), size)?;
+    write_headers(
+        &mut stream,
+        "200 OK",
+        content_type_for_path(&file_path),
+        size,
+    )?;
     if method == "GET" {
         std::io::copy(&mut file.take(size), &mut stream)
             .context("Failed to stream HTTP response body")?;

@@ -3003,7 +3003,9 @@ where
         match event {
             WindowEvent::ThemeChanged(theme) => {
                 #[cfg(target_os = "windows")]
-                if !self.config.window.transparent && let Some(app) = &self.app {
+                if !self.config.window.transparent
+                    && let Some(app) = &self.app
+                {
                     windows_startup::install_background(app.window(), event_loop.system_theme());
                 }
                 crate::local_runtime_resource::<SystemTheme>()

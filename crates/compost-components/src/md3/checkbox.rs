@@ -630,26 +630,32 @@ mod tests {
 
     use super::CheckboxMotion;
 
+    #[super::compost]
+    fn passive_and_live_checkbox_fixture() {
+        use crate::{column::column, md3::theme::material_theme};
+
+        use super::{checkbox, remember};
+
+        let checked = remember(|| false);
+        material_theme().child(move || {
+            column().children(move || {
+                checkbox(checked.get())
+                    .accessibility_label("Live checkbox")
+                    .on_toggle(move |next| checked.set(next));
+                checkbox(checked.get()).accessibility_label("Passive checkbox");
+            });
+        });
+    }
+
     #[test]
     fn passive_checkbox_reserves_glyph_space_and_live_checkbox_accepts_semantic_click() {
-        use super::{Toggled, checkbox, compost, remember};
-        use crate::{column::column, md3::theme::material_theme};
         use compost_ui::{accesskit::Action, testing::UiTest};
 
-        #[compost]
-        fn fixture() {
-            let checked = remember(|| false);
-            material_theme().child(move || {
-                column().children(move || {
-                    checkbox(checked.get())
-                        .accessibility_label("Live checkbox")
-                        .on_toggle(move |next| checked.set(next));
-                    checkbox(checked.get()).accessibility_label("Passive checkbox");
-                });
-            });
-        }
+        use super::Toggled;
 
-        let mut ui = UiTest::new().viewport(200, 200).content(fixture);
+        let mut ui = UiTest::new()
+            .viewport(200, 200)
+            .content(passive_and_live_checkbox_fixture);
         ui.on_node_with_label("Live checkbox").assert_enabled();
         let (live, _) = ui.accessibility_node("Live checkbox");
         assert!(ui.accessibility_action(live, Action::Focus));

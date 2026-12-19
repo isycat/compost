@@ -1708,7 +1708,12 @@ where
 
     fn in_session<R>(&self, access: impl FnOnce(StateAccess<'_>) -> R) -> Option<R> {
         if crate::session::current_session_identity() == Some(self.session) {
-            Some(with_runtime_globals(|globals| access(StateAccess { globals, foreign: false })))
+            Some(with_runtime_globals(|globals| {
+                access(StateAccess {
+                    globals,
+                    foreign: false,
+                })
+            }))
         } else {
             crate::session::with_inactive_state_globals(self.session, |globals, foreign| {
                 access(StateAccess { globals, foreign })
@@ -1730,7 +1735,9 @@ where
         self.in_session(|access| {
             let table = access.globals.slot_table.borrow();
             table.entries.get(self.slot).is_some_and(|entry| {
-                entry.alive && entry.generation == self.generation && entry.key.type_id == TypeId::of::<T>()
+                entry.alive
+                    && entry.generation == self.generation
+                    && entry.key.type_id == TypeId::of::<T>()
             })
         })
         .unwrap_or(false)
@@ -1909,8 +1916,7 @@ where
         access.with_table(|table| {
             for (state, _) in &updates {
                 assert_eq!(
-                    session,
-                    state.session,
+                    session, state.session,
                     "state belongs to a different runtime session"
                 );
                 let entry = table
@@ -3090,7 +3096,9 @@ impl StateAccess<'_> {
 
     fn publish(self, session: u128, slot: SlotHandle, generation: u64) {
         if self.foreign {
-            crate::dispatcher::dispatch_to_session(session, move || publish_state_write(slot, generation));
+            crate::dispatcher::dispatch_to_session(session, move || {
+                publish_state_write(slot, generation)
+            });
         } else {
             publish_state_write(slot, generation);
         }
@@ -3120,7 +3128,11 @@ impl Drop for StateBorrowGuard<'_> {
     }
 }
 
-fn borrow_state<'a, T: 'static>(access: StateAccess<'a>, state: &State<T>, mutable: bool) -> (NonNull<T>, StateBorrowGuard<'a>) {
+fn borrow_state<'a, T: 'static>(
+    access: StateAccess<'a>,
+    state: &State<T>,
+    mutable: bool,
+) -> (NonNull<T>, StateBorrowGuard<'a>) {
     let pointer = access.with_table(|table| {
         let entry = table
             .entries
@@ -3186,7 +3198,12 @@ fn borrow_state<'a, T: 'static>(access: StateAccess<'a>, state: &State<T>, mutab
     )
 }
 
-fn release_state_borrow(access: StateAccess<'_>, slot: SlotHandle, generation: u64, mutable: bool) -> bool {
+fn release_state_borrow(
+    access: StateAccess<'_>,
+    slot: SlotHandle,
+    generation: u64,
+    mutable: bool,
+) -> bool {
     let (alive, removed) = access.with_table(|table| {
         let Some(entry) = table.entries.get_mut(slot) else {
             return (false, None);
@@ -4408,14 +4425,16 @@ mod tests {
     fn background_state_access_preserves_the_callers_session_across_nested_reads() {
         let owner = crate::RuntimeSession::new();
         owner.run(|| {
-            let (left, right) = with_test_component_scope(827, || {
-                (remember(|| 3_u32), remember(|| 4_u32))
-            });
+            let (left, right) =
+                with_test_component_scope(827, || (remember(|| 3_u32), remember(|| 4_u32)));
             let worker = std::thread::spawn(move || {
                 let ambient = crate::RuntimeSession::new();
                 ambient.run(|| {
                     left.with_mut(|value| {
-                        assert_eq!(crate::RuntimeSession::current().unwrap().identity(), ambient.identity());
+                        assert_eq!(
+                            crate::RuntimeSession::current().unwrap().identity(),
+                            ambient.identity()
+                        );
                         *value += right.get();
                     });
                 });

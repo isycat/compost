@@ -2049,7 +2049,7 @@ mod tests {
         let entry = EntryPoint::new(move || {
             fixture().initial_component(index);
         });
-        let mut renderer = crate::configure_entry(entry, None)
+        let mut renderer = crate::configure_entry(entry)
             .package(crate::res::i18n())
             .package(crate::pages::FONTS)
             .into_headless(HeadlessConfig {

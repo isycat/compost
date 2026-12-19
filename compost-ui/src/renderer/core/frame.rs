@@ -668,7 +668,10 @@ impl RenderCore {
 
         #[cfg(target_os = "windows")]
         let fallback = empty_window.then(|| {
-            super::super::windows_startup::surface_color(self.window(), output_view.texture().format())
+            super::super::windows_startup::surface_color(
+                self.window(),
+                output_view.texture().format(),
+            )
         });
         #[cfg(not(target_os = "windows"))]
         let fallback: Option<wgpu::Color> = None;
@@ -680,7 +683,10 @@ impl RenderCore {
                     view: &output_view,
                     resolve_target: None,
                     depth_slice: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(color), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(color),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 ..Default::default()
             }));
@@ -1099,21 +1105,38 @@ impl RenderCore {
                         passes.peek(),
                         Some(RenderPassRef::Draw { draws, reads_scene: false }) if !draws.is_empty()
                     );
-                    if layer.written && layer.composite(
-                        state.graphics, state.device, &state.blit.alpha_mask,
-                        targets, viewport_size, &mut encoder, parent_damage, !*written, &state.pipelines.clipper, clip_stack.levels.last(),
-                        blur_candidate.take(), current_frame, defer_resolve,
-                    ) {
+                    if layer.written
+                        && layer.composite(
+                            state.graphics,
+                            state.device,
+                            &state.blit.alpha_mask,
+                            targets,
+                            viewport_size,
+                            &mut encoder,
+                            parent_damage,
+                            !*written,
+                            &state.pipelines.clipper,
+                            clip_stack.levels.last(),
+                            blur_candidate.take(),
+                            current_frame,
+                            defer_resolve,
+                        )
+                    {
                         *written = true;
                     }
                 }
                 _ => match masks.last_mut() {
                     Some(layer) => {
                         blur_candidate = match pass {
-                            RenderPassRef::Draw { draws: [DrawOrClip::Draw(draw)], reads_scene: false }
-                                if single_blur_draw
-                                    && clip_stack.intersect(draw.draw_rect) == Some(draw.draw_rect)
-                                    && draw.command.has_identical_pixels(draw.command) => Some(draw),
+                            RenderPassRef::Draw {
+                                draws: [DrawOrClip::Draw(draw)],
+                                reads_scene: false,
+                            } if single_blur_draw
+                                && clip_stack.intersect(draw.draw_rect) == Some(draw.draw_rect)
+                                && draw.command.has_identical_pixels(draw.command) =>
+                            {
+                                Some(draw)
+                            }
                             _ => None,
                         };
                         single_blur_draw = false;
@@ -1287,15 +1310,20 @@ impl RenderCore {
         let align = u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let row_bytes = u64::from(width) * 4;
         let padded_row = row_bytes.next_multiple_of(align);
-        let too_large = || OffscreenReadbackError::Map("readback exceeds device or address-space limits".into());
+        let too_large = || {
+            OffscreenReadbackError::Map("readback exceeds device or address-space limits".into())
+        };
         let padded_bytes_per_row = u32::try_from(padded_row).map_err(|_| too_large())?;
-        let buffer_size = padded_row.checked_mul(u64::from(height)).ok_or_else(too_large)?;
+        let buffer_size = padded_row
+            .checked_mul(u64::from(height))
+            .ok_or_else(too_large)?;
         if buffer_size > self.device.limits().max_buffer_size || buffer_size > isize::MAX as u64 {
             return Err(too_large());
         }
         let output_size = (row_bytes * u64::from(height)) as usize;
         let mut pixels = Vec::new();
-        pixels.try_reserve_exact(output_size)
+        pixels
+            .try_reserve_exact(output_size)
             .map_err(|error| OffscreenReadbackError::Map(error.to_string()))?;
 
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {

@@ -205,6 +205,21 @@ mod tests {
         layout.node("row_weighted_content").rect(20, 0, 80, 10);
     }
 
+    #[compost]
+    fn weighted_test_box(tag: String, fill: bool) {
+        layout(compost_ui::layout::Stack)
+            .draw(NoopDrawModifier)
+            .modifier(
+                Modifier::new()
+                    .weight_with_fill(1.0, fill)
+                    .size(Dp(10.0), Dp(18.0))
+                    .semantics(SemanticsArgs {
+                        test_tag: Some(tag),
+                        ..Default::default()
+                    }),
+            );
+    }
+
     #[test]
     fn row_distributes_rounded_weight_and_allows_natural_width() {
         let layout = compost_ui::testing::UiTest::new()
@@ -213,19 +228,9 @@ mod tests {
                 row()
                     .modifier(Modifier::new().fill_max_width())
                     .children(|| {
-                        for (tag, fill) in [("first", true), ("second", true), ("third", false)] {
-                            layout(compost_ui::layout::Stack)
-                                .draw(NoopDrawModifier)
-                                .modifier(
-                                    Modifier::new()
-                                        .weight_with_fill(1.0, fill)
-                                        .size(Dp(10.0), Dp(18.0))
-                                        .semantics(SemanticsArgs {
-                                            test_tag: Some(tag.into()),
-                                            ..Default::default()
-                                        }),
-                                );
-                        }
+                        weighted_test_box("first".to_string(), true);
+                        weighted_test_box("second".to_string(), true);
+                        weighted_test_box("third".to_string(), false);
                     });
             })
             .frame();

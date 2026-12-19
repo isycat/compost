@@ -287,7 +287,9 @@ impl MaskLayer {
                 },
             ],
         });
-        let resolve_target = parent.msaa_view.as_ref()
+        let resolve_target = parent
+            .msaa_view
+            .as_ref()
             .filter(|_| !defer_resolve)
             .map(|_| &parent.offscreen);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

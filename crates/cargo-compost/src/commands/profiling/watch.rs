@@ -659,7 +659,9 @@ fn read_chunk(
 
 fn poll_stream(state: &mut WatchState) {
     for _ in 0..64 {
-        let Ok(event) = state.events.events.try_recv() else { break };
+        let Ok(event) = state.events.events.try_recv() else {
+            break;
+        };
         match event {
             StreamEvent::Connected => {
                 state.connected = true;

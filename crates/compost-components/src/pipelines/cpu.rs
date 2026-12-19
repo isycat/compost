@@ -1029,11 +1029,11 @@ fn span(region: ClipRegion, y: f32) -> Option<(f32, f32)> {
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
-    use std::{cell::Cell, rc::Rc};
+    use std::cell::Cell;
 
     use compost_foundation::modifier::ModifierExt as _;
     use compost_ui::{
-        Color, Dp, EntryPoint, Modifier,
+        Color, Dp, EntryPoint, Modifier, State,
         headless::HeadlessConfig,
         remember,
         render::{CpuRenderer, RenderGraph},
@@ -1042,6 +1042,49 @@ mod tests {
     use crate::{boxed::boxed, modifier::ModifierExt as _};
 
     use super::SoftwareRenderer;
+
+    thread_local! {
+        static MOVED_HANDLE: Cell<Option<State<bool>>> = const { Cell::new(None) };
+    }
+
+    mod moving_child_entry {
+        use super::*;
+
+        #[compost_ui::entry]
+        pub(super) fn entry() -> EntryPoint {
+            EntryPoint::new(|| {
+                boxed()
+                    .modifier(Modifier::new().fill_max_size().background(Color::WHITE))
+                    .children(|| {
+                        let moved = remember(|| false);
+                        MOVED_HANDLE.with(|cell| cell.set(Some(moved)));
+                        let x = if moved.get() { Dp(5.) } else { Dp(0.) };
+                        boxed().modifier(
+                            Modifier::new()
+                                .offset(x, Dp(0.))
+                                .size(Dp(2.), Dp(2.))
+                                .background(Color::RED),
+                        );
+                    });
+            })
+        }
+    }
+
+    mod paint_order_entry {
+        use super::*;
+
+        #[compost_ui::entry]
+        pub(super) fn entry() -> EntryPoint {
+            EntryPoint::new(|| {
+                boxed()
+                    .modifier(Modifier::new().fill_max_size().background(Color::WHITE))
+                    .children(|| {
+                        boxed()
+                            .modifier(Modifier::new().size(Dp(2.), Dp(2.)).background(Color::RED));
+                    });
+            })
+        }
+    }
 
     struct CheckedRenderer(SoftwareRenderer);
 
@@ -1060,26 +1103,8 @@ mod tests {
 
     #[test]
     fn moving_a_child_restores_the_underlying_pixels() {
-        let handle = Rc::new(Cell::new(None));
-        let entry = EntryPoint::new({
-            let handle = Rc::clone(&handle);
-            move || {
-                let handle = Rc::clone(&handle);
-                boxed()
-                    .modifier(Modifier::new().fill_max_size().background(Color::WHITE))
-                    .children(move || {
-                        let moved = remember(|| false);
-                        handle.set(Some(moved));
-                        let x = if moved.get() { Dp(5.) } else { Dp(0.) };
-                        boxed().modifier(
-                            Modifier::new()
-                                .offset(x, Dp(0.))
-                                .size(Dp(2.), Dp(2.))
-                                .background(Color::RED),
-                        );
-                    });
-            }
-        });
+        MOVED_HANDLE.with(|cell| cell.set(None));
+        let entry = moving_child_entry::entry();
         let mut scene = entry.into_cpu_headless(
             HeadlessConfig {
                 width: 12,
@@ -1091,7 +1116,7 @@ mod tests {
         );
         scene.step_frame();
         assert_eq!(&scene.read_pixels().unwrap()[..4], &[255, 0, 0, 255]);
-        handle.get().unwrap().set(true);
+        MOVED_HANDLE.with(|cell| cell.get().unwrap().set(true));
         scene.step_frame();
         let pixels = scene.read_pixels().unwrap();
         assert_eq!(&pixels[..4], &[255; 4]);
@@ -1102,13 +1127,7 @@ mod tests {
 
     #[test]
     fn cpu_session_paints_in_order_and_replaces_pixels_after_resize() {
-        let entry = EntryPoint::new(|| {
-            boxed()
-                .modifier(Modifier::new().fill_max_size().background(Color::WHITE))
-                .children(|| {
-                    boxed().modifier(Modifier::new().size(Dp(2.), Dp(2.)).background(Color::RED));
-                });
-        });
+        let entry = paint_order_entry::entry();
         let mut scene = entry.into_cpu_headless(
             HeadlessConfig {
                 width: 4,

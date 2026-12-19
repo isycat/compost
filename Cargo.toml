@@ -56,7 +56,6 @@ criterion = { version = "0.8.2", default-features = false, features = ["plotters
 console_error_panic_hook = "0.1"
 core-foundation = "0.10"
 deunicode = "1.6"
-dirs = "7.0"
 downcast-rs = "2.0"
 duct = "1.1"
 dunce = "1.0"
@@ -81,7 +80,7 @@ hex = "0.4.3"
 home = "0.5"
 ignore = "0.4"
 imbl = "7.0"
-image = { version = "0.25", default-features = false }
+image = { version = "0.25.10", default-features = false }
 include_dir = "0.7"
 indextree = "4.9"
 interprocess = "2.4"

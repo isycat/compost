@@ -1407,7 +1407,9 @@ mod tests {
         );
 
         let damage = graph.damage_since(Some(&previous)).expect("local damage");
-        let regional = graph.for_damage(damage).expect("disjoint damage can be pruned");
+        let regional = graph
+            .for_damage(damage)
+            .expect("disjoint damage can be pruned");
         assert!(!graph.has_platform_views());
         assert_eq!(
             graph.cached_op_count(),
