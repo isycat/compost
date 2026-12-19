@@ -35,7 +35,8 @@ use ratatui::{
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use super::super::json_record::{RECORD_BYTES, parse as parse_json_line};
+use crate::commands::json_record::{RECORD_BYTES, parse as parse_json_line};
+
 use super::{RenderBatchKind, TraceEvent};
 
 #[derive(Clone, Copy, PartialEq, Eq)]

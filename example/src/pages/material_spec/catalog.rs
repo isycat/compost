@@ -2037,18 +2037,29 @@ mod tests {
         select_article_page(&mut renderer, "Overview");
     }
 
+    mod button_group_specs_entry {
+        use compost_ui::EntryPoint;
+
+        use super::{COMPONENTS, fixture};
+
+        #[compost_ui::entry]
+        pub(super) fn entry() -> EntryPoint {
+            let index = COMPONENTS
+                .iter()
+                .position(|component| component.title == "ui-button-groups")
+                .unwrap();
+            EntryPoint::new(move || {
+                fixture().initial_component(index);
+            })
+        }
+    }
+
     #[test]
     #[ignore = "requires a native GPU adapter"]
     fn button_group_specs_repaint_after_middle_button_reversals() {
-        use compost_ui::{EntryPoint, headless::HeadlessConfig};
+        use compost_ui::headless::HeadlessConfig;
 
-        let index = COMPONENTS
-            .iter()
-            .position(|component| component.title == "ui-button-groups")
-            .unwrap();
-        let entry = EntryPoint::new(move || {
-            fixture().initial_component(index);
-        });
+        let entry = button_group_specs_entry::entry();
         let mut renderer = crate::configure_entry(entry)
             .package(crate::res::i18n())
             .package(crate::pages::FONTS)
