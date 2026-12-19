@@ -1,6 +1,6 @@
 # Imported source provenance
 
-The Tessera import is recorded in [UPSTREAM.md](UPSTREAM.md). The root [NOTICE](NOTICE), [MIT license](LICENSE-MIT), and [Apache-2.0 license](LICENSE-APACHE) preserve the applicable source attribution. Individual files and bundled assets may carry additional notices.
+The Tessera import is recorded in [UPSTREAM.md](UPSTREAM.md). The root [NOTICE](NOTICE) and [MIT license](LICENSE) preserve the applicable source attribution; vendored Apache-2.0 crates retain their own license notices. Individual files and bundled assets may carry additional notices.
 
 | Upstream source | Pinned revision | Original source path | Compost path | License and changes |
 |---|---|---|---|---|
@@ -12,18 +12,6 @@ The Tessera import is recorded in [UPSTREAM.md](UPSTREAM.md). The root [NOTICE](
 | [Winit fork](https://github.com/tessera-ui/tessera-winit) | `450eaff11aaee89b9e91a70853908e968b1f9e88` | Repository root | [crates/compost-winit](crates/compost-winit) | Apache-2.0. Vendored and renamed the package. |
 
 Cranpose, Cranpose IDEA, FerroUI, and Compose source samples are tracked in [UPSTREAM.md](UPSTREAM.md). No source from those samples was imported in the initial review.
-
-The [HALP comparison assets](example/assets/halp) include DotaHALP! hero portraits
-from `app/src/main/resources/heroes`, PokéHALP! icons and sprites from
-`app/src/main/resources`, and Pokémon sprites from the application's local
-PokeAPI sprite cache. The application revisions are recorded in
-[the workflow comparison notes](docs/testing.md#compose-application-workflows).
-The artwork retains its respective rights holders.
-
-Each standalone HALP workflow window uses its application's
-`app/icons/app-icon-128.png`, stored as decoded RGBA in the comparison assets.
-
-The comparison gallery bundles Barlow Semi Condensed SemiBold from the Barlow Project under the [SIL Open Font License](example/assets/halp/fonts/OFL.txt).
 
 The fractional rounded-rectangle shader adapts the corner coverage calculation
 from Skia's Ganesh renderer at the Skiko 0.9.4.2 revision. Compost evaluates

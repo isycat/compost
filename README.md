@@ -130,9 +130,7 @@ column().children(move || {
 </td></tr>
 </table>
 
-The Rust readout, `dota_weight_value`, reads `weight.get()` and formats it to two decimal places. [Kotlin component](docs/compose-parity.md#slider-source) · [Rust component and readout](example/src/compose_workflows.rs#L4928-L4972)
-
-Building the comparison apps with `workflow-comparisons` requires the local reference assets. The standalone Material gallery builds without it.
+The Rust readout, `dota_weight_value`, reads `weight.get()` and formats it to two decimal places. [Kotlin component](docs/compose-parity.md#slider-source)
 
 ## Status
 
@@ -142,7 +140,7 @@ See [architecture](docs/architecture.md), [contributing](CONTRIBUTING.md) and [u
 
 ## License
 
-Compost is available under the [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE).
+Compost is available under the [MIT License](LICENSE). Vendored upstream crates retain their respective licenses (see [THIRD_PARTY.md](THIRD_PARTY.md)).
 
 ## Project origin
 

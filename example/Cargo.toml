@@ -17,28 +17,8 @@ path = "src/lib.rs"
 name = "example"
 path = "src/main.rs"
 
-[[bin]]
-name = "halp-comparison"
-path = "src/halp_comparison_main.rs"
-required-features = ["workflow-comparisons"]
-
-[[bench]]
-name = "poke_database_scroll"
-harness = false
-required-features = ["workflow-comparisons"]
-
-[[bench]]
-name = "poke_database_tabs"
-harness = false
-required-features = ["workflow-comparisons"]
-
-[[test]]
-name = "compose_workflows"
-required-features = ["workflow-comparisons"]
-
 [features]
 md3-diagnostics = []
-workflow-comparisons = []
 
 [dependencies]
 compost-components.workspace = true

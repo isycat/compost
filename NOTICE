@@ -2,7 +2,7 @@ Copyright (c) 2025 The tessera-ui contributors
 
 Contact: shadow3aaaa@gmail.com
 
-This software is licensed under the MIT License or the Apache License, Version 2.0, at your option.
+Compost is licensed under the MIT License (derived from tessera-ui, MIT OR Apache-2.0). Vendored third-party crates under crates/ retain their own licenses (see THIRD_PARTY.md).
 
 Compost Components contains an elevation-shadow transfer adapted from Skia.
 See crates/compost-components/src/pipelines/shape/shape-shadow.LICENSE.

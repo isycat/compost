@@ -20,7 +20,7 @@ members = [
 exclude = ["crates/compost-android-activity", "crates/compost-accesskit", "crates/compost-cosmic-text/examples", "crates/compost-winit"]
 
 [workspace.package]
-license = "MIT OR Apache-2.0"
+license = "MIT"
 edition = "2024"
 
 # Shared dependency requirements for Compost-owned crates.
