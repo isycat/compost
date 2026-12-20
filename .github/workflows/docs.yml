@@ -38,7 +38,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y binaryen
       - name: Build Web Example
         run: |
-          cargo +stable compost web build --release -p example
+          cargo compost web build --release -p example
           node scripts/check-web-wasm.mjs example/gen/web/pkg-web/example_lib_bg.wasm
       - name: Assemble Pages Site
         run: |
