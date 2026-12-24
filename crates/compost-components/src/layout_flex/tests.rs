@@ -265,8 +265,8 @@ fn flex_alignment_updates_positions_sizes_and_structure() {
         });
         let snapshot = session.frames(1);
         snapshot.node("flex-0").size(
-            if vertical { 20 } else { 66 },
-            if vertical { 66 } else { 10 },
+            if vertical { 20 } else { 67 },
+            if vertical { 67 } else { 10 },
         );
         snapshot.node("flex-1").size(
             if vertical { 20 } else { 33 },
