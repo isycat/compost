@@ -22,6 +22,7 @@ pub(crate) enum DesktopWindowAction {
     Minimize,
     Maximize,
     ToggleMaximize,
+    Drag,
     Close,
 }
 
@@ -66,6 +67,11 @@ impl DesktopPlatformContext {
     /// Toggles the maximized state of the current window.
     pub fn toggle_maximize(&self) {
         self.request_action(DesktopWindowAction::ToggleMaximize);
+    }
+
+    /// Moves the current window with the pointer whose button is held, until it is let go.
+    pub fn drag_window(&self) {
+        self.request_action(DesktopWindowAction::Drag);
     }
 
     /// Requests host-managed application shutdown.

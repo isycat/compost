@@ -1749,13 +1749,18 @@ impl ComponentTree {
                 coordinates: crate::LayoutCoordinates {
                     local_size: PxSize::new(size.width, size.height),
                     local_to_window: transform,
-                    parent: node_ref.parent().and_then(|parent| {
+                    clip: metadata.event_clip_bounds,
+                    parent: geometry_parent(&self.tree, node_id).and_then(|parent| {
                         let parent = self.metadatas.get(&parent)?;
                         let size = parent.computed_data?;
                         let transform = parent.local_to_window.or_else(|| {
                             crate::LocalToWindow::new(1.0, parent.abs_position?)
                         })?;
-                        Some((PxSize::new(size.width, size.height), transform))
+                        Some(crate::ParentCoordinates {
+                            local_size: PxSize::new(size.width, size.height),
+                            local_to_window: transform,
+                            clip: parent.event_clip_bounds,
+                        })
                     }),
                 },
                 content_coordinates: if metadata.observes_content_coordinates {
@@ -1765,6 +1770,7 @@ impl ComponentTree {
                         .map(|bounds| crate::LayoutCoordinates {
                             local_size: bounds.size.into(),
                             local_to_window: transform.with_local_origin(bounds.position),
+                            clip: metadata.event_clip_bounds,
                             parent: None,
                         })
                 } else {
@@ -1969,7 +1975,7 @@ impl ComponentTree {
         &mut self,
         node_id: NodeId,
         step: crate::file_drag::FileDragStep,
-        files: &std::rc::Rc<[std::path::PathBuf]>,
+        files: &std::rc::Rc<[crate::file_drag::DraggedFile]>,
     ) {
         let Some(context) = resolve_node_input_context(&self.tree, &self.metadatas, node_id) else {
             return;
@@ -5234,6 +5240,7 @@ fn popup_position(
     let anchor = crate::LayoutCoordinates {
         local_size: prepared.size,
         local_to_window: prepared.local_to_window,
+        clip: anchor_metadata.event_clip_bounds,
         parent: None,
     };
     let bounds = crate::FloatRect::from_position_size(PxPosition::ZERO, window_size);

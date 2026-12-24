@@ -127,12 +127,12 @@ pub use crate::{
     dp::Dp,
     entry_point::EntryPoint,
     entry_registry::{CompostPackage, EntryRegistry},
-    file_drag::{FileDrag, FileDragStep, FileDropModifierExt},
+    file_drag::{DraggedFile, FileDrag, FileDragStep, FileDropModifierExt},
     focus::{
         FocusDirection, FocusGroupNode, FocusProperties, FocusRequester, FocusRestorationTarget,
         FocusScopeNode, FocusState, FocusTraversalPolicy, FocusTraversalStrategy,
     },
-    geometry::{FloatRect, LayoutCoordinates, LocalToWindow, scaled_box},
+    geometry::{FloatRect, LayoutCoordinates, LocalToWindow, ParentCoordinates, scaled_box},
     keyboard_state::{KeyboardEvent, keyboard_modifiers, window_key_handler},
     layout::{LayoutResult, NoopDrawModifier, RenderInput, RenderMetadataMut, Stack},
     modifier::{

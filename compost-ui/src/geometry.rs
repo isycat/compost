@@ -311,8 +311,21 @@ pub struct LayoutCoordinates {
     pub local_size: PxSize,
     /// Coordinate transformation for this layout node.
     pub local_to_window: LocalToWindow,
-    /// The size and transformation of the node this one is laid out in.
-    pub parent: Option<(PxSize, LocalToWindow)>,
+    /// What the nodes around this one leave to be seen, in the window, where they cut it.
+    pub clip: Option<FloatRect>,
+    /// The node this one is laid out in.
+    pub parent: Option<ParentCoordinates>,
+}
+
+/// [`LayoutCoordinates`] of the node another one is laid out in.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ParentCoordinates {
+    /// Unscaled physical layout dimensions.
+    pub local_size: PxSize,
+    /// Coordinate transformation for that node.
+    pub local_to_window: LocalToWindow,
+    /// What the nodes around it leave to be seen, in the window, where they cut it.
+    pub clip: Option<FloatRect>,
 }
 
 impl LayoutCoordinates {
@@ -326,11 +339,22 @@ impl LayoutCoordinates {
 
     /// Returns the coordinates of the node this one is laid out in.
     pub fn parent_layout_coordinates(self) -> Option<Self> {
-        self.parent.map(|(local_size, local_to_window)| Self {
-            local_size,
-            local_to_window,
+        self.parent.map(|parent| Self {
+            local_size: parent.local_size,
+            local_to_window: parent.local_to_window,
+            clip: parent.clip,
             parent: None,
         })
+    }
+
+    /// Returns the bounds in the window of the part that the nodes around this one leave to be
+    /// seen, which are empty where they leave none.
+    pub fn bounds_in_window(self) -> FloatRect {
+        let bounds = self.window_bounds();
+        match self.clip {
+            Some(clip) => bounds.intersection(clip).unwrap_or_default(),
+            None => bounds,
+        }
     }
 
     /// Converts a point of `source` to this node's own coordinates.
