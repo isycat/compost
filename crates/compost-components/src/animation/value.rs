@@ -74,7 +74,7 @@ impl AnimationSpec {
         }
     }
 
-    fn within(self, threshold: f64) -> Spec {
+    pub(crate) fn within(self, threshold: f64) -> Spec {
         match self {
             Self::Snap => Spec::Tween {
                 delay: Duration::ZERO,

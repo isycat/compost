@@ -73,6 +73,9 @@ pub trait ModifierExt {
 
     /// Draws on the node's own room beneath what is within it.
     fn draw_behind(self, on_draw: impl Into<CallbackWith<DrawScope>>) -> Modifier;
+
+    /// Draws on the node's own room over what is within it.
+    fn draw_over(self, on_draw: impl Into<CallbackWith<DrawScope>>) -> Modifier;
 }
 
 impl ModifierExt for Modifier {
@@ -98,6 +101,10 @@ impl ModifierExt for Modifier {
 
     fn draw_behind(self, on_draw: impl Into<CallbackWith<DrawScope>>) -> Modifier {
         crate::canvas::draw_behind(self, on_draw)
+    }
+
+    fn draw_over(self, on_draw: impl Into<CallbackWith<DrawScope>>) -> Modifier {
+        crate::canvas::draw_over(self, on_draw)
     }
 
     fn background(self, brush: impl Into<Brush>) -> Modifier {
