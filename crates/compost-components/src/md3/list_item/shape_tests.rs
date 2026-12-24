@@ -97,7 +97,7 @@ fn fixture(probe: TestProbe<Option<State<Settings>>>, clicks: TestProbe<usize>) 
                                 .modifier(Modifier::new().width(Dp(96.0)).semantics(
                                     SemanticsArgs {
                                         test_tag: Some(format!("item-{index}")),
-                                        ..Default::default()
+                                        ..SemanticsArgs::clear()
                                     },
                                 ))
                                 .accessibility_label(format!("Item {index}"))

@@ -364,7 +364,7 @@ fn menu_button(label: String, description: String, width: Dp, expanded: bool, ac
                 .height(Dp(48.0))
                 .semantics(SemanticsArgs {
                     expanded: Some(expanded),
-                    ..Default::default()
+                    ..SemanticsArgs::clear()
                 }),
         )
         .shape(Shape::rounded_rectangle(Dp(8.0)))

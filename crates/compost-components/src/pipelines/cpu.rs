@@ -177,6 +177,8 @@ impl CpuRenderer for SoftwareRenderer {
                         ));
                     }
                 }
+                // Nothing here reads what is kept.
+                Command::KeepScene => {}
                 Command::Compute(_) => return Err("unsupported CPU compute effect".into()),
                 Command::PlatformView(_) => return Err("native views require a window".into()),
             }

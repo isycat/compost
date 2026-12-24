@@ -223,7 +223,7 @@ pub(super) fn value_indicator(
     popup(IndicatorPosition { orientation, scale })
         .modifier(Modifier::new().semantics(SemanticsArgs {
             hidden: true,
-            ..Default::default()
+            ..SemanticsArgs::clear()
         }))
         .child(move || {
             let modifier = Modifier::new().alpha(scale).constrain(
@@ -234,7 +234,7 @@ pub(super) fn value_indicator(
             let modifier = modifier.semantics(SemanticsArgs {
                 test_tag: Some("slider-value-label".into()),
                 label: Some(label.clone()),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             });
             let label = label.clone();
             surface()

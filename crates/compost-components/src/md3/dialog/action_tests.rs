@@ -36,7 +36,7 @@ fn dialog_action_fixture() {
                             .text()
                             .modifier(Modifier::new().width(Dp(160.0)).semantics(SemanticsArgs {
                                 test_tag: Some("dismiss".into()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             }))
                             .accessibility_label("Dismiss action")
                             .on_click(|| {})
@@ -49,7 +49,7 @@ fn dialog_action_fixture() {
                             .text()
                             .modifier(Modifier::new().width(Dp(160.0)).semantics(SemanticsArgs {
                                 test_tag: Some("confirm".into()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             }))
                             .accessibility_label("Confirm action")
                             .on_click(|| {})

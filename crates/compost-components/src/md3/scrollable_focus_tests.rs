@@ -69,7 +69,7 @@ fn nested_reveal_fixture(observed: compost_ui::testing::TestProbe<FixtureHandles
                         boxed().modifier(
                             Modifier::new()
                                 .size(Dp(48.0), Dp(48.0))
-                                .focusable()
+                                .focus_target()
                                 .focus_requester(target)
                                 .semantics(SemanticsArgs {
                                     role: Some(compost_ui::accesskit::Role::Button),

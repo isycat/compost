@@ -1,18 +1,19 @@
 use std::time::Duration;
 
 use compost_ui::{
-    Callback, CallbackWith, Dp, FocusRequester, MOUSE_POINTER_ID, Modifier, PressKeyEventType,
-    PxPosition, State,
+    Callback, CallbackWith, Dp, FocusProperties, FocusRequester, MOUSE_POINTER_ID, Modifier,
+    PressKeyEventType, PxPosition, State,
     accesskit::{Action, Node, NodeId, Role, Toggled},
     compost,
     layout::{Stack, layout},
+    modifier::FocusModifierExt as _,
     testing::UiTest,
     winit::keyboard::NamedKey,
 };
 
 use crate::modifier::{
-    ClickableArgs, CombinedClickableArgs, InteractionState, ModifierExt as _, SelectableArgs,
-    ToggleableArgs,
+    ClickableArgs, CombinedClickableArgs, InteractionState, KeyEvent, ModifierExt as _,
+    SelectableArgs, SemanticsArgs, ToggleableArgs,
 };
 
 fn node(test: &UiTest, label: &str, role: Role) -> (NodeId, Node) {
@@ -336,4 +337,66 @@ fn a_press_takes_the_focus_without_an_interaction_state() {
     test.frame();
     let tree = test.accessibility_snapshot().expect("published semantics");
     assert_eq!(tree.focus, id);
+}
+
+#[compost]
+fn kept_focus(group: FocusRequester, field: FocusRequester, heard: State<Vec<&'static str>>) {
+    let hears = move |who: &'static str, takes: bool| {
+        move |event: &KeyEvent<'_>| {
+            if event.is_key_down() {
+                heard.with_mut(|heard| heard.push(who));
+            }
+            takes && event.is(NamedKey::Enter)
+        }
+    };
+    let around = Modifier::new()
+        .on_key_event(hears("around", false))
+        .on_preview_key_event(hears("first", false))
+        .focus_properties(FocusProperties::new().exit(group))
+        .focus_group(None)
+        .focus_requester(group)
+        .focus_target();
+    layout(Stack).modifier(around).child(move || {
+        let within = Modifier::new()
+            .size(Dp(20.0), Dp(20.0))
+            .on_key_event(hears("within", true))
+            .focus_requester(field)
+            .focusable()
+            .semantics(SemanticsArgs {
+                label: Some("Field".into()),
+                ..Default::default()
+            });
+        layout(Stack).modifier(within);
+    });
+}
+
+#[test]
+fn what_lets_go_of_the_focus_leaves_it_to_the_exit_of_the_group_around_it() {
+    let test = UiTest::new();
+    let (group, field) = test.run(|| (FocusRequester::new(), FocusRequester::new()));
+    let heard = test.state(Vec::new());
+    let mut test = test.content(|| kept_focus(group, field, heard));
+    test.frame();
+    test.run(|| field.request_focus());
+    test.frame();
+    let snapshot = test.inspect_accessibility().expect("published semantics");
+    let (_, named) = snapshot
+        .nodes()
+        .iter()
+        .find(|(_, node)| node.label() == Some("Field"))
+        .expect("the field is told of");
+    assert!(named.supports_action(Action::Focus));
+
+    test.press_key(NamedKey::Enter);
+    test.frame();
+    test.press_key(NamedKey::Tab);
+    test.frame();
+    assert_eq!(
+        heard.get(),
+        ["first", "within", "first", "within", "around"]
+    );
+
+    test.run(|| compost_ui::focus::clear_focus(false));
+    test.frame();
+    assert!(test.run(|| group.is_focused()));
 }

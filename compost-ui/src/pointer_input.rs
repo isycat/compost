@@ -40,9 +40,45 @@ pub struct PointerEvent {
     pub key_modifiers: winit::keyboard::ModifiersState,
     commands: Rc<PointerDispatchCommands>,
     cancelled: bool,
+    pressed: Rc<[(PointerId, PressKeyEventType)]>,
 }
 
 impl PointerEvent {
+    /// Whether `button` of any pointer is held as this event arrives, counting a press
+    /// that it carries.
+    pub fn is_pressed(&self, button: PressKeyEventType) -> bool {
+        self.pressed.iter().any(|(_, held)| *held == button)
+    }
+
+    /// Whether it carries a press.
+    pub fn is_press(&self) -> bool {
+        self.carries(|content| matches!(content, CursorEventContent::Pressed(_)))
+    }
+
+    /// Whether it carries a release.
+    pub fn is_release(&self) -> bool {
+        self.carries(|content| matches!(content, CursorEventContent::Released(_)))
+    }
+
+    /// Whether it carries a movement.
+    pub fn is_move(&self) -> bool {
+        self.carries(|content| matches!(content, CursorEventContent::Moved(_)))
+    }
+
+    fn carries(&self, what: impl Fn(&CursorEventContent) -> bool) -> bool {
+        self.changes.iter().any(|change| what(&change.content))
+    }
+
+    /// Whether another handler has taken any of its changes.
+    pub fn is_consumed(&self) -> bool {
+        self.changes.iter().any(PointerChange::is_consumed)
+    }
+
+    /// Takes all its changes, so that handlers after this one leave them.
+    pub fn consume(&mut self) {
+        self.changes.iter_mut().for_each(PointerChange::consume);
+    }
+
     /// Returns whether the sample lies inside this modifier's local bounds.
     pub fn is_pointer_inside(&self) -> bool {
         self.cursor_position.is_some_and(|position| {
@@ -64,6 +100,7 @@ impl PointerEvent {
             key_modifiers: winit::keyboard::ModifiersState::empty(),
             commands: Rc::new(PointerDispatchCommands::default()),
             cancelled: true,
+            pressed: Rc::default(),
         }
     }
 
@@ -128,10 +165,17 @@ pub struct PointerDown {
     pub size: crate::PxSize,
     /// Coordinate transform at the press sample.
     pub local_to_window: crate::LocalToWindow,
+    /// Keyboard modifiers held with the press.
+    pub key_modifiers: winit::keyboard::ModifiersState,
     commands: Rc<PointerDispatchCommands>,
 }
 
 impl PointerDown {
+    /// Takes the press, so that handlers after this one leave it.
+    pub fn consume(&mut self) {
+        self.change.consume();
+    }
+
     /// Blocks non-scroll propagation without consuming the changes or cancelling
     /// descendant gestures.
     pub fn block_cursor(&self) {
@@ -164,6 +208,26 @@ impl PointerDown {
     /// Updates the input method state without requesting it to open.
     pub fn update_ime(&self, request: crate::ImeRequest) {
         *self.commands.ime_request.borrow_mut() = Some((request, false));
+    }
+}
+
+/// One step of a pointer that [`PointerInputScope::drag`] follows.
+#[derive(Debug)]
+pub struct PointerDrag<'a> {
+    /// Where the pointer is, in the modifier's local coordinates.
+    pub position: crate::PxPosition,
+    /// How far it has moved since the step before, in local units. It keeps to the
+    /// window, so what is dragged may move along under the pointer.
+    pub position_change: crate::PxPosition,
+    /// The keyboard modifiers held now.
+    pub key_modifiers: winit::keyboard::ModifiersState,
+    event: &'a mut PointerEvent,
+}
+
+impl PointerDrag<'_> {
+    /// Takes the movement, so that handlers after this one leave it.
+    pub fn consume(&mut self) {
+        self.event.consume();
     }
 }
 
@@ -381,30 +445,52 @@ impl PointerInputScope {
             if event.is_cancelled() {
                 return None;
             }
-            if !event.is_pointer_inside() {
-                continue;
-            }
-            if let Some(change) = event.changes.into_iter().find(|change| {
-                matches!(change.content, CursorEventContent::Pressed(value)
-                    if button.map_or(!change.content.is_navigation_button(), |button| button == value))
-                    && (requirement == DownRequirement::Any || !change.is_consumed())
-            }) {
-                self.navigation_down = match change.content {
-                    CursorEventContent::Pressed(value) if change.content.is_navigation_button() => {
-                        Some((change.pointer_id, value))
-                    }
-                    _ => None,
-                };
-                return Some(PointerDown {
-                    position: change.position().or(event.window_cursor_position),
-                    change,
-                    local_position: event.cursor_position,
-                    size: event.size,
-                    local_to_window: event.local_to_window,
-                    commands: event.commands,
-                });
+            if let Some(down) = self.first_down(event, button, requirement) {
+                return Some(down);
             }
         }
+    }
+
+    /// The press of `button` in an `event` awaited otherwise, if it carries one that
+    /// [`await_first_down`](Self::await_first_down) would have answered with.
+    pub fn down_in(
+        &mut self,
+        event: PointerEvent,
+        button: PressKeyEventType,
+        requirement: DownRequirement,
+    ) -> Option<PointerDown> {
+        self.first_down(event, Some(button), requirement)
+    }
+
+    fn first_down(
+        &mut self,
+        event: PointerEvent,
+        button: Option<PressKeyEventType>,
+        requirement: DownRequirement,
+    ) -> Option<PointerDown> {
+        if !event.is_pointer_inside() {
+            return None;
+        }
+        let change = event.changes.into_iter().find(|change| {
+            matches!(change.content, CursorEventContent::Pressed(value)
+                if button.map_or(!change.content.is_navigation_button(), |button| button == value))
+                && (requirement == DownRequirement::Any || !change.is_consumed())
+        })?;
+        self.navigation_down = match change.content {
+            CursorEventContent::Pressed(value) if change.content.is_navigation_button() => {
+                Some((change.pointer_id, value))
+            }
+            _ => None,
+        };
+        Some(PointerDown {
+            position: change.position().or(event.window_cursor_position),
+            change,
+            local_position: event.cursor_position,
+            size: event.size,
+            local_to_window: event.local_to_window,
+            key_modifiers: event.key_modifiers,
+            commands: event.commands,
+        })
     }
 
     /// Waits for `pointer_id` to be released, returning cancellation for any
@@ -456,6 +542,60 @@ impl PointerInputScope {
                     CursorEventContent::Cancelled(_) => return GestureEnd::Cancelled,
                     _ => change.consume(),
                 }
+            }
+        }
+    }
+
+    /// Follows the pointer that went `down` until its last button is let go, and tells
+    /// `on_drag` of each movement. Answers whether it came to that, and not to its
+    /// being taken by another handler or cancelled.
+    pub async fn drag(
+        &mut self,
+        down: &PointerDown,
+        mut on_drag: impl FnMut(&mut PointerDrag<'_>),
+    ) -> bool {
+        let pointer = down.change.pointer_id;
+        let mut last = down.position;
+        loop {
+            let mut event = self.await_pointer_event(PointerEventPass::Main).await;
+            if event.is_cancelled() {
+                return false;
+            }
+            let own = event
+                .changes
+                .iter()
+                .filter(|change| change.pointer_id == pointer);
+            let (mut any, mut taken, mut ended) = (false, false, false);
+            for change in own {
+                any = true;
+                taken |= change.is_consumed();
+                match change.content {
+                    CursorEventContent::Cancelled(_) => return false,
+                    CursorEventContent::Released(_) => ended = true,
+                    _ => {}
+                }
+            }
+            if !any {
+                continue;
+            }
+            let at = event.window_cursor_position;
+            if let (Some(at), Some(from)) = (at, last)
+                && at != from
+            {
+                if taken {
+                    return false;
+                }
+                last = Some(at);
+                let change = PointerDrag {
+                    position: event.local_to_window.inverse_point(at),
+                    position_change: event.local_to_window.inverse_vector(at - from),
+                    key_modifiers: event.key_modifiers,
+                    event: &mut event,
+                };
+                on_drag(&mut { change });
+            }
+            if ended && !event.pressed.iter().any(|(held, _)| *held == pointer) {
+                return !taken;
             }
         }
     }
@@ -745,6 +885,7 @@ impl PointerInputModifierNode for PointerInputTask {
             key_modifiers: input.key_modifiers,
             commands: commands.clone(),
             cancelled: false,
+            pressed: self.queue.pressed.borrow().as_slice().into(),
         };
         self.queue.publish(event);
         crate::async_dispatch::poll_now(task);

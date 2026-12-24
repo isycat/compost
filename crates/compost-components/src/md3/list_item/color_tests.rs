@@ -38,7 +38,7 @@ fn ink(name: String) {
             .background(color)
             .semantics(SemanticsArgs {
                 test_tag: Some(name),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }),
     );
 }

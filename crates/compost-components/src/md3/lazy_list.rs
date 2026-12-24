@@ -2319,7 +2319,7 @@ mod tests {
             compost_ui::layout::layout(ResponsiveItemLayout(horizontal, tall)).modifier(
                 Modifier::new().semantics(SemanticsArgs {
                     test_tag: Some(format!("responsive_{index}")),
-                    ..Default::default()
+                    ..SemanticsArgs::clear()
                 }),
             );
         });
@@ -2682,7 +2682,7 @@ mod tests {
             .draw(NoopDrawModifier)
             .modifier(Modifier::new().semantics(SemanticsArgs {
                 test_tag: Some(tag),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }));
     }
 
@@ -2699,7 +2699,7 @@ mod tests {
         .draw(NoopDrawModifier)
         .modifier(Modifier::new().semantics(SemanticsArgs {
             test_tag: Some(tag),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         }));
     }
 

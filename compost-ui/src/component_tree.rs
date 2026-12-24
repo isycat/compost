@@ -1891,7 +1891,8 @@ impl ComponentTree {
                 self.tree.get(**id).is_some_and(|node| {
                     let mut actions = node.get().modifier.ordered_actions();
                     node.get().role == NodeRole::Layout
-                        && actions.any(|action| matches!(action, OrderedModifierAction::FileDrop(_)))
+                        && actions
+                            .any(|action| matches!(action, OrderedModifierAction::FileDrop(_)))
                 })
             })
             .map(|(key, id)| (*key, *id))

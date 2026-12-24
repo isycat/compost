@@ -533,7 +533,7 @@ pub fn linear_progress_indicator(
             role: Some(Role::ProgressIndicator),
             label: accessibility_label.clone(),
             description: accessibility_description.clone(),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         };
         if let Some(progress) = progress {
             let progress = if progress.is_nan() {
@@ -703,7 +703,7 @@ pub fn circular_progress_indicator(
         role: Some(Role::ProgressIndicator),
         label: accessibility_label.clone(),
         description: accessibility_description.clone(),
-        ..Default::default()
+        ..SemanticsArgs::clear()
     };
     if let Some(progress) = progress {
         let progress = if progress.is_nan() {

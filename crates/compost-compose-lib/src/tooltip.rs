@@ -117,7 +117,7 @@ mod tests {
                         spacer().modifier(Modifier::new().size(Dp(30.0), Dp(20.0)).semantics(
                             SemanticsArgs {
                                 label: Some("Hover details".to_owned()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             },
                         ));
                     },

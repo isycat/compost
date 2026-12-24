@@ -85,7 +85,7 @@ fn fixture(probe: compost_ui::testing::TestProbe<Option<State<Settings>>>) {
                                 role: Some(Role::TextInput),
                                 label: Some("Custom validation".into()),
                                 invalid: value.generic_invalid.then_some(Invalid::Spelling),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             },
                         ));
                     });

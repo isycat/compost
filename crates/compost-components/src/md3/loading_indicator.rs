@@ -226,7 +226,7 @@ pub fn loading_indicator(
         label: Some(accessibility_label.unwrap_or_else(|| I18N.text("md3-loading"))),
         numeric_value: progress.map(f64::from),
         numeric_range: progress.map(|_| (0.0, 1.0)),
-        ..Default::default()
+        ..SemanticsArgs::clear()
     };
     compost_ui::layout::layout(LoadingLayout)
         .modifier(

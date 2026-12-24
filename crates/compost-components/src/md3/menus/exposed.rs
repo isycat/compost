@@ -8,7 +8,7 @@ use compost_ui::{
 };
 
 use crate::animation::{
-    material_motion::{Scalar, Spec, TweenEasing},
+    material_motion::{Easing, Scalar, Spec},
     run_frames,
 };
 
@@ -48,7 +48,7 @@ pub(super) async fn animate_menu(motion: State<MenuMotion>, open: bool) {
             Spec::Tween {
                 delay: Duration::ZERO,
                 duration: Duration::from_millis(if open { 30 } else { 75 }),
-                easing: TweenEasing::FastOutSlowIn,
+                easing: Easing::FastOutSlowIn,
             },
             now,
         );
@@ -58,9 +58,9 @@ pub(super) async fn animate_menu(motion: State<MenuMotion>, open: bool) {
                 delay: Duration::from_millis(if open { 0 } else { 74 }),
                 duration: Duration::from_millis(if open { 120 } else { 1 }),
                 easing: if open {
-                    TweenEasing::LinearOutSlowIn
+                    Easing::LinearOutSlowIn
                 } else {
-                    TweenEasing::FastOutSlowIn
+                    Easing::FastOutSlowIn
                 },
             },
             now,

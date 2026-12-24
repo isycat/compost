@@ -1,6 +1,6 @@
 use compost_ui::{Dp, Px, PxPosition, State, time::Instant, with_frame_time};
 
-use crate::{animation::Animatable, lazy_shared::LazyAxis, md3::scrollable::ScrollableController};
+use crate::{animation::SpringValue, lazy_shared::LazyAxis, md3::scrollable::ScrollableController};
 
 use super::{LazyListController, ListScrollGeometry};
 
@@ -19,7 +19,7 @@ pub(super) struct Request {
 
 struct Motion {
     previous_frame: Option<Instant>,
-    spring: Animatable,
+    spring: SpringValue,
     visible_destination: Option<(f32, f32)>,
     segments: usize,
     searching: bool,
@@ -42,8 +42,8 @@ impl Motion {
     }
 }
 
-fn spring(velocity: f32) -> Animatable {
-    Animatable::spring(0.0, 1500.0_f32.sqrt(), 1.0).with_velocity(velocity)
+fn spring(velocity: f32) -> SpringValue {
+    SpringValue::spring(0.0, 1500.0_f32.sqrt(), 1.0).with_velocity(velocity)
 }
 
 pub(super) async fn animate(

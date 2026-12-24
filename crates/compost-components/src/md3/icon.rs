@@ -222,7 +222,7 @@ pub fn icon(
         modifier = modifier.semantics(SemanticsArgs {
             label: Some(label),
             role: Some(compost_ui::accesskit::Role::Image),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         });
     }
     compost_ui::layout::layout(policy.clone())

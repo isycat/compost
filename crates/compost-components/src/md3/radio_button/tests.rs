@@ -213,7 +213,7 @@ fn fixture(observed: TestProbe<FixtureHandles>) {
                                     radio_button(selected.get() == index)
                                         .group(group)
                                         .modifier(if index == 0 && skip_alpha.get() {
-                                            Modifier::new().focusable().focus_properties(
+                                            Modifier::new().focus_target().focus_properties(
                                                 FocusProperties::new().skip_traversal(true),
                                             )
                                         } else {

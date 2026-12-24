@@ -39,7 +39,7 @@ struct Settings {
 fn tagged(tag: &str) -> Modifier {
     Modifier::new().semantics(SemanticsArgs {
         test_tag: Some(tag.into()),
-        ..Default::default()
+        ..SemanticsArgs::clear()
     })
 }
 

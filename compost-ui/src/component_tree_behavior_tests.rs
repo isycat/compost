@@ -108,7 +108,7 @@ fn sibling_control(index: usize, probe: FixtureObservation) {
                 label: format!("Sibling {index}"),
             })
             .push_pointer_input(Pointer(Some(index), probe.hits.clone()))
-            .focusable()
+            .focus_target()
             .focus_requester(requester),
     );
 }

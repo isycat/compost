@@ -76,7 +76,7 @@ fn fixture(probe: compost_ui::testing::TestProbe<Option<State<Settings>>>) {
                     .elevation(Dp::ZERO)
                     .modifier(Modifier::new().width(Dp(160.0)).semantics(SemanticsArgs {
                         test_tag: Some("shape_chip".into()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }))
                     .selected(config.selected)
                     .enabled(!config.disabled)

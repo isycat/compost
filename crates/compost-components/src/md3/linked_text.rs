@@ -428,7 +428,7 @@ fn linked_run(
     let modifier = if let Some(on_activate) = run.on_activate {
         let modifier = Modifier::new()
             .focus_requester(focus)
-            .focusable()
+            .focus_target()
             .push_semantics(LinkSemantics {
                 label: run.text,
                 on_activate,
@@ -527,7 +527,7 @@ fn linked_run(
         Modifier::new().semantics(SemanticsArgs {
             role: Some(Role::Label),
             label: Some(run.text),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         })
     };
     compost_ui::layout::layout(policy.clone())

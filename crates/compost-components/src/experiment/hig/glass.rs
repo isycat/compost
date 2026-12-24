@@ -411,7 +411,7 @@ pub fn glass(
             label: accessibility_label.clone(),
             description: accessibility_description.clone(),
             focusable: accessibility_focusable,
-            ..Default::default()
+            ..SemanticsArgs::clear()
         };
         modifier = modifier.semantics(semantics);
     }

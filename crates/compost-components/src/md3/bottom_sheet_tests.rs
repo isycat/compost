@@ -36,7 +36,7 @@ fn clipped_anchor_fixture(background_clicks: TestProbe<usize>) {
                             .bottom_sheet_content(|| {
                                 spacer().modifier(Modifier::new().semantics(SemanticsArgs {
                                     test_tag: Some("sheet-content".into()),
-                                    ..Default::default()
+                                    ..SemanticsArgs::clear()
                                 }));
                             });
                     });

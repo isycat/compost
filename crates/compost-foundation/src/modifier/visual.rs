@@ -1,5 +1,6 @@
 use compost_ui::{
-    Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, render::ClipShape,
+    Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, LocalToWindow,
+    PlacementModifierNode, PxPosition, PxSize, render::ClipShape,
 };
 
 use crate::shape_def::{ResolvedShape, Shape};
@@ -10,6 +11,29 @@ pub(crate) struct AlphaModifierNode(pub compost_ui::render::AlphaMask);
 impl DrawModifierNode for AlphaModifierNode {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
         ctx.render_input.draw_layer(self.0, content);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum LayerModifierNode {
+    Scale(f32),
+    Rotate(f32),
+}
+
+impl PlacementModifierNode for LayerModifierNode {
+    fn transform_position(&self, position: PxPosition) -> PxPosition {
+        position
+    }
+
+    fn transform_layer(&self, size: PxSize, _: PxPosition) -> LocalToWindow {
+        let center = PxPosition::from_f32_xy(size.width.to_f32() * 0.5, size.height.to_f32() * 0.5);
+        match *self {
+            Self::Scale(scale) => LocalToWindow::scale_around(scale, center)
+                .expect("scale must be finite and above 0"),
+            Self::Rotate(degrees) => {
+                LocalToWindow::rotate_around(degrees, center).expect("rotation must be finite")
+            }
+        }
     }
 }
 

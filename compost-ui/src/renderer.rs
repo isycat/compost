@@ -3446,7 +3446,7 @@ mod tests {
     #[crate::compost]
     fn frame_end_removable_target(requester: FocusRequester) {
         crate::layout::layout(FocusLeafLayout)
-            .modifier(Modifier::new().focusable().focus_requester(requester));
+            .modifier(Modifier::new().focus_target().focus_requester(requester));
     }
 
     #[crate::compost]
@@ -3473,7 +3473,7 @@ mod tests {
                 }
                 crate::layout::layout(FocusLeafLayout).modifier(
                     Modifier::new()
-                        .focusable()
+                        .focus_target()
                         .focus_requester(fallback)
                         .on_focus_changed(move |state: crate::focus::FocusState| {
                             if state.is_focused() {

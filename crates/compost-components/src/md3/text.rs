@@ -616,7 +616,7 @@ mod tests {
                         text("Cell").modifier(Modifier::new().weight(1.0).semantics(
                             SemanticsArgs {
                                 test_tag: Some(format!("weighted-label-{index}")),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             },
                         ));
                     }
@@ -654,7 +654,7 @@ mod tests {
                 boxed()
                     .modifier(Modifier::new().width(width.get()).semantics(SemanticsArgs {
                         test_tag: Some("wrapped-text".into()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }))
                     .children(|| {
                         text("Material labels stay readable when their containers resize.");
@@ -699,7 +699,7 @@ mod tests {
         boxed()
             .modifier(Modifier::new().semantics(SemanticsArgs {
                 test_tag: Some("color-text".into()),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }))
             .children(move || {
                 text("Accent label").color(color.get());
@@ -726,13 +726,13 @@ mod tests {
             column().children(|| {
                 text("Title").modifier(Modifier::new().semantics(SemanticsArgs {
                     test_tag: Some("inherited-style".into()),
-                    ..Default::default()
+                    ..SemanticsArgs::clear()
                 }));
                 text("Title")
                     .style(TextStyle::default())
                     .modifier(Modifier::new().semantics(SemanticsArgs {
                         test_tag: Some("explicit-style".into()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }));
             });
         });

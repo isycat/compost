@@ -45,7 +45,7 @@ fn fixture(observed: TestProbe<Option<Handles>>) {
                         .modifier(Modifier::new().size(Dp(10.0), height.get()).semantics(
                             SemanticsArgs {
                                 test_tag: Some("leaf".into()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             },
                         ))
                         .children(|| {});
@@ -60,7 +60,7 @@ fn fixture(observed: TestProbe<Option<Handles>>) {
                                 .window_insets_bottom_height(WindowInsets::SafeDrawing)
                                 .semantics(SemanticsArgs {
                                     test_tag: Some("keyboard".into()),
-                                    ..Default::default()
+                                    ..SemanticsArgs::clear()
                                 }),
                         )
                         .children(|| {});

@@ -12,7 +12,7 @@ use compost_ui::{
 };
 
 use crate::{
-    animation::{Animatable, FrameDelta, Motion, animate_to},
+    animation::{FrameDelta, Motion, SpringValue, animate_to},
     md3::{
         floating_action_button::{
             FloatingActionButtonElevation, FloatingActionButtonSize, floating_action_button,
@@ -89,8 +89,8 @@ impl ExtendedFloatingActionButtonSize {
 }
 
 struct ExpansionMotion {
-    width: Animatable,
-    opacity: Animatable,
+    width: SpringValue,
+    opacity: SpringValue,
     expanded: bool,
     delta: FrameDelta,
 }
@@ -99,8 +99,8 @@ impl ExpansionMotion {
     fn new(expanded: bool) -> Self {
         let value = if expanded { 1.0 } else { 0.0 };
         Self {
-            width: Animatable::spring(value, 800.0_f32.sqrt(), 0.6),
-            opacity: Animatable::spring(value, 3800.0_f32.sqrt(), 1.0),
+            width: SpringValue::spring(value, 800.0_f32.sqrt(), 0.6),
+            opacity: SpringValue::spring(value, 3800.0_f32.sqrt(), 1.0),
             expanded,
             delta: FrameDelta::default(),
         }
@@ -319,7 +319,7 @@ pub fn extended_floating_action_button(
                     .clear_and_set_semantics(SemanticsArgs {
                         hidden: true,
                         test_tag: cfg!(test).then(|| "extended-fab-content".into()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }),
             )
             .child(move || {
@@ -365,7 +365,7 @@ mod tests {
     fn tag(name: &str) -> Modifier {
         Modifier::new().semantics(SemanticsArgs {
             test_tag: Some(name.into()),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         })
     }
 

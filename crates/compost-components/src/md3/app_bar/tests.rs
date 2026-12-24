@@ -94,7 +94,7 @@ fn fixture(observed: compost_ui::testing::TestProbe<FixtureHandles>) {
                                 SemanticsArgs {
                                     role: Some(Role::Image),
                                     label: Some("Brand".to_owned()),
-                                    ..Default::default()
+                                    ..SemanticsArgs::clear()
                                 },
                             ),
                         );

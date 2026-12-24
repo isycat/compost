@@ -31,7 +31,7 @@ use compost_ui::{
 };
 
 use crate::{
-    animation::{Animatable, run_frames},
+    animation::{SpringValue, run_frames},
     shape_def::{ResolvedShape, RoundedCorner, Shape},
 };
 
@@ -151,7 +151,7 @@ pub struct CarouselController {
     aspect_ratios: Arc<[f32]>,
     aspect_revision: u64,
     behavior: CarouselFlingBehavior,
-    motion: Animatable,
+    motion: SpringValue,
     free_velocity: f32,
     strategy: Option<Arc<Strategy>>,
     config: Option<StrategyConfig>,
@@ -451,8 +451,8 @@ impl CarouselController {
     }
 }
 
-fn resting_motion(position: f32) -> Animatable {
-    Animatable::spring(position, 200.0f32.sqrt(), 1.0)
+fn resting_motion(position: f32) -> SpringValue {
+    SpringValue::spring(position, 200.0f32.sqrt(), 1.0)
 }
 
 #[derive(Clone, PartialEq)]
@@ -1182,7 +1182,7 @@ pub fn carousel(
     let modifier = modifier
         .unwrap_or_else(|| Modifier::new().fill_max_width())
         .clip_to_bounds()
-        .focusable()
+        .focus_target()
         .focus_requester(focus)
         .focus_properties(
             FocusProperties::new()

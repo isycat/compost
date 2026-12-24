@@ -718,7 +718,7 @@ mod tests {
                             .size(SplitButtonSize::Small)
                             .modifier(Modifier::new().semantics(SemanticsArgs {
                                 test_tag: Some("split-leading".to_string()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             }))
                             .content(|| {
                                 text("Send");
@@ -730,7 +730,7 @@ mod tests {
                             .size(SplitButtonSize::ExtraLarge)
                             .modifier(Modifier::new().semantics(SemanticsArgs {
                                 test_tag: Some("split-trailing".to_string()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             }))
                             .content(|| {
                                 text("More");

@@ -27,10 +27,10 @@ use compost_ui::{
 use crate::{
     alignment::Alignment,
     animation::{
-        Animatable,
+        SpringValue,
         color_motion::ColorMotion,
         cubic_bezier_easing,
-        material_motion::{Spec, TweenEasing},
+        material_motion::{Easing, Spec},
         run_frames,
     },
     boxed::boxed,
@@ -92,12 +92,12 @@ impl TabsMotion {
             (Self::Tween, true) => Spec::Tween {
                 delay: Duration::from_millis(100),
                 duration: Duration::from_millis(150),
-                easing: TweenEasing::Linear,
+                easing: Easing::Linear,
             },
             (Self::Tween, false) => Spec::Tween {
                 delay: Duration::ZERO,
                 duration: Duration::from_millis(100),
-                easing: TweenEasing::Linear,
+                easing: Easing::Linear,
             },
         }
     }
@@ -186,7 +186,7 @@ impl Spring1D {
             return;
         }
 
-        let mut motion = Animatable::spring(self.value, stiffness.sqrt(), damping_ratio)
+        let mut motion = SpringValue::spring(self.value, stiffness.sqrt(), damping_ratio)
             .with_velocity(self.velocity);
         motion.set_target(self.target);
         self.value = motion.tick(dt);
@@ -1798,7 +1798,7 @@ mod tests {
                         .modifier(Modifier::new().semantics(
                             SemanticsArgs {
                                 test_tag: Some("baseline-label".into()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             },
                         ));
                     });
@@ -1807,7 +1807,7 @@ mod tests {
                 spacer().modifier(Modifier::new().size(Dp(24.0), Dp(24.0)).semantics(
                     SemanticsArgs {
                         test_tag: Some("baseline-icon".into()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     },
                 ));
             });
@@ -1937,7 +1937,7 @@ mod tests {
                         .indicator(|| {
                             spacer().modifier(Modifier::new().semantics(SemanticsArgs {
                                 test_tag: Some("animated-tab-indicator".into()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             }));
                         })
                         .content(|row| {
@@ -2000,7 +2000,7 @@ mod tests {
                 spacer().modifier(Modifier::new().width(Dp(10.0)).height(Dp(10.0)).semantics(
                     SemanticsArgs {
                         test_tag: Some("hotels-active".to_string()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     },
                 ));
             }

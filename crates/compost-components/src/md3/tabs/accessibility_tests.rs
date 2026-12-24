@@ -95,7 +95,7 @@ fn fixture(observed: TestProbe<FixtureHandles>) {
                     })
                     .modifier(Modifier::new().width(Dp(301.0)).semantics(SemanticsArgs {
                         label: Some("Transport views".to_owned()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }))
                     .variant(config.get().variant)
                     .activation_mode(config.get().mode)

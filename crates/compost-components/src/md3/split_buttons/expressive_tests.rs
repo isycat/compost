@@ -56,7 +56,7 @@ fn sized_icon(index: usize) {
         .modifier(Modifier::new().semantics(SemanticsArgs {
             role: Some(Role::Image),
             label: Some(format!("Split icon {index}")),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         }))
         .children(|| {
             icon().painter(filled::ADD_SVG);

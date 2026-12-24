@@ -569,7 +569,7 @@ pub fn text_input(
     let modifier = apply_text_input_input_modifiers(
         Modifier::new()
             .focus_requester(focus)
-            .focusable()
+            .focus_target()
             .focus_properties(
                 compost_ui::FocusProperties::new()
                     .can_focus(editor_args.enabled)
@@ -637,7 +637,7 @@ fn text_input_editor(props: TextInputProps) {
         editor_args.modifier.clone().then(
             Modifier::new()
                 .focus_requester(focus)
-                .focusable()
+                .focus_target()
                 .focus_properties(
                     compost_ui::FocusProperties::new()
                         .can_focus(editor_args.enabled)

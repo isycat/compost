@@ -93,6 +93,15 @@ impl MaskLayer {
         self.mask == crate::render::AlphaMask::Transformed
     }
 
+    /// Where this layer's own corner is in what it stands in.
+    pub(super) fn origin(&self) -> PxPosition {
+        if self.transformed() {
+            self.geometry.window_origin()
+        } else {
+            PxPosition::ZERO
+        }
+    }
+
     fn filter_bounds(&self) -> (crate::FloatRect, f32) {
         let bounds = self.geometry.window_bounds();
         if let crate::render::AlphaMask::Blur { sigma_px } = self.mask {

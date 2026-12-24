@@ -220,6 +220,58 @@ impl Color {
     }
 }
 
+impl Color {
+    /// Its lightness, green to red, and blue to yellow in the Oklab color space, where
+    /// equal steps look equal.
+    #[must_use]
+    pub fn to_oklab(self) -> [f64; 3] {
+        let [r, g, b] = [self.r, self.g, self.b].map(f64::from);
+        let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+        let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+        let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+        [
+            0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+        ]
+    }
+
+    /// The opaque color at an Oklab `position`, as [`to_oklab`](Self::to_oklab) gives it,
+    /// brought into the range that a screen shows.
+    #[must_use]
+    pub fn from_oklab(position: [f64; 3]) -> Self {
+        let [lightness, a, b] = position;
+        let lightness = lightness.clamp(0.0, 1.0);
+        let [a, b] = [a, b].map(|axis| axis.clamp(-0.5, 0.5));
+        let l = (lightness + 0.3963377774 * a + 0.2158037573 * b).powi(3);
+        let m = (lightness - 0.1055613458 * a - 0.0638541728 * b).powi(3);
+        let s = (lightness - 0.0894841775 * a - 1.2914855480 * b).powi(3);
+        Self::from_rgb(
+            (4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s).clamp(0.0, 1.0) as f32,
+            (-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s).clamp(0.0, 1.0) as f32,
+            (-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s).clamp(0.0, 1.0) as f32,
+        )
+    }
+
+    /// Goes from this color to `other` by equal steps to the eye, through Oklab, with
+    /// `t` clamped to `[0, 1]`.
+    #[must_use]
+    pub fn lerp_oklab(self, other: Self, t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        let (from, to) = (self.to_oklab(), other.to_oklab());
+        Self::from_oklab(std::array::from_fn(|axis| {
+            from[axis] + (to[axis] - from[axis]) * f64::from(t)
+        }))
+        .with_alpha((other.a - self.a).mul_add(t, self.a))
+    }
+
+    /// How bright it is, from 0 for black to 1 for white, whatever its alpha.
+    #[must_use]
+    pub fn luminance(self) -> f32 {
+        (0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b).clamp(0.0, 1.0)
+    }
+}
+
 /// The default color is fully transparent.
 impl Default for Color {
     #[inline]

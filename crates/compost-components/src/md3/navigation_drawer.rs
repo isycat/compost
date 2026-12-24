@@ -270,7 +270,7 @@ mod tests {
                 navigation_drawer()
                     .modifier(Modifier::new().semantics(SemanticsArgs {
                         test_tag: Some("drawer".into()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }))
                     .content(move || {
                         navigation_drawer_item()
@@ -282,13 +282,13 @@ mod tests {
                             .badge(|| {
                                 text("24").modifier(Modifier::new().semantics(SemanticsArgs {
                                     test_tag: Some("saved-badge".into()),
-                                    ..Default::default()
+                                    ..SemanticsArgs::clear()
                                 }));
                             })
                             .selected(selected.get() == 1)
                             .modifier(Modifier::new().semantics(SemanticsArgs {
                                 test_tag: Some("saved".into()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             }))
                             .on_click(move || selected.set(1));
                         navigation_drawer_item()
@@ -296,7 +296,7 @@ mod tests {
                             .enabled(false)
                             .modifier(Modifier::new().semantics(SemanticsArgs {
                                 test_tag: Some("disabled".into()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             }))
                             .on_click(move || selected.set(2));
                     });

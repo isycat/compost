@@ -465,7 +465,7 @@ fn apply_combined_clickable_resolved(
 
     let mut modifier = base;
     if enabled {
-        modifier = modifier.focus_requester(focus_requester).focusable();
+        modifier = modifier.focus_requester(focus_requester).focus_target();
         if let Some(focus_properties) = focus_properties {
             modifier = modifier.focus_properties(focus_properties);
         }
@@ -552,7 +552,7 @@ fn apply_toggleable_resolved(
     if enabled {
         modifier = modifier
             .focus_requester(focus_requester)
-            .focusable()
+            .focus_target()
             .hover_cursor_icon(CursorIcon::Pointer);
     } else if let Some(interaction_state) = interaction_state {
         reset_disabled_interaction_state(interaction_state);
@@ -624,7 +624,7 @@ fn apply_selectable_resolved(
     if enabled {
         modifier = modifier
             .focus_requester(focus_requester)
-            .focusable()
+            .focus_target()
             .hover_cursor_icon(CursorIcon::Pointer);
     } else if let Some(interaction_state) = interaction_state {
         reset_disabled_interaction_state(interaction_state);

@@ -15,7 +15,7 @@ use compost_ui::{
 
 use crate::{
     alignment::Alignment,
-    animation::{Animatable, FrameDelta, Motion, animate_to},
+    animation::{FrameDelta, Motion, SpringValue, animate_to},
     boxed::boxed,
     md3::{
         surface::{RipplePresentation, SurfaceStyle, surface},
@@ -214,8 +214,8 @@ impl IconButtonCorner {
 }
 
 struct IconButtonMotion {
-    fraction: Animatable,
-    radius: Animatable,
+    fraction: SpringValue,
+    radius: SpringValue,
     target: IconButtonCorner,
     delta: FrameDelta,
 }
@@ -245,8 +245,8 @@ impl Motion for IconButtonMotion {
 impl IconButtonMotion {
     fn new(target: IconButtonCorner) -> Self {
         Self {
-            fraction: Animatable::spring(target.fraction, 40.0, 1.0),
-            radius: Animatable::spring(target.radius, 40.0, 1.0),
+            fraction: SpringValue::spring(target.fraction, 40.0, 1.0),
+            radius: SpringValue::spring(target.radius, 40.0, 1.0),
             target,
             delta: FrameDelta::default(),
         }

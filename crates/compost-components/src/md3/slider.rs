@@ -298,7 +298,7 @@ fn range_slider_thumb(
     let modifier = apply_range_thumb_pointer_modifier(
         Modifier::new()
             .focus_requester(focus)
-            .focusable()
+            .focus_target()
             .focus_properties(
                 FocusProperties::new()
                     .can_focus(!accessibility.disabled)
@@ -327,7 +327,7 @@ impl FocusTargetModifier {
     fn build(self) -> Modifier {
         Modifier::new()
             .focus_requester(self.requester)
-            .focusable()
+            .focus_target()
             .focus_properties(
                 FocusProperties::new()
                     .can_focus(!self.disabled)

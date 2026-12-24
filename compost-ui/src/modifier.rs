@@ -815,8 +815,12 @@ pub struct Modifier {
 
 /// Focus-specific modifier extensions for [`Modifier`].
 pub trait FocusModifierExt {
-    /// Registers a focus target for this subtree.
+    /// Registers a focus target for this subtree, that a screen reader comes to as well.
     fn focusable(self) -> Modifier;
+
+    /// Registers a focus target that a screen reader is not told of, for what only
+    /// holds the keyboard or says it is focusable itself.
+    fn focus_target(self) -> Modifier;
 
     /// Binds an explicit focus requester to this subtree.
     fn focus_requester(self, requester: FocusRequester) -> Modifier;
@@ -1911,8 +1915,24 @@ impl CursorModifierExt for Modifier {
     }
 }
 
+struct SaysFocusable;
+
+impl SemanticsModifierNode for SaysFocusable {
+    fn apply(
+        &self,
+        accessibility: &mut AccessibilityNode,
+        _action_handler: &mut Option<AccessibilityActionHandler>,
+    ) {
+        accessibility.focusable = true;
+    }
+}
+
 impl FocusModifierExt for Modifier {
     fn focusable(self) -> Modifier {
+        self.push_focus_target().push_semantics(SaysFocusable)
+    }
+
+    fn focus_target(self) -> Modifier {
         self.push_focus_target()
     }
 
@@ -2049,9 +2069,7 @@ fn modifier_action_eq(lhs: &ModifierAction, rhs: &ModifierAction) -> bool {
             NodeRef::ptr_eq(lhs, rhs)
         }
         (ModifierAction::Cursor(lhs), ModifierAction::Cursor(rhs)) => NodeRef::ptr_eq(lhs, rhs),
-        (ModifierAction::FileDrop(lhs), ModifierAction::FileDrop(rhs)) => {
-            NodeRef::ptr_eq(lhs, rhs)
-        }
+        (ModifierAction::FileDrop(lhs), ModifierAction::FileDrop(rhs)) => NodeRef::ptr_eq(lhs, rhs),
         (ModifierAction::PointerPreviewInput(lhs), ModifierAction::PointerPreviewInput(rhs)) => {
             NodeRef::ptr_eq(lhs, rhs)
         }
@@ -2416,9 +2434,9 @@ mod tests {
                                 .skip_traversal(true),
                         )
                         .focus_properties(FocusProperties::new().can_focus(false))
-                        .focusable(),
+                        .focus_target(),
                 );
-                focus_target(Modifier::new().focus_requester(sibling).focusable());
+                focus_target(Modifier::new().focus_requester(sibling).focus_target());
             });
         }
 

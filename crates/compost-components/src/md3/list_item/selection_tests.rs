@@ -47,7 +47,7 @@ fn fixture(probe: Option<TestProbe<Option<State<Settings>>>>) {
                         .modifier(Modifier::new().semantics(SemanticsArgs {
                             test_tag: Some(format!("choice-{index}")),
                             tooltip: Some("Choice tooltip".into()),
-                            ..Default::default()
+                            ..SemanticsArgs::clear()
                         }))
                         .headline(format!("Choice {}", index + 1))
                         .accessibility_label(format!("Selection {}", index + 1))

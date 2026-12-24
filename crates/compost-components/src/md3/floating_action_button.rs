@@ -11,7 +11,7 @@ use compost_ui::{
 
 use crate::{
     alignment::Alignment,
-    animation::{Animatable, SpringMotion, animate_to},
+    animation::{SpringMotion, SpringValue, animate_to},
     md3::{
         surface::{SurfaceStyle, surface},
         theme::{
@@ -114,7 +114,7 @@ impl FloatingActionButtonElevation {
 }
 
 fn elevation_motion(elevation: Dp) -> SpringMotion {
-    SpringMotion::new(Animatable::spring(
+    SpringMotion::new(SpringValue::spring(
         elevation.0 as f32,
         3800.0_f32.sqrt(),
         1.0,

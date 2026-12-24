@@ -153,7 +153,7 @@ impl CalendarKeyboard {
 
     pub(super) fn day_modifier(self, base: Modifier, date: CalendarDate) -> Modifier {
         let mut modifier = base
-            .focusable()
+            .focus_target()
             .focus_properties(FocusProperties::new().skip_traversal(self.requester(date).is_none()))
             .on_focus_event(move |state: FocusState| {
                 if state.is_focused()

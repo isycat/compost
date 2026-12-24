@@ -15,13 +15,18 @@ pub(crate) enum Spec {
     ButtonGroupPress,
     Effects,
     FastEffects,
+    Spring {
+        stiffness: f64,
+        damping: f64,
+        threshold: f64,
+    },
     VisibilitySpring {
         threshold: f64,
     },
     Tween {
         delay: Duration,
         duration: Duration,
-        easing: TweenEasing,
+        easing: Easing,
     },
     Removal,
 }
@@ -34,21 +39,32 @@ impl Spec {
             Self::ButtonGroupPress => (1400.0, 0.9),
             Self::Effects => (1600.0, 1.0),
             Self::FastEffects => (3800.0, 1.0),
+            Self::Spring {
+                stiffness, damping, ..
+            } => (stiffness, damping),
             Self::VisibilitySpring { .. } => (400.0, 1.0),
             Self::Tween { .. } | Self::Removal => unreachable!(),
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum TweenEasing {
+/// How a tween's progress follows its time.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Easing {
+    /// At an even pace.
     Linear,
+    /// Starts fast and slows down, for what moves within the screen.
+    #[default]
     FastOutSlowIn,
+    /// Starts at full speed and slows down, for what enters.
     LinearOutSlowIn,
+    /// Speeds up to the end, for what leaves.
+    FastOutLinearIn,
 }
 
-impl TweenEasing {
-    fn transform(self, progress: f64) -> f64 {
+impl Easing {
+    /// The eased part of the way at `progress`, 0 to 1.
+    pub fn transform(self, progress: f64) -> f64 {
         match self {
             Self::Linear => progress,
             Self::FastOutSlowIn => f64::from(super::cubic_bezier_easing(
@@ -56,6 +72,13 @@ impl TweenEasing {
                 0.4,
                 0.0,
                 0.2,
+                1.0,
+            )),
+            Self::FastOutLinearIn => f64::from(super::cubic_bezier_easing(
+                progress as f32,
+                0.4,
+                0.0,
+                1.0,
                 1.0,
             )),
             Self::LinearOutSlowIn => f64::from(super::cubic_bezier_easing(
@@ -170,7 +193,7 @@ impl Scalar {
         }
         let displacement = self.origin - self.target;
         let threshold = match self.spec {
-            Spec::VisibilitySpring { threshold } => threshold,
+            Spec::VisibilitySpring { threshold } | Spec::Spring { threshold, .. } => threshold,
             _ => 0.01,
         };
         let (stiffness, damping) = self.spec.spring();

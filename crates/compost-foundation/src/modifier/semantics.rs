@@ -14,7 +14,7 @@ use compost_ui::{
 use super::layout::Padding;
 
 /// Arguments for the `semantics` modifier.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct SemanticsArgs {
     /// Optional accessibility role.
     pub role: Option<Role>,
@@ -54,7 +54,8 @@ pub struct SemanticsArgs {
     pub test_tag: Option<String>,
     /// Optional padding applied to semantic bounds.
     pub bounds_padding: Option<Padding>,
-    /// Whether to merge child semantics into this node.
+    /// Whether a screen reader is told of what is within this node too, which it is
+    /// unless this says otherwise.
     pub merge_descendants: bool,
     /// Optional state description.
     pub state_description: Option<String>,
@@ -82,11 +83,50 @@ pub struct SemanticsArgs {
 }
 
 impl SemanticsArgs {
-    /// Semantics that do not merge descendants.
+    /// Semantics that stand in place of all that is within the node.
     pub fn clear() -> Self {
         Self {
             merge_descendants: false,
             ..Default::default()
+        }
+    }
+}
+
+/// Says nothing, and leaves a screen reader what is within the node.
+impl Default for SemanticsArgs {
+    fn default() -> Self {
+        Self {
+            role: None,
+            label: None,
+            description: None,
+            value: None,
+            numeric_value: None,
+            numeric_range: None,
+            focusable: false,
+            focused: false,
+            toggled: None,
+            invalid: None,
+            selected: None,
+            expanded: None,
+            has_popup: None,
+            disabled: false,
+            hidden: false,
+            modal: false,
+            actions: Vec::new(),
+            test_tag: None,
+            bounds_padding: None,
+            merge_descendants: true,
+            state_description: None,
+            role_description: None,
+            tooltip: None,
+            live: None,
+            heading_level: None,
+            scroll_x: None,
+            scroll_y: None,
+            numeric_value_step: None,
+            numeric_value_jump: None,
+            collection_info: None,
+            collection_item_info: None,
         }
     }
 }
@@ -179,15 +219,17 @@ impl SemanticsModifierNode for SemanticsModifierNodeImpl {
         say(&mut accessibility.numeric_value_step, numeric_value_step);
         say(&mut accessibility.numeric_value_jump, numeric_value_jump);
         say(&mut accessibility.collection_info, collection_info);
-        say(&mut accessibility.collection_item_info, collection_item_info);
+        say(
+            &mut accessibility.collection_item_info,
+            collection_item_info,
+        );
         if let Some(padding) = bounds_padding {
-            accessibility.bounds_padding =
-                Some(compost_ui::accessibility::AccessibilityPadding {
-                    left: padding.left.into(),
-                    top: padding.top.into(),
-                    right: padding.right.into(),
-                    bottom: padding.bottom.into(),
-                });
+            accessibility.bounds_padding = Some(compost_ui::accessibility::AccessibilityPadding {
+                left: padding.left.into(),
+                top: padding.top.into(),
+                right: padding.right.into(),
+                bottom: padding.bottom.into(),
+            });
         }
     }
 }

@@ -77,7 +77,7 @@ fn fixture(probe: compost_ui::testing::TestProbe<Option<State<Settings>>>) {
                     .accessibility_label("Avatar control")
                     .modifier(Modifier::new().semantics(SemanticsArgs {
                         test_tag: Some("avatar_chip".into()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }))
                     .enabled(!settings.disabled)
                     .selected(settings.selected)

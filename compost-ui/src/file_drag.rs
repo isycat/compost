@@ -243,18 +243,21 @@ mod tests {
         ui.frame();
         let first = told(&heard);
         assert!(first.contains(&("outer", Started, 2)) && first.contains(&("inner", Started, 2)));
-        assert_eq!(first[2..], [
-            ("outer", Entered, 2),
-            ("outer", Moved(at(80.0, 80.0)), 2)
-        ]);
+        assert_eq!(
+            first[2..],
+            [("outer", Entered, 2), ("outer", Moved(at(80.0, 80.0)), 2)]
+        );
 
         ui.files_over(&[], at(20.0, 30.0));
         ui.frame();
-        assert_eq!(told(&heard), [
-            ("outer", Exited, 2),
-            ("inner", Entered, 2),
-            ("inner", Moved(at(20.0, 30.0)), 2)
-        ]);
+        assert_eq!(
+            told(&heard),
+            [
+                ("outer", Exited, 2),
+                ("inner", Entered, 2),
+                ("inner", Moved(at(20.0, 30.0)), 2)
+            ]
+        );
 
         late.with_mut(|late| late.expect("built")).set(true);
         ui.frame();
@@ -265,10 +268,13 @@ mod tests {
         ui.drop_files(&[Path::new("a.step")]);
         ui.frame();
         let last = told(&heard);
-        assert_eq!(last[..2], [
-            ("inner", Moved(at(30.0, 30.0)), 2),
-            ("inner", Dropped(at(30.0, 30.0)), 1)
-        ]);
+        assert_eq!(
+            last[..2],
+            [
+                ("inner", Moved(at(30.0, 30.0)), 2),
+                ("inner", Dropped(at(30.0, 30.0)), 1)
+            ]
+        );
         assert_eq!(last.iter().filter(|told| told.1 == Ended).count(), 3);
 
         ui.files_over(&[Path::new("c.png")], at(150.0, 150.0));

@@ -1837,7 +1837,7 @@ mod tests {
                     column()
                         .modifier(Modifier::new().semantics(SemanticsArgs {
                             test_tag: Some("menu_content_tag".to_string()),
-                            ..Default::default()
+                            ..SemanticsArgs::clear()
                         }))
                         .children(move || {
                             menu_item().menu(menu).label("Edit");
@@ -1868,7 +1868,7 @@ mod tests {
                     column()
                         .modifier(Modifier::new().semantics(SemanticsArgs {
                             test_tag: Some("menu_background_content".to_string()),
-                            ..Default::default()
+                            ..SemanticsArgs::clear()
                         }))
                         .children(move || {
                             menu_item().menu(menu).label("Edit").enabled(false);
@@ -1948,7 +1948,7 @@ mod tests {
                             .offset([Dp::ZERO; 2])
                             .modifier(Modifier::new().width(Dp(80.0)).semantics(SemanticsArgs {
                                 test_tag: Some("anchored-menu".into()),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             }))
                             .anchor_content(move || {
                                 spacer().modifier(

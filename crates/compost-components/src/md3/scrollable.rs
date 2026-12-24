@@ -2759,7 +2759,7 @@ mod scroll_tests {
                     column().children(move || {
                         let modifier = Modifier::new().height(Dp(400.0)).semantics(SemanticsArgs {
                             test_tag: Some("inner".to_string()),
-                            ..Default::default()
+                            ..SemanticsArgs::clear()
                         });
                         let modifier = if let Some(positioned_y) = positioned_y.clone() {
                             modifier.on_layout_coordinates(move |coords: LayoutCoordinates| {

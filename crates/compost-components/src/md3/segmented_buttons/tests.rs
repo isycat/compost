@@ -76,7 +76,7 @@ fn fixture(observed: TestProbe<Option<State<Settings>>>) {
                         .semantics(SemanticsArgs {
                             label: Some("View options".to_owned()),
                             description: Some("Calendar period".to_owned()),
-                            ..Default::default()
+                            ..SemanticsArgs::clear()
                         }),
                     )
                     .content(move |mode| {

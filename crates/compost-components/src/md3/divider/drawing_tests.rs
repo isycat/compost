@@ -78,7 +78,7 @@ fn fractional_fixture(observed: compost_ui::testing::TestProbe<FixtureHandles>) 
 fn tagged(name: &str) -> Modifier {
     Modifier::new().semantics(SemanticsArgs {
         test_tag: Some(name.into()),
-        ..Default::default()
+        ..SemanticsArgs::clear()
     })
 }
 

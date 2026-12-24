@@ -1035,6 +1035,8 @@ impl RenderCore {
         );
 
         let mut filtered_scene = None;
+        let mut kept_scene = None;
+        let mut kept_origin = PxPosition::ZERO;
         let mut scene_written = !full_redraw;
         let mut clip_stack = ClipBounds::default();
         let mut masks = Vec::<alpha_mask::MaskLayer>::new();
@@ -1047,6 +1049,7 @@ impl RenderCore {
         let mut passes = pass_graph.iter_passes().peekable();
         while let Some(pass) = passes.next() {
             let timing = tracing::enabled!(tracing::Level::DEBUG).then(Instant::now);
+            let kept_from = layers_origin(&masks) - kept_origin;
             match pass {
                 RenderPassRef::AlphaMaskPush(geometry, stops) => {
                     filtered_scene = None;
@@ -1125,6 +1128,26 @@ impl RenderCore {
                         *written = true;
                     }
                 }
+                RenderPassRef::KeepScene => {
+                    let (targets, written) = match masks.last_mut() {
+                        Some(layer) => (&layer.targets, &mut layer.written),
+                        None => (state.targets, &mut scene_written),
+                    };
+                    if !*written {
+                        clear_scene_targets(&mut encoder, targets);
+                        *written = true;
+                    }
+                    let texture = targets.offscreen.texture();
+                    let whole =
+                        PxSize::new(Px(texture.width() as i32), Px(texture.height() as i32));
+                    kept_scene = Some(Self::copy_target_region(
+                        state.graphics,
+                        texture,
+                        &mut encoder,
+                        PxRect::from_position_size(PxPosition::ZERO, whole),
+                    ));
+                    kept_origin = layers_origin(&masks);
+                }
                 _ => match masks.last_mut() {
                     Some(layer) => {
                         blur_candidate = match pass {
@@ -1177,6 +1200,7 @@ impl RenderCore {
                                 pass,
                                 &mut clip_stack,
                                 bounds,
+                                kept_scene.as_deref().map(|scene| (scene, kept_from)),
                             );
                         }
                     }
@@ -1188,6 +1212,7 @@ impl RenderCore {
                         pass,
                         &mut clip_stack,
                         damage,
+                        kept_scene.as_deref().map(|scene| (scene, kept_from)),
                     ),
                 },
             }
@@ -1200,6 +1225,7 @@ impl RenderCore {
                     RenderPassRef::Compute(_) => "Compute".to_owned(),
                     RenderPassRef::AlphaMaskPush(..) => "Alpha mask begin".to_owned(),
                     RenderPassRef::AlphaMaskPop => "Alpha mask composite".to_owned(),
+                    RenderPassRef::KeepScene => "Keep scene".to_owned(),
                 });
             }
             if let Some(timing) = timing {
@@ -1399,9 +1425,12 @@ impl RenderCore {
         pass: RenderPassRef<'_, '_>,
         clip_stack: &mut ClipBounds,
         damage: PxRect,
+        kept: Option<(&wgpu::TextureView, PxPosition)>,
     ) {
         match pass {
-            RenderPassRef::AlphaMaskPush(..) | RenderPassRef::AlphaMaskPop => {
+            RenderPassRef::AlphaMaskPush(..)
+            | RenderPassRef::AlphaMaskPop
+            | RenderPassRef::KeepScene => {
                 unreachable!("layer boundaries are consumed by the frame compositor");
             }
             RenderPassRef::Compute(items) => {
@@ -1409,7 +1438,7 @@ impl RenderCore {
                     clear_scene_targets(encoder, state.targets);
                     *scene_written = true;
                 }
-                if let Some(filtered) = Self::filter_scene(state, encoder, items) {
+                if let Some(filtered) = Self::filter_scene(state, encoder, items, kept) {
                     *filtered_scene = Some(filtered);
                 }
             }
@@ -1545,6 +1574,7 @@ impl RenderCore {
         state: &mut RenderCoreFrameState<'_>,
         encoder: &mut wgpu::CommandEncoder,
         items: &[ComputePlanItem<'_>],
+        kept: Option<(&wgpu::TextureView, PxPosition)>,
     ) -> Option<FilteredScene> {
         let target_size = state.target_size();
         let region = items
@@ -1570,14 +1600,17 @@ impl RenderCore {
         };
         let mut front = state.graphics.scratch_texture(descriptor);
         let mut back = state.graphics.scratch_texture(descriptor);
+        let (source, from) = kept
+            .filter(|_| items.iter().all(|item| item.command.reads_kept_scene()))
+            .unwrap_or((&state.targets.offscreen, PxPosition::ZERO));
         Self::blit_to_view(BlitParams {
             encoder,
             device: state.device,
-            source: &state.targets.offscreen,
+            source,
             target: &front,
             blit: state.blit,
             pipeline: &state.blit.pipeline_rgba,
-            source_origin: origin,
+            source_origin: origin + from,
         });
 
         let translate = |rect: PxRect| PxRect {
@@ -1753,6 +1786,13 @@ impl RenderCore {
             rpass.draw(0..3, 0..1);
         }
     }
+}
+
+/// Where the corner of the innermost of `layers` is in the window.
+fn layers_origin(layers: &[alpha_mask::MaskLayer]) -> PxPosition {
+    layers
+        .iter()
+        .fold(PxPosition::ZERO, |at, layer| at + layer.origin())
 }
 
 fn rects_overlap(a: PxRect, b: PxRect) -> bool {

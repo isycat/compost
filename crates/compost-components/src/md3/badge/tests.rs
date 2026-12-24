@@ -25,7 +25,7 @@ use super::{BadgeDefaults, badge, badge_with_content, badged_box};
 fn tagged(name: &str) -> Modifier {
     Modifier::new().semantics(SemanticsArgs {
         test_tag: Some(name.into()),
-        ..Default::default()
+        ..SemanticsArgs::clear()
     })
 }
 
@@ -137,7 +137,7 @@ fn fixture(probe: compost_ui::testing::TestProbe<Option<State<Settings>>>) {
                                                     }
                                                     .into(),
                                                 ),
-                                                ..Default::default()
+                                                ..SemanticsArgs::clear()
                                             }),
                                         )
                                         .content(|| {
@@ -150,7 +150,7 @@ fn fixture(probe: compost_ui::testing::TestProbe<Option<State<Settings>>>) {
                                                 Modifier::new().semantics(SemanticsArgs {
                                                     test_tag: Some("badge".into()),
                                                     hidden: true,
-                                                    ..Default::default()
+                                                    ..SemanticsArgs::clear()
                                                 });
                                             if settings.get().count {
                                                 badge_with_content()

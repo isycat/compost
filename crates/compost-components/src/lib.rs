@@ -50,7 +50,7 @@
 #![recursion_limit = "512"]
 
 pub mod animated_visibility;
-mod animation;
+pub mod animation;
 pub mod boxed;
 pub mod canvas;
 pub mod column;
