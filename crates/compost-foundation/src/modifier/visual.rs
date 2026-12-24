@@ -37,13 +37,9 @@ impl PlacementModifierNode for LayerModifierNode {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct EdgeFadeModifierNode {
-    pub length: Dp,
-    pub strengths: [f32; 2],
-}
+pub(crate) struct AlphaGradientModifierNode<F>(pub F);
 
-impl DrawModifierNode for EdgeFadeModifierNode {
+impl<F: Fn(f32) -> [[f32; 2]; 6] + 'static> DrawModifierNode for AlphaGradientModifierNode<F> {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
         let height = ctx
             .render_input
@@ -53,20 +49,12 @@ impl DrawModifierNode for EdgeFadeModifierNode {
         if height <= 0.0 {
             return content.draw(ctx.render_input);
         }
-        let fade = (self.length.to_pixels_f32() / height).min(0.5);
-        let [top, bottom] = self.strengths;
-        let halfway = |strength: f32| 1.0 - 0.85 * strength;
-        ctx.render_input.draw_layer(
-            compost_ui::render::AlphaMask::VerticalRamp([
-                [0.0, 1.0 - top],
-                [fade / 2.0, halfway(top)],
-                [fade, 1.0],
-                [1.0 - fade, 1.0],
-                [1.0 - fade / 2.0, halfway(bottom)],
-                [1.0, 1.0 - bottom],
-            ]),
-            content,
-        );
+        let stops = (self.0)(height);
+        if stops.iter().all(|[_, opacity]| *opacity >= 1.0) {
+            return content.draw(ctx.render_input);
+        }
+        ctx.render_input
+            .draw_layer(compost_ui::render::AlphaMask::VerticalRamp(stops), content);
     }
 }
 

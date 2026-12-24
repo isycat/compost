@@ -29,6 +29,9 @@ use crate::{
 const DEFAULT_VIEWPORT_ITEMS: usize = 8;
 
 mod item_motion;
+mod state;
+
+pub use state::{LazyListState, VisibleItem, remember_lazy_list_state};
 
 /// Persistent state for lazy list components.
 ///
@@ -329,6 +332,7 @@ impl LazyListContent {
 /// - `controller` — optional external controller for scroll position and cache.
 /// - `viewport_controller` — optional shared controller for the actual scroll
 ///   viewport.
+/// - `state` — both controllers in one, from [`remember_lazy_list_state`].
 /// - `keep_composed_items` — retain visited item state until this list
 ///   unmounts; hidden items are unplaced, except the active focused item kept
 ///   for reveal.
@@ -363,14 +367,16 @@ pub fn lazy_column(
     scrollbar_layout: Option<ScrollBarLayout>,
     controller: Option<State<LazyListController>>,
     viewport_controller: Option<State<ScrollableController>>,
+    state: Option<LazyListState>,
     keep_composed_items: Option<bool>,
     #[prop(skip_setter)] content: Option<LazyListContent>,
 ) {
     let content = content.unwrap_or_default();
-    let controller = match controller {
+    let controller = match state.map(|state| state.list).or(controller) {
         Some(value) => value,
         None => remember(LazyListController::new),
     };
+    let viewport_controller = state.map(|state| state.viewport).or(viewport_controller);
     let scroll_controller = if let Some(controller) = viewport_controller {
         controller
     } else {
@@ -465,6 +471,7 @@ fn lazy_column_slots(parameters: State<LazyListSlotsArgs>) {
 /// - `controller` — optional external controller for scroll position and cache.
 /// - `viewport_controller` — optional shared controller for the actual scroll
 ///   viewport.
+/// - `state` — both controllers in one, from [`remember_lazy_list_state`].
 /// - `keep_composed_items` — retain visited item state until this list
 ///   unmounts; hidden items are unplaced, except the active focused item kept
 ///   for reveal.
@@ -499,14 +506,16 @@ pub fn lazy_row(
     scrollbar_layout: Option<ScrollBarLayout>,
     controller: Option<State<LazyListController>>,
     viewport_controller: Option<State<ScrollableController>>,
+    state: Option<LazyListState>,
     keep_composed_items: Option<bool>,
     #[prop(skip_setter)] content: Option<LazyListContent>,
 ) {
     let content = content.unwrap_or_default();
-    let controller = match controller {
+    let controller = match state.map(|state| state.list).or(controller) {
         Some(value) => value,
         None => remember(LazyListController::new),
     };
+    let viewport_controller = state.map(|state| state.viewport).or(viewport_controller);
     let scroll_controller = if let Some(controller) = viewport_controller {
         controller
     } else {
@@ -3124,6 +3133,42 @@ mod tests {
                 assert_eq!(viewport_extent, Px(expected_viewport));
             }
         }
+    }
+
+    #[test]
+    fn a_list_state_tells_which_items_show_and_scrolls_to_one() {
+        let mut ui = compost_ui::testing::UiTest::new().viewport(100, 100);
+        let kept = ui.state(None);
+        ui = ui.content(move || {
+            material_theme().child(move || {
+                let state = super::remember_lazy_list_state();
+                compost_ui::launch((), async move { kept.set(Some(state)) });
+                lazy_column()
+                    .state(state)
+                    .scroll_smoothing(0.0)
+                    .items(40, |_| {
+                        fixed_test_box().width(20).height(30);
+                    });
+            });
+        });
+        ui.frames(4);
+        let state = kept.get().expect("built");
+        let shown = |state: super::LazyListState| -> Vec<_> {
+            let items = state.visible_items().into_iter();
+            items.map(|item| (item.index, item.offset)).collect()
+        };
+        assert_eq!(shown(state), [(0, 0.0), (1, 30.0), (2, 60.0), (3, 90.0)]);
+
+        ui.run(|| state.scroll_to_item(20));
+        ui.frames(4);
+        assert_eq!(shown(state)[0], (20, 0.0));
+
+        let scroll = crate::md3::scrollable::ScrollState::from(state);
+        assert!(scroll.can_scroll_backward() && scroll.can_scroll_forward());
+        ui.run(|| scroll.scroll_by(1e6));
+        ui.frames(4);
+        assert_eq!(shown(state).last(), Some(&(39, 70.0)));
+        assert!(!scroll.can_scroll_forward());
     }
 
     #[test]

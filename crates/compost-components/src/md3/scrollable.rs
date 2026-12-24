@@ -6,6 +6,7 @@
 //! or `Modifier::horizontal_scroll` to display content that overflows its
 //! bounds.
 pub mod scrollbar;
+mod state;
 use std::time::Duration;
 
 use compost_foundation::{
@@ -32,6 +33,8 @@ use crate::{
     nested_scroll::{NestedScrollConnection, ScrollDelta, ScrollVelocity},
     pos_misc::is_position_inside_bounds,
 };
+
+pub use state::{ScrollState, remember_scroll_state};
 
 pub use crate::md3::scrollable::scrollbar::{
     ScrollBarController, ScrollbarDefaults, scrollbar_h, scrollbar_v,

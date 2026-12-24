@@ -206,9 +206,7 @@ impl DrawModifierNode for DropShadowNode {
     }
 }
 
-/// Draws a shadow around a shape, beneath the content and never inside the shape, so
-/// that a translucent shape does not show its own shadow.
-pub fn drop_shadow(base: Modifier, shadow: DropShadow, shape: Shape) -> Modifier {
+pub(super) fn drop_shadow(base: Modifier, shadow: DropShadow, shape: Shape) -> Modifier {
     if shadow.color.a <= 0.0 {
         return base;
     }
@@ -282,8 +280,7 @@ impl DrawModifierNode for OutlineNode {
     }
 }
 
-/// Draws a line around a shape, concentric with it, without changing its layout.
-pub fn outline(base: Modifier, outline: Outline, shape: Shape) -> Modifier {
+pub(super) fn outline(base: Modifier, outline: Outline, shape: Shape) -> Modifier {
     if outline.color.a <= 0.0 {
         return base;
     }
@@ -328,10 +325,7 @@ impl DrawModifierNode for BlurredShape {
     }
 }
 
-/// Draws what lies behind `base` within `shape`, blurred by `radius`, under the rest of it.
-///
-/// Only what was drawn before it is seen: the window's content beneath a dialog, or a page beneath a bar.
-pub fn backdrop_blur(base: Modifier, radius: Dp, shape: Shape) -> Modifier {
+pub(super) fn backdrop_blur(base: Modifier, radius: Dp, shape: Shape) -> Modifier {
     base.push_draw(BackdropBlur {
         radius,
         shape,
@@ -339,17 +333,11 @@ pub fn backdrop_blur(base: Modifier, radius: Dp, shape: Shape) -> Modifier {
     })
 }
 
-/// Keeps what is drawn up to the end of `base` as the backdrop that
-/// [`kept_backdrop_blur`] draws, whatever is laid between the two.
-///
-/// For a window's content, under a shade and a dialog that shows the content through it
-/// without the shade. One kept later takes its place.
-pub fn keep_backdrop(base: Modifier) -> Modifier {
+pub(super) fn keep_backdrop(base: Modifier) -> Modifier {
     base.push_draw(KeepBackdrop)
 }
 
-/// [`backdrop_blur`] of the backdrop as [`keep_backdrop`] kept it.
-pub fn kept_backdrop_blur(base: Modifier, radius: Dp, shape: Shape) -> Modifier {
+pub(super) fn kept_backdrop_blur(base: Modifier, radius: Dp, shape: Shape) -> Modifier {
     base.push_draw(BackdropBlur {
         radius,
         shape,
