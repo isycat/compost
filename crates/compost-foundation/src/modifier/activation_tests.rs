@@ -294,3 +294,46 @@ fn toggleable_and_selectable_publish_distinct_states_and_disable_their_actions()
         assert_eq!(value.get(), kind != 0);
     }
 }
+
+#[compost]
+fn named_press(name_first: bool) {
+    let named = crate::modifier::SemanticsArgs {
+        label: Some("Named".into()),
+        merge_descendants: true,
+        ..Default::default()
+    };
+    let press = ClickableArgs {
+        on_click: Callback::new(|| {}),
+        ..Default::default()
+    };
+    let sized = Modifier::new().size(Dp(80.0), Dp(80.0));
+    layout(Stack).modifier(if name_first {
+        sized.semantics(named).clickable(press)
+    } else {
+        sized.clickable(press).semantics(named)
+    });
+}
+
+#[test]
+fn a_name_beside_a_press_is_kept_from_either_side() {
+    for name_first in [true, false] {
+        let mut test = UiTest::new().content(move || named_press(name_first));
+        test.frame();
+        let (_, node) = node(&test, "Named", Role::Button);
+        assert!(node.supports_action(Action::Click));
+    }
+}
+
+#[test]
+fn a_press_takes_the_focus_without_an_interaction_state() {
+    let mut test = UiTest::new().content(|| named_press(true));
+    test.frame();
+    let (id, _) = node(&test, "Named", Role::Button);
+    let point = PxPosition::from_f32_xy(10.0, 10.0);
+    test.pointer_move(MOUSE_POINTER_ID, point);
+    test.pointer_press(MOUSE_POINTER_ID, point, PressKeyEventType::Left);
+    test.frame();
+    test.frame();
+    let tree = test.accessibility_snapshot().expect("published semantics");
+    assert_eq!(tree.focus, id);
+}

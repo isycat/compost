@@ -378,7 +378,8 @@ impl TextInputBuilder {
 /// - `on_value_change` — reports the applied text, selection, and IME composing range after user edits.
 /// - `on_change` — returns the text to keep after an edit. Return the proposed
 ///   text unchanged to accept it. Without a callback, edits produce empty text.
-/// - `on_submit` — called when the user submits a single-line field.
+/// - `on_submit` — called when the user submits a single-line field. Without it the
+///   Enter key goes on to what the field stands in.
 /// - `min_width` — optional minimum width.
 /// - `min_height` — optional minimum height.
 /// - `background_color` — optional background color.
@@ -1230,6 +1231,13 @@ fn handle_text_input_keyboard(
             single_line_key_behavior(args.single_line, key_event.state, &key_event.logical_key)
         {
             match behavior {
+                // With nothing to submit to, the key is for what the field stands in.
+                SingleLineKeyBehavior::Submit
+                    if args.on_submit == Callback::noop()
+                        && controller.with(|c| c.composition().is_none()) =>
+                {
+                    unused.push(key_event);
+                }
                 SingleLineKeyBehavior::Submit => {
                     if !key_event.repeat && controller.with(|c| c.composition().is_none()) {
                         controller.with(|c| *c.focus_handler()).clear_focus();
