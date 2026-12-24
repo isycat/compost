@@ -475,9 +475,7 @@ impl EventProcessor {
             // over our window. We emit HoveredFile in response; while the macOS backend
             // does that upon a drag entering, XDND doesn't have access to the actual drop
             // data until this event. For parity with other platforms, we only emit
-            // `HoveredFile` the first time, though if winit's API is later extended to
-            // supply position updates with `HoveredFile` or another event, implementing
-            // that here would be trivial.
+            // `HoveredFile` the first time, and `HoveredFileMoved` every time.
 
             let source_window = xev.data.get_long(0) as xproto::Window;
 
@@ -485,10 +483,9 @@ impl EventProcessor {
             // where `shift = mem::size_of::<c_short>() * 8`
             // Note that coordinates are in "desktop space", not "window space"
             // (in X11 parlance, they're root window coordinates)
-            // let packed_coordinates = xev.data.get_long(2);
-            // let shift = mem::size_of::<libc::c_short>() * 8;
-            // let x = packed_coordinates >> shift;
-            // let y = packed_coordinates & !(x << shift);
+            let packed_coordinates = xev.data.get_long(2);
+            let x = (packed_coordinates >> 16) as i16;
+            let y = packed_coordinates as i16;
 
             // By our own state flow, `version` should never be `None` at this point.
             let version = self.dnd.version.unwrap_or(5);
@@ -513,6 +510,15 @@ impl EventProcessor {
             }
 
             self.dnd.source_window = Some(source_window);
+            // The window's corner on the desktop.
+            if let Ok(corner) = wt.xconn.translate_coords(window, wt.root) {
+                let position = PhysicalPosition::new(
+                    f64::from(x) - f64::from(corner.dst_x),
+                    f64::from(y) - f64::from(corner.dst_y),
+                );
+                let event = WindowEvent::HoveredFileMoved(position);
+                callback(&self.target, Event::WindowEvent { window_id, event });
+            }
             if self.dnd.result.is_none() {
                 let time = if version >= 1 {
                     xev.data.get_long(3) as xproto::Timestamp

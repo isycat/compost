@@ -388,6 +388,7 @@ impl ModifierAction {
             }
             Self::Semantics(node) => node.as_ref().type_id(),
             Self::Cursor(node) => node.as_ref().type_id(),
+            Self::FileDrop(node) => node.as_ref().type_id(),
             Self::PointerPreviewInput(node)
             | Self::PointerInput(node)
             | Self::PointerFinalInput(node) => node.as_ref().type_id(),
@@ -428,6 +429,7 @@ impl ModifierAction {
                 .lifecycle(event, context),
             Self::Semantics(node) => call!(node),
             Self::Cursor(node) => call!(node),
+            Self::FileDrop(_) => {}
             Self::PointerPreviewInput(node)
             | Self::PointerInput(node)
             | Self::PointerFinalInput(node) => call!(node),

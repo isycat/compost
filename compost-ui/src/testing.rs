@@ -66,6 +66,7 @@ pub struct UiTest<'a> {
     work: crate::work::FrameWork,
     work_totals: crate::work::WorkTotals,
     frame_clock_diagnostics: crate::runtime::FrameClockDiagnostics,
+    cursor_icon: winit::window::CursorIcon,
 }
 
 impl<'a> UiTest<'a> {
@@ -100,6 +101,7 @@ impl<'a> UiTest<'a> {
             work: Default::default(),
             work_totals: Default::default(),
             frame_clock_diagnostics: Default::default(),
+            cursor_icon: Default::default(),
         }
     }
 
@@ -363,6 +365,30 @@ impl<'a> UiTest<'a> {
         );
     }
 
+    /// Carries files from the system's file manager over a window position. Name them once, as they come over the
+    /// window; later calls without files move them.
+    pub fn files_over(&mut self, files: &[&std::path::Path], position: PxPosition) {
+        let _session = self.session.enter();
+        let drag = crate::file_drag::window_file_drag();
+        files.iter().for_each(|file| drag.hover(file.to_path_buf()));
+        drag.move_to(position);
+    }
+
+    /// Lets carried files go where they are.
+    pub fn drop_files(&mut self, files: &[&std::path::Path]) {
+        let _session = self.session.enter();
+        let drag = crate::file_drag::window_file_drag();
+        files
+            .iter()
+            .for_each(|file| drag.drop_file(file.to_path_buf()));
+    }
+
+    /// Takes carried files out of the window.
+    pub fn files_left(&mut self) {
+        let _session = self.session.enter();
+        crate::file_drag::window_file_drag().leave();
+    }
+
     /// Presses a pointer button at a window position.
     pub fn pointer_press(
         &mut self,
@@ -575,6 +601,11 @@ impl<'a> UiTest<'a> {
         }
     }
 
+    /// Returns the cursor icon the last layout-only frame asked for.
+    pub fn cursor_icon(&self) -> winit::window::CursorIcon {
+        self.cursor_icon
+    }
+
     /// Returns the physical-pixel viewport.
     pub fn physical_size(&self) -> winit::dpi::PhysicalSize<u32> {
         winit::dpi::PhysicalSize::new(self.viewport.0, self.viewport.1)
@@ -690,7 +721,7 @@ impl<'a> UiTest<'a> {
                 CompostRuntime::with_mut(|runtime| {
                     let (
                         _graph,
-                        _requests,
+                        requests,
                         diagnostics,
                         _timings,
                         next_move,
@@ -714,6 +745,7 @@ impl<'a> UiTest<'a> {
                             ComputeMode::LayoutOnly
                         },
                     );
+                    self.cursor_icon = requests.cursor_icon;
                     (diagnostics, next_move, next_reveal, next_keyboard)
                 });
             frame_diagnostics.accumulate_pass(diagnostics);

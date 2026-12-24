@@ -185,6 +185,12 @@ pub enum WindowEvent {
     /// separately.
     HoveredFile(PathBuf),
 
+    /// The pointer that carries hovered files moved, to this position from the window's top-left corner.
+    ///
+    /// It is told as the files come over the window too, before or after [`HoveredFile`](Self::HoveredFile),
+    /// and once more before they are dropped. No [`CursorMoved`](Self::CursorMoved) is sent meanwhile.
+    HoveredFileMoved(PhysicalPosition<f64>),
+
     /// A file was hovered, but has exited the window.
     ///
     /// There will be a single `HoveredFileCancelled` event triggered even if multiple files were
@@ -1191,6 +1197,7 @@ mod tests {
                 with_window_event(Resized((0, 0).into()));
                 with_window_event(DroppedFile("x.txt".into()));
                 with_window_event(HoveredFile("x.txt".into()));
+                with_window_event(HoveredFileMoved((0.0, 0.0).into()));
                 with_window_event(HoveredFileCancelled);
                 with_window_event(Ime(Enabled));
                 with_window_event(CursorMoved { device_id: did, position: (0, 0).into() });

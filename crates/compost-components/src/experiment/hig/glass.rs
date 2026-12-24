@@ -108,6 +108,7 @@ impl Default for FluidGlassRenderArgs {
             opacity: 1.0,
             contrast: None,
             dark: false,
+            flat: false,
             feedback: 0.0,
         }
     }
@@ -432,6 +433,7 @@ pub fn glass(
         opacity: 1.0,
         contrast,
         dark: appearance == GlassAppearance::Dark,
+        flat: false,
         feedback: 0.0,
     };
 

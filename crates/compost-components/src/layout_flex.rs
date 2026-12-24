@@ -337,11 +337,7 @@ pub(crate) fn main_axis_offsets(
         .saturating_sub(children_total)
         .max(Px::ZERO)
         .to_f32();
-    if child_count == 1 && alignment == MainAxisAlignment::SpaceBetween {
-        (0.0, 0.0)
-    } else {
-        alignment_offsets(available_space, child_count, alignment)
-    }
+    alignment_offsets(available_space, child_count, alignment)
 }
 
 pub(crate) fn cross_axis_offset(
@@ -399,8 +395,6 @@ pub(crate) fn alignment_offsets(
         MainAxisAlignment::SpaceBetween => {
             if count > 1 {
                 (0.0, available_space / (count as f32 - 1.0))
-            } else if count == 1 {
-                (available_space / 2.0, 0.0)
             } else {
                 (0.0, 0.0)
             }

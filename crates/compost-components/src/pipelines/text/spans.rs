@@ -26,6 +26,8 @@ pub struct TextSpanStyle {
     pub background: Option<Color>,
     /// Draws a line under the characters.
     pub underline: bool,
+    /// Slants the characters, also where the font has no italics of its own.
+    pub italic: bool,
 }
 
 impl TextSpanStyle {
@@ -45,6 +47,7 @@ impl TextSpanStyle {
             letter_spacing: self.letter_spacing.or(under.letter_spacing),
             background: self.background.or(under.background),
             underline: self.underline || under.underline,
+            italic: self.italic || under.italic,
         }
     }
 
@@ -120,6 +123,9 @@ pub(crate) fn apply(
             }
             if let Some(weight) = style.font_weight {
                 styled = styled.weight(glyphon::Weight(weight.clamp(1, 1000)));
+            }
+            if style.italic {
+                styled = styled.style(glyphon::Style::Italic);
             }
             let size = style
                 .font_size

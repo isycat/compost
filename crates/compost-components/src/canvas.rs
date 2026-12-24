@@ -78,6 +78,34 @@ impl CanvasPath {
         self
     }
 
+    /// Reads the path data of an SVG, as its `d` attribute has it. `None` where nothing in it can be drawn.
+    pub fn from_svg_data(data: &str) -> Option<Self> {
+        let quoted = data.replace('&', "&amp;").replace('"', "&quot;");
+        let quoted = quoted.replace('<', "&lt;");
+        // The outline keeps lines without an area.
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><path fill="none" stroke="black" d="{quoted}"/></svg>"#
+        );
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()?;
+        let [usvg::Node::Path(path)] = tree.root().children() else {
+            return None;
+        };
+        let mut read = Self::new();
+        for segment in path.data().segments() {
+            use usvg::tiny_skia_path::PathSegment;
+            match segment {
+                PathSegment::MoveTo(to) => read.move_to([to.x, to.y]),
+                PathSegment::LineTo(to) => read.line_to([to.x, to.y]),
+                PathSegment::QuadTo(by, to) => read.quadratic_to([by.x, by.y], [to.x, to.y]),
+                PathSegment::CubicTo(a, b, to) => {
+                    read.cubic_to([a.x, a.y], [b.x, b.y], [to.x, to.y])
+                }
+                PathSegment::Close => read.close(),
+            };
+        }
+        Some(read)
+    }
+
     /// Adds a rectangle with the given corner radii, clockwise from the top left.
     pub fn add_round_rect(
         &mut self,
@@ -631,6 +659,17 @@ mod tests {
     use compost_ui::{Dp, RuntimeSession, testing::UiTest};
 
     use super::*;
+
+    #[test]
+    fn svg_path_data_reads_arcs_and_flat_lines() {
+        let round = CanvasPath::from_svg_data("M20 22a12 12 0 1 1 24 0a12 12 0 1 1 -24 0z")
+            .expect("a circle");
+        let bounds = round.0.finish().expect("a path").compute_tight_bounds();
+        let bounds = bounds.expect("bounds");
+        assert!((bounds.top() - 10.0).abs() < 0.05 && (bounds.bottom() - 34.0).abs() < 0.05);
+        assert!(CanvasPath::from_svg_data("M34 38H62M40 14V20").is_some());
+        assert!(CanvasPath::from_svg_data("\"<").is_none());
+    }
 
     fn test_gradient(scope: &DrawScope) {
         scope.draw_linear_gradient(

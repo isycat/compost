@@ -212,14 +212,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let min_dimension = min(instance.rect_size_px.x, instance.rect_size_px.y);
     let radius_pixels = instance.ripple_radius * min_dimension;
     let pixels_per_dp = instance.pixels_per_dp;
-    let material = instance.material_mode != 0u;
+    let material = instance.material_mode == 1u || instance.material_mode == 2u;
     var sample_coord = local_coord;
     if material {
         let edge_width = min(27.0 * pixels_per_dp, 0.6 * min_dimension);
         let edge_depth = min(44.0 * pixels_per_dp, 0.6 * min_dimension);
         let edge = clamp(1.0 + sd / edge_width, 0.0, 1.0);
         sample_coord -= shape_eval.yz * edge_depth * pow(edge, 3.9);
-    } else {
+    } else if instance.material_mode != 3u {
         sample_coord = custom_lens_coord(instance, centered_coord, half_size, shape_eval);
     }
     if dist_pixels > 0.0 && dist_pixels < radius_pixels {

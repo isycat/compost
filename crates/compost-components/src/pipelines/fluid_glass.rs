@@ -25,6 +25,8 @@ pub(crate) struct FluidGlassRenderArgs {
     pub(crate) opacity: f32,
     pub(crate) contrast: Option<f32>,
     pub(crate) dark: bool,
+    /// Bends nothing, and draws what lies behind as it is.
+    pub(crate) flat: bool,
     pub(crate) feedback: f32,
 }
 
@@ -39,7 +41,7 @@ impl DrawCommand for FluidGlassCommand {
             self.render.ripple_strength.unwrap_or_default().abs() * 3.0 * self.render.pixels_per_dp;
         let blur_padding = 3.0 * self.render.blur_sigma_px;
         let padding = Px((blur_padding + ripple_padding + 2.0).ceil() as i32);
-        if self.render.material_tone.is_some() {
+        if self.render.material_tone.is_some() || self.render.flat {
             Some(SampleRegion::uniform_padding_local(padding))
         } else {
             Some(SampleRegion::uniform_padding_local(padding + Px(10)))

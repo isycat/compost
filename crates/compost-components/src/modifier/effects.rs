@@ -6,7 +6,11 @@ use compost_ui::{
     PxPosition, PxSize, RenderInput, modifier::ModifierCapabilityExt,
 };
 
-use crate::pipelines::shape::command::{ShadowCutout, ShadowFalloff, ShapeCommand, SpotShadow};
+use crate::pipelines::{
+    blur::command::DualBlurCommand,
+    fluid_glass::{FluidGlassCommand, FluidGlassRenderArgs},
+    shape::command::{ShadowCutout, ShadowFalloff, ShapeCommand, SpotShadow},
+};
 
 use super::visual::shape_background_command;
 
@@ -324,6 +328,43 @@ impl DrawModifierNode for BlurredShape {
     }
 }
 
+/// Draws what lies behind `base` within `shape`, blurred by `radius`, under the rest of it.
+///
+/// Only what was drawn before it is seen: the window's content beneath a dialog, or a page beneath a bar.
+pub fn backdrop_blur(base: Modifier, radius: Dp, shape: Shape) -> Modifier {
+    base.push_draw(BackdropBlur { radius, shape })
+}
+
+#[derive(Clone, Copy)]
+struct BackdropBlur {
+    radius: Dp,
+    shape: Shape,
+}
+
+impl DrawModifierNode for BackdropBlur {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        let sigma = blur_sigma_px(self.radius);
+        if sigma > 0.0 {
+            let mut metadata = ctx.render_input.metadata_mut();
+            let fragment = metadata.fragment_mut();
+            // The kernel ends three deviations out.
+            fragment.push_compute_command(DualBlurCommand::horizontal_then_vertical(sigma * 3.0));
+            fragment.push_draw_command(FluidGlassCommand {
+                render: FluidGlassRenderArgs {
+                    tint_color: Color::TRANSPARENT,
+                    shape: self.shape,
+                    noise_amount: 0.0,
+                    border_width: Px::ZERO,
+                    blur_sigma_px: 0.0,
+                    flat: true,
+                    ..FluidGlassRenderArgs::default()
+                },
+            });
+        }
+        content.draw(ctx.render_input);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use compost_ui::{Dp, RuntimeSession, dp::set_scale_factor};
@@ -424,5 +465,31 @@ mod gradient_tests {
         assert_eq!(&pixels[center..center + 2], &[0, 0]);
         assert!((127..=128).contains(&pixels[center + 2]));
         assert_eq!(pixels[center + 3], 255);
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU adapter for backdrop readback"]
+    fn a_backdrop_blur_softens_an_edge_within_its_shape_only() {
+        let mut ui = UiTest::new()
+            .viewport(100, 100)
+            .rendered(crate::CompostComponents)
+            .content(|| {
+                boxed()
+                    .modifier(Modifier::new().fill_max_size().background(Color::BLACK))
+                    .children(|| {
+                        let half = Modifier::new().size(Dp(50.0), Dp(100.0));
+                        boxed().modifier(half.background(Color::WHITE));
+                        boxed().modifier(backdrop_blur(
+                            Modifier::new().size(Dp(100.0), Dp(50.0)),
+                            Dp(12.0),
+                            Shape::RECTANGLE,
+                        ));
+                    });
+            });
+        ui.frames(2);
+        let red = |x, y| ui.pixel(x, y)[0];
+        assert!((40..=215).contains(&red(46, 25)) && (40..=215).contains(&red(54, 25)));
+        assert!(red(2, 25) > 250 && red(97, 25) < 5);
+        assert_eq!((red(46, 75), red(54, 75)), (255, 0));
     }
 }

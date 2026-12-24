@@ -87,12 +87,16 @@ impl TextLineLimit {
 
         let single_line = constraint.single_line;
         let ellipsis = self.ellipsis.unwrap_or(single_line);
-        let height = self
-            .max_lines
-            .map(|lines| buffer.metrics().line_height * lines as f32);
-        let max_height = match (height, constraint.max_height) {
-            (Some(line_height), Some(height)) => Some(line_height.min(height)),
-            (height, constraint_height) => height.or(constraint_height),
+        let line_height = buffer.metrics().line_height;
+        // The shaper's own height limit takes a line to be as tall as its font.
+        let lines = match (self.max_lines, constraint.max_height) {
+            (Some(lines), Some(height)) => Some(lines.min(lines_within(height, line_height))),
+            (None, Some(height)) if ellipsis => Some(lines_within(height, line_height)),
+            (lines, _) => lines,
+        };
+        let max_height = match (lines, constraint.max_height) {
+            (Some(lines), Some(height)) => Some(height.min(line_height * lines as f32)),
+            (lines, height) => lines.map(|lines| line_height * lines as f32).or(height),
         };
         buffer.set_wrap(if single_line {
             glyphon::Wrap::None
@@ -104,16 +108,18 @@ impl TextLineLimit {
         } else {
             Ellipsize::End
         };
-        buffer.set_ellipsize(match (single_line, ellipsis, self.max_lines, max_height) {
-            (true, true, _, _) => cut(EllipsizeHeightLimit::Lines(1)),
-            (false, true, Some(lines), _) if height == max_height => {
-                cut(EllipsizeHeightLimit::Lines(lines))
-            }
-            (false, true, _, Some(height)) => cut(EllipsizeHeightLimit::Height(height)),
+        buffer.set_ellipsize(match (single_line, ellipsis, lines) {
+            (true, true, _) => cut(EllipsizeHeightLimit::Lines(1)),
+            (false, true, Some(lines)) => cut(EllipsizeHeightLimit::Lines(lines)),
             _ => Ellipsize::None,
         });
         buffer.set_size(constraint.max_width, max_height);
     }
+}
+
+/// How many whole lines stand within `height`, one at the least.
+fn lines_within(height: f32, line_height: f32) -> usize {
+    ((height / line_height + 0.001).floor() as usize).max(1)
 }
 
 fn ellipsize_last_paragraph(
@@ -858,7 +864,8 @@ impl TextMeasureInfo {
                             | glyphon::cosmic_text::Align::End
                     )
                 )
-        }) {
+        }) || cut_short(buffer)
+        {
             width = buffer.size().0.unwrap_or(width);
         }
         Self {
@@ -871,6 +878,19 @@ impl TextMeasureInfo {
             line_count,
         }
     }
+}
+
+/// Whether an ellipsis stands for words that had no room.
+fn cut_short(buffer: &glyphon::Buffer) -> bool {
+    let (Some(room), size) = (buffer.size().0, buffer.metrics().font_size) else {
+        return false;
+    };
+    buffer.ellipsize() != glyphon::cosmic_text::Ellipsize::None
+        && buffer.lines.iter().any(|line| {
+            let spans = line.shape_opt().map(|line| &line.spans);
+            let words = spans.into_iter().flatten().flat_map(|span| &span.words);
+            words.map(|word| word.width(size)).sum::<f32>() > room
+        })
 }
 
 type SpanColors = Option<Arc<Vec<Option<glyphon::Color>>>>;
@@ -1605,6 +1625,34 @@ mod tests {
         let runs: Vec<_> = data.layout.buffer.layout_runs().collect();
         assert_eq!(runs.len(), 3);
         assert_eq!(runs[2].text, "Third");
+    }
+
+    #[test]
+    fn cut_text_takes_its_room_and_shows_only_whole_lines() {
+        let session = compost_ui::RuntimeSession::new();
+        let _session = session.enter();
+        let mut style = MaterialTypography::default().body_large;
+        style.line_height = Some(compost_ui::Dp(20.0));
+        let words = "Several words that are far too long for the room they get here";
+        crate::fonts::prepare(words, style.font_family);
+        let limit = TextLineLimit {
+            max_lines: Some(4),
+            ellipsis: Some(true),
+            middle: false,
+        };
+        let measured = |words: &str, max_height| {
+            let room = TextConstraint {
+                max_width: Some(120.0),
+                max_height,
+                ..Default::default()
+            };
+            TextData::shape_prepared(words.into(), Color::BLACK, style.into(), room, limit)
+                .measure_info()
+                .size
+        };
+        assert_eq!(measured(words, Some(30.0)), [120, 20]);
+        assert_eq!(measured(words, Some(45.0)), [120, 40]);
+        assert!(measured("Some", Some(30.0))[0] < 120);
     }
 
     #[test]

@@ -341,6 +341,7 @@ impl PointerIndex {
                         }
                     }
                     OrderedModifierAction::Cursor(_)
+                    | OrderedModifierAction::FileDrop(_)
                     | OrderedModifierAction::PointerPreviewInput(_)
                     | OrderedModifierAction::PointerInput(_)
                     | OrderedModifierAction::PointerFinalInput(_) => {
