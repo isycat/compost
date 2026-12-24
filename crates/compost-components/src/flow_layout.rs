@@ -97,7 +97,9 @@ impl compost_ui::LayoutPolicy for FlowLayout {
         let mut sizes: SmallVec<[ComputedData; 8]> = SmallVec::with_capacity(children.len());
         for (child, weight) in children.iter().zip(&weights) {
             let size = if max_main.is_some() && weight.unwrap_or(0.0) > 0.0 {
-                child.probe(input, &child_constraint)?.size()
+                // It takes its share once the lines are made, so what it needs at the least decides
+                // which one it stands in.
+                self.axis.size(self.least_main(child, input)?, Px::ZERO)
             } else {
                 child.measure(input, &child_constraint)?.size()
             };
@@ -232,6 +234,21 @@ fn compute_metrics(
 }
 
 impl FlowLayout {
+    fn least_main(
+        &self,
+        child: &LayoutChild,
+        scope: &mut MeasureScope<'_>,
+    ) -> Result<Px, MeasurementError> {
+        match self.axis {
+            FlowAxis::Horizontal => child.min_intrinsic_width(scope, None),
+            FlowAxis::Vertical => {
+                let across = scope.parent_constraint().width().without_min();
+                let constraint = self.axis.constraint(AxisConstraint::NONE, across);
+                Ok(child.probe_intrinsic(scope, &constraint)?.height)
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn measure_weighted(
         &self,

@@ -77,6 +77,8 @@ impl TextLayoutKey {
 pub(crate) struct TextLineLimit {
     pub(crate) max_lines: Option<usize>,
     pub(crate) ellipsis: Option<bool>,
+    /// Cuts the middle out rather than the end.
+    pub(crate) middle: bool,
 }
 
 impl TextLineLimit {
@@ -97,12 +99,17 @@ impl TextLineLimit {
         } else {
             glyphon::Wrap::WordOrGlyph
         });
+        let cut = if self.middle {
+            Ellipsize::Middle
+        } else {
+            Ellipsize::End
+        };
         buffer.set_ellipsize(match (single_line, ellipsis, self.max_lines, max_height) {
-            (true, true, _, _) => Ellipsize::End(EllipsizeHeightLimit::Lines(1)),
+            (true, true, _, _) => cut(EllipsizeHeightLimit::Lines(1)),
             (false, true, Some(lines), _) if height == max_height => {
-                Ellipsize::End(EllipsizeHeightLimit::Lines(lines))
+                cut(EllipsizeHeightLimit::Lines(lines))
             }
-            (false, true, _, Some(height)) => Ellipsize::End(EllipsizeHeightLimit::Height(height)),
+            (false, true, _, Some(height)) => cut(EllipsizeHeightLimit::Height(height)),
             _ => Ellipsize::None,
         });
         buffer.set_size(constraint.max_width, max_height);
@@ -1234,6 +1241,19 @@ impl TextData {
         bottom.map_or(height, |bottom| bottom.max(0.0) as u32)
     }
 
+    /// How wide the widest part of this text is that a line may not break within.
+    pub(crate) fn widest_unbroken(&self) -> f32 {
+        let lines = self.layout.buffer.lines.iter();
+        let size = self.layout.buffer.metrics().font_size;
+        lines
+            .filter_map(|line| line.shape_opt())
+            .flat_map(|line| &line.spans)
+            .flat_map(|span| &span.words)
+            .map(|word| word.width(size))
+            .fold(0.0, f32::max)
+            .ceil()
+    }
+
     pub(crate) fn measure_info(&self) -> TextMeasureInfo {
         self.layout.measure
     }
@@ -1553,6 +1573,7 @@ mod tests {
         let limit = TextLineLimit {
             max_lines: Some(2),
             ellipsis: Some(true),
+            middle: false,
         };
         let narrow = TextConstraint {
             max_width: Some(240.0),

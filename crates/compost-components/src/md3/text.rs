@@ -64,6 +64,8 @@ pub enum TextOverflow {
     Clip,
     /// Shape an ellipsis at the end of the last available line.
     Ellipsis,
+    /// Shape an ellipsis in the middle, so both ends of a path or a file's name stay.
+    MiddleEllipsis,
 }
 
 /// # text
@@ -198,7 +200,8 @@ pub fn text(
         single_line: single_line.unwrap_or(false),
         line_limit: TextLineLimit {
             max_lines: max_lines.map(|lines| lines.max(1)),
-            ellipsis: overflow.map(|mode| mode == TextOverflow::Ellipsis),
+            ellipsis: overflow.map(|mode| mode != TextOverflow::Clip),
+            middle: overflow == Some(TextOverflow::MiddleEllipsis),
         },
         style: TextStyle {
             font_size: size,
@@ -388,9 +391,15 @@ impl compost_ui::LayoutPolicy for TextLayout {
             },
             input.parent_constraint().width().min,
         );
+        let mut width = Px::from(info.size[0]);
+        if input.is_min_intrinsic_width()
+            && let Some(cached) = &*self.shaped.lock()
+        {
+            width = Px::from_f32(cached.data.widest_unbroken());
+        }
 
         Ok(LayoutResult::new(ComputedData {
-            width: input.parent_constraint().width().clamp(info.size[0].into()),
+            width: input.parent_constraint().width().clamp(width),
             height: input
                 .parent_constraint()
                 .height()

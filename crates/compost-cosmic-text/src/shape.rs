@@ -938,6 +938,38 @@ impl ShapeWord {
         self.glyphs = glyphs;
     }
 
+    /// Parts a word at the ends of `pieces`, except where a cluster reaches across one.
+    fn part(
+        mut self,
+        pieces: &mut Vec<Range<usize>>,
+        spare: &mut Vec<Self>,
+        words: &mut Vec<Self>,
+    ) {
+        if pieces.len() < 2 {
+            pieces.clear();
+            words.push(self);
+            return;
+        }
+        let glyphs = mem::take(&mut self.glyphs);
+        spare.push(self);
+        let crossed: HashSet<usize> = (glyphs.iter())
+            .flat_map(|glyph| glyph.start + 1..glyph.end)
+            .collect();
+        pieces.retain(|piece| !crossed.contains(&piece.end));
+        let first = words.len();
+        for _ in pieces.iter() {
+            let mut word = spare.pop().unwrap_or_else(Self::empty);
+            word.blank = false;
+            word.glyphs.clear();
+            words.push(word);
+        }
+        for glyph in glyphs {
+            let at = pieces.partition_point(|piece| piece.end <= glyph.start);
+            words[first + at].glyphs.push(glyph);
+        }
+        pieces.clear();
+    }
+
     /// Get the width of the [`ShapeWord`] in pixels, using the [`ShapeGlyph::width`] function.
     pub fn width(&self, font_size: f32) -> f32 {
         let mut width = 0.0;
@@ -1024,6 +1056,7 @@ impl ShapeSpan {
             cached_words.extend(words.drain(..).rev());
         }
 
+        let mut pieces = Vec::new();
         let mut start_word = 0;
         for (end_lb, _) in unicode_linebreak::linebreaks(span) {
             // Check if this break opportunity splits a likely ligature (e.g. "|>" or "!=")
@@ -1108,17 +1141,26 @@ impl ShapeSpan {
                 }
             }
             if start_word < start_lb {
+                pieces.push((span_range.start + start_word)..(span_range.start + start_lb));
+            }
+            // A line may also break where no space stands, as after a slash. Fonts kern and join
+            // across such a place, so what has no space in it is shaped as one and parted after.
+            if start_lb < end_lb || end_lb == span.len() {
                 let mut word = cached_words.pop().unwrap_or_else(ShapeWord::empty);
-                word.build(
-                    font_system,
-                    line,
-                    attrs_list,
-                    (span_range.start + start_word)..(span_range.start + start_lb),
-                    level,
-                    false,
-                    shaping,
-                );
-                words.push(word);
+                if let (Some(first), Some(last)) = (pieces.first(), pieces.last()) {
+                    word.build(
+                        font_system,
+                        line,
+                        attrs_list,
+                        first.start..last.end,
+                        level,
+                        false,
+                        shaping,
+                    );
+                    word.part(&mut pieces, &mut cached_words, &mut words);
+                } else {
+                    cached_words.push(word);
+                }
             }
             if start_lb < end_lb {
                 for (i, c) in span[start_lb..end_lb].char_indices() {

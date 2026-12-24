@@ -56,10 +56,10 @@ impl LayoutPolicy for FlexLayout {
             return self.measure_min_intrinsic_row_height(input);
         }
         if self.axis == FlexAxis::Horizontal
-            && input.is_max_intrinsic_width()
+            && (input.is_max_intrinsic_width() || input.is_min_intrinsic_width())
             && input.parent_constraint().width().max.is_none()
         {
-            return self.measure_max_intrinsic_row_width(input);
+            return self.measure_intrinsic_row_width(input);
         }
         let children = input.children();
         let parent = input.parent_constraint();
@@ -192,7 +192,7 @@ impl LayoutPolicy for FlexLayout {
 }
 
 impl FlexLayout {
-    fn measure_max_intrinsic_row_width(
+    fn measure_intrinsic_row_width(
         &self,
         input: &mut MeasureScope<'_>,
     ) -> Result<LayoutResult, MeasurementError> {

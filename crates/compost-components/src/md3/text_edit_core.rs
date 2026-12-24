@@ -2029,6 +2029,7 @@ impl TextEditorController {
         &mut self,
         constraint: &TextConstraint,
         display: Option<TransformedText>,
+        least: bool,
     ) -> ComputedData {
         let raw;
         let spans = display.as_ref().map_or(&[][..], |display| &display.spans);
@@ -2052,12 +2053,16 @@ impl TextEditorController {
             spans,
         );
         let text_data = TextData::from_buffer(buffer);
-        let size = measured_editor_size(
+        let mut size = measured_editor_size(
             &text_data,
             constraint,
             self.single_line(),
             self.text_style(),
         );
+        if least {
+            size.width = Px::from_f32(text_data.widest_unbroken());
+            return size;
+        }
         self.intrinsic_size_cache = Some((
             TextLayoutCacheKey::new(self.text_layout_version(), constraint),
             size,
@@ -3792,7 +3797,8 @@ fn measured_editor_size(
     let height = constraint
         .max_height
         .map_or(height, |max| height.min(Px::from_f32(max).abs()));
-    let width = Px::from(width) + cursor_width();
+    // The caret has no room of its own: at the end of the text it stands back inside it.
+    let width = Px::from(width);
     let width = if single_line {
         constraint
             .max_width
@@ -3839,12 +3845,14 @@ impl compost_ui::LayoutPolicy for TextEditLayout {
             ..Default::default()
         };
         if input.is_intrinsic() {
+            let least = input.is_min_intrinsic_width();
             let cached = self
                 .controller
-                .with(|controller| controller.cached_intrinsic_size(&text_constraint));
+                .with(|controller| controller.cached_intrinsic_size(&text_constraint))
+                .filter(|_| !least);
             let size = cached.unwrap_or_else(|| {
                 self.controller.with_mut(|controller| {
-                    controller.measure_intrinsic_size(&text_constraint, display)
+                    controller.measure_intrinsic_size(&text_constraint, display, least)
                 })
             });
             return Ok(result.with_size(size));
@@ -4198,8 +4206,6 @@ mod tests {
 
             use crate::md3::theme::TextStyle;
 
-            use super::super::cursor_width;
-
             let probe = Probe::default();
             let output = probe.clone();
             let mut session = UiTest::new()
@@ -4253,7 +4259,7 @@ mod tests {
             session.frames(3);
             assert_eq!(
                 probe.size.get().unwrap().width,
-                cursor_width(),
+                Px::ZERO,
                 "intrinsic sizing must use transformed display text"
             );
         }

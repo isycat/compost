@@ -189,6 +189,20 @@ impl LayoutChild {
         Ok(self.query(scope, &constraint, ChildQuery::MaxWidth)?.width)
     }
 
+    /// Asks the least width this child needs, with its text broken wherever it may be, without
+    /// publishing layout or placements.
+    pub fn min_intrinsic_width(
+        &self,
+        scope: &mut MeasureScope<'_>,
+        height: Option<Px>,
+    ) -> Result<Px, MeasurementError> {
+        let constraint = Constraint::new(
+            crate::AxisConstraint::NONE,
+            crate::AxisConstraint::new(Px::ZERO, height),
+        );
+        Ok(self.query(scope, &constraint, ChildQuery::MinWidth)?.width)
+    }
+
     fn query(
         &self,
         scope: &mut MeasureScope<'_>,
@@ -395,6 +409,15 @@ impl<'a> MeasureScope<'a> {
     pub fn is_min_intrinsic_height(&self) -> bool {
         self.layout_ctx
             .is_some_and(|context| context.query == ChildQuery::MinHeight)
+    }
+
+    /// Returns whether this pass is asking the least width the content needs.
+    ///
+    /// Nothing limits the width it is asked under, so a policy that only passes the question on
+    /// needs nothing of its own for it.
+    pub fn is_min_intrinsic_width(&self) -> bool {
+        self.layout_ctx
+            .is_some_and(|context| context.query == ChildQuery::MinWidth)
     }
 
     /// Returns whether this pass is asking how wide the content is where nothing limits it.

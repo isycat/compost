@@ -184,6 +184,8 @@ pub(crate) enum ChildQuery {
     Natural,
     /// The least height the content needs at a width.
     MinHeight,
+    /// The least width the content needs, its text broken wherever it may be.
+    MinWidth,
     /// The width the content takes where nothing limits it.
     MaxWidth,
 }

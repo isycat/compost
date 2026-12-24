@@ -3,7 +3,8 @@
 use std::{cell::RefCell, rc::Rc};
 
 use compost_ui::{
-    CallbackWith, Color, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
+    CallbackWith, Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
+    Px, PxPosition, PxSize,
     compost, modifier::ModifierCapabilityExt as _,
 };
 use tiny_skia::{FilterQuality, Path, PathBuilder, Pixmap, PixmapPaint, Transform};
@@ -176,6 +177,7 @@ impl CanvasBitmap {
 }
 
 /// The measured drawing surface and its current transform.
+#[derive(Clone)]
 pub struct DrawScope {
     surface: Rc<RefCell<Surface>>,
     transform: Transform,
@@ -210,6 +212,41 @@ impl DrawScope {
             pivot[0] * (1. - x),
             pivot[1] * (1. - y),
         ))
+    }
+
+    /// Draws what `content` does only inside `path`.
+    pub fn clipped(&self, path: &CanvasPath, content: impl FnOnce(&Self)) {
+        let Some(path) = path.0.clone().finish() else {
+            return;
+        };
+        let size = self.surface.borrow().size();
+        let (Some(layer), Some(mut mask)) = (
+            Surface::new(size.width(), size.height()),
+            tiny_skia::Mask::new(size.width(), size.height()),
+        ) else {
+            return;
+        };
+        mask.fill_path(&path, tiny_skia::FillRule::Winding, true, self.transform);
+        let layer = Rc::new(RefCell::new(layer));
+        content(&Self {
+            surface: Rc::clone(&layer),
+            transform: self.transform,
+            width: self.width,
+            height: self.height,
+        });
+        if let (Some(layer), Some(surface)) = (
+            layer.borrow_mut().raster(),
+            self.surface.borrow_mut().raster(),
+        ) {
+            surface.draw_pixmap(
+                0,
+                0,
+                layer.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                Some(&mask),
+            );
+        }
     }
 
     fn paint(&self, bitmap: &Pixmap, local: Transform) {
@@ -439,6 +476,21 @@ impl DrawScope {
 
     /// Fills the drawing bounds with a clamped linear gradient in local pixel coordinates.
     pub fn draw_linear_gradient(&self, start: [f32; 2], end: [f32; 2], stops: &[(f32, Color)]) {
+        self.draw_gradient(false, start, end, stops);
+    }
+
+    /// Fills the drawing bounds with a clamped gradient that spreads `radius` pixels round `center`.
+    pub fn draw_radial_gradient(&self, center: [f32; 2], radius: f32, stops: &[(f32, Color)]) {
+        self.draw_gradient(true, center, [center[0] + radius, center[1]], stops);
+    }
+
+    fn draw_gradient(
+        &self,
+        radial: bool,
+        start: [f32; 2],
+        end: [f32; 2],
+        stops: &[(f32, Color)],
+    ) {
         let Some(rect) = tiny_skia::Rect::from_xywh(0., 0., self.width, self.height) else {
             return;
         };
@@ -453,6 +505,7 @@ impl DrawScope {
             })
             .collect();
         self.surface.borrow_mut().draw_gradient(Gradient {
+            radial,
             start,
             end,
             stops,
@@ -487,7 +540,11 @@ impl DrawScope {
 }
 
 #[derive(Clone, PartialEq)]
-struct CanvasDraw(CallbackWith<DrawScope>);
+struct CanvasDraw {
+    draws: CallbackWith<DrawScope>,
+    /// How far past the bounds it may draw.
+    reach: Dp,
+}
 
 impl DrawModifierNode for CanvasDraw {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
@@ -495,15 +552,19 @@ impl DrawModifierNode for CanvasDraw {
         if let Some(size) = input.metadata_mut().computed_data() {
             let w = size.width.positive();
             let h = size.height.positive();
-            if let Some(surface) = Surface::new(w, h) {
+            let reach = self.reach.to_px().positive();
+            if let Some(surface) = Surface::new(w + reach * 2, h + reach * 2) {
                 let surface = Rc::new(RefCell::new(surface));
-                self.0.call(DrawScope {
+                self.draws.call(DrawScope {
                     surface: Rc::clone(&surface),
-                    transform: Transform::identity(),
+                    transform: Transform::from_translate(reach as f32, reach as f32),
                     width: w as f32,
                     height: h as f32,
                 });
-                let glyphs = surface.borrow().distance_glyphs();
+                let glyphs = surface
+                    .borrow()
+                    .distance_glyphs()
+                    .filter(|_| reach == 0);
                 if let Some(glyphs) = glyphs {
                     for command in glyphs {
                         input
@@ -512,15 +573,24 @@ impl DrawModifierNode for CanvasDraw {
                             .push_draw_command(command);
                     }
                 } else if let Some(data) = surface.borrow_mut().finish() {
-                    input
-                        .metadata_mut()
-                        .fragment_mut()
-                        .push_draw_command(ImageCommand {
-                            data,
-                            opacity: 1.,
-                            filter_quality: crate::image::FilterQuality::Low,
-                            tint: None,
-                        });
+                    let mut metadata = input.metadata_mut();
+                    let fragment = metadata.fragment_mut();
+                    let index = fragment.push_draw_command(ImageCommand {
+                        data,
+                        opacity: 1.,
+                        filter_quality: crate::image::FilterQuality::Low,
+                        tint: None,
+                    });
+                    if reach > 0
+                        && let Some(op) = fragment.ops_mut().get_mut(index as usize)
+                    {
+                        let out = Px(-(reach as i32));
+                        op.position_override = Some(PxPosition::new(out, out));
+                        op.size_override = Some(PxSize::new(
+                            Px((w + reach * 2) as i32),
+                            Px((h + reach * 2) as i32),
+                        ));
+                    }
                 }
             }
         }
@@ -531,7 +601,20 @@ impl DrawModifierNode for CanvasDraw {
 /// Draws behind the wrapped content in local pixel coordinates.
 /// State read by the callback invalidates paint.
 pub fn draw_behind(modifier: Modifier, on_draw: impl Into<CallbackWith<DrawScope>>) -> Modifier {
-    modifier.push_draw(CanvasDraw(on_draw.into()))
+    draw_behind_reaching(modifier, Dp::ZERO, on_draw)
+}
+
+/// [`draw_behind`] for a drawing that comes up to `reach` out of the bounds at each side. The scope's origin and size
+/// stay those of the bounds.
+pub fn draw_behind_reaching(
+    modifier: Modifier,
+    reach: Dp,
+    on_draw: impl Into<CallbackWith<DrawScope>>,
+) -> Modifier {
+    modifier.push_draw(CanvasDraw {
+        draws: on_draw.into(),
+        reach,
+    })
 }
 
 /// Draws into the space assigned by the modifier. State read by the callback invalidates paint.
