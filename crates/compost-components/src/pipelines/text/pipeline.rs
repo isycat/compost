@@ -745,7 +745,9 @@ impl ShapedText {
                 let mut ascent = f32::NEG_INFINITY;
                 let mut descent = f32::NEG_INFINITY;
                 let mut include = |above: f32, below: f32| {
-                    let leading = (line_height - above - below) * 0.5;
+                    // A face that rounds down shares out the height it gave up as well.
+                    let natural = (above + below).min((above + below).round());
+                    let leading = (line_height - natural) * 0.5;
                     ascent = ascent.max(if trim_outer && index == 0 {
                         above
                     } else {
@@ -765,7 +767,7 @@ impl ShapedText {
                     });
                     include(above, below);
                 }
-                let (height, baseline) = if empty {
+                let (height, baseline, drawn) = if empty {
                     let (above, below) = default_extents.unwrap_or((format.font_size, 0.0));
                     let natural = (above + below).round().max(1.0);
                     let height = if trim_outer {
@@ -773,10 +775,12 @@ impl ShapedText {
                     } else {
                         natural.max(line_height)
                     };
-                    (height, above * height / natural)
+                    let baseline = above * height / natural;
+                    (height, baseline, baseline)
                 } else {
+                    // The line's rounded height moves the baseline it reports, not where its glyphs stand.
                     let height = (ascent + descent).round().max(0.0);
-                    (height, height - descent)
+                    (height, height - descent, ascent)
                 };
                 if index == 0 {
                     self.measure.first_baseline = baseline;
@@ -784,7 +788,7 @@ impl ShapedText {
                 self.measure.last_baseline = top + baseline;
                 top += height;
                 index += 1;
-                Some((height, baseline))
+                Some((height, drawn))
             });
         }
         self.measure.size[1] = top.ceil() as u32;
@@ -1415,7 +1419,7 @@ mod tests {
         assert_eq!(empty.first_baseline, 15.203125);
         let two = shape(&mut fonts, "FIRE\nWATER");
         assert_eq!(two.size[1], 28);
-        assert_eq!(two.first_baseline, 15.6015625);
+        assert_eq!(two.first_baseline, 15.5);
         assert_eq!(two.last_baseline, 24.0);
     }
 
@@ -1437,10 +1441,10 @@ mod tests {
             TextLineLimit::default(),
         );
         assert_eq!(layout.measure.size[1], 44);
-        assert_eq!(layout.measure.first_baseline, 15.6015625);
+        assert_eq!(layout.measure.first_baseline, 15.5);
         assert_eq!(layout.measure.last_baseline, 40.0);
         let runs: Vec<_> = layout.buffer.layout_runs().collect();
-        assert_eq!((runs[0].line_y, runs[1].line_y), (15.6015625, 40.0));
+        assert_eq!((runs[0].line_y, runs[1].line_y), (15.203125, 39.703125));
         assert_eq!((runs[0].line_height, runs[1].line_height), (22.0, 22.0));
     }
 
