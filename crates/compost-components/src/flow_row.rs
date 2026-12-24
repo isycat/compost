@@ -240,4 +240,34 @@ mod tests {
         layout.node("stretch_1").rect(35, 0, 25, 20);
         layout.node("stretch_2").rect(0, 24, 20, 12);
     }
+
+    #[compost]
+    fn short_case() {
+        flow_row()
+            .modifier(Modifier::new().size(Dp(60.0), Dp(30.0)))
+            .line_spacing(Dp(4.0))
+            .children(|| {
+                for (tag, height) in [("fits", 20.0), ("too_high", 12.0), ("after", 2.0)] {
+                    compost_ui::key(tag, || {
+                        sized_test_box()
+                            .tag(tag.to_owned())
+                            .width(Dp(40.0))
+                            .height(Dp(height));
+                    });
+                }
+            });
+    }
+
+    #[test]
+    fn what_the_room_has_no_height_for_is_left_out() {
+        let mut ui = compost_ui::testing::UiTest::new()
+            .viewport(100, 100)
+            .content(short_case);
+        ui.frame();
+        let shown: Vec<_> = (ui.inspect_components().nodes().iter())
+            .filter(|node| node.layout_coordinates().is_some())
+            .filter_map(|node| node.semantics()?.key.clone())
+            .collect();
+        assert_eq!(shown, ["fits"]);
+    }
 }
