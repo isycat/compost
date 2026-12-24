@@ -506,6 +506,7 @@ fn build_editor_args(
         style: args.style,
         single_line: matches!(args.line_limit, TextFieldLineLimit::SingleLine),
         show_scrollbar: args.show_scrollbar,
+        leave_on_press_outside: true,
         input_transform,
         display_transform,
         controller: None,

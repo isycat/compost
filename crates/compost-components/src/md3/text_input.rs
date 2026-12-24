@@ -287,6 +287,8 @@ pub(crate) struct TextInputProps {
     /// Text does not wrap and scrolls horizontally.
     pub single_line: bool,
     pub show_scrollbar: bool,
+    /// Whether a press outside the field leaves it.
+    pub leave_on_press_outside: bool,
     /// Optional transform applied to text changes before on_change.
     pub input_transform: Option<CallbackWith<String, String>>,
     /// Optional transform applied only for display.
@@ -334,6 +336,7 @@ impl Default for TextInputProps {
             style: None,
             single_line: false,
             show_scrollbar: false,
+            leave_on_press_outside: true,
             input_transform: None,
             display_transform: None,
             controller: None,
@@ -405,6 +408,8 @@ impl TextInputBuilder {
 ///   selection state.
 /// - `show_scrollbar` — reserve space for a draggable scrollbar, shown only
 ///   on overflow: horizontal for single-line input, vertical otherwise.
+/// - `leave_on_press_outside` — whether a press outside the field takes the focus
+///   from it, as it does by default.
 ///
 /// ## Examples
 /// ```rust
@@ -451,6 +456,7 @@ pub fn text_input(
     style: Option<TextStyle>,
     single_line: Option<bool>,
     show_scrollbar: Option<bool>,
+    leave_on_press_outside: Option<bool>,
     input_transform: Option<CallbackWith<String, String>>,
     display_transform: Option<DisplayTransform>,
     controller: Option<State<TextInputController>>,
@@ -533,6 +539,7 @@ pub fn text_input(
         }),
         single_line,
         show_scrollbar: show_scrollbar.unwrap_or(false),
+        leave_on_press_outside: leave_on_press_outside.unwrap_or(true),
         input_transform,
         display_transform,
         controller,
@@ -566,7 +573,7 @@ pub fn text_input(
                 compost_ui::FocusProperties::new()
                     .can_focus(editor_args.enabled)
                     .can_request_focus(editor_args.enabled)
-                    .clear_on_pointer_outside(true),
+                    .clear_on_pointer_outside(editor_args.leave_on_press_outside),
             ),
         editor_args.clone(),
         controller,
@@ -634,7 +641,7 @@ fn text_input_editor(props: TextInputProps) {
                     compost_ui::FocusProperties::new()
                         .can_focus(editor_args.enabled)
                         .can_request_focus(editor_args.enabled)
-                        .clear_on_pointer_outside(true),
+                        .clear_on_pointer_outside(editor_args.leave_on_press_outside),
                 ),
         ),
         editor_args.clone(),
