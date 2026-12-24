@@ -23,7 +23,7 @@ use crate::{
         shape::command::ShapeCommand,
         text::{
             command::{TextCommand, TextConstraint},
-            pipeline::{TextData, color_to_glyphon, shaping_fonts},
+            pipeline::{TextData, color_to_glyphon, font_features, shaping_fonts},
             spans::{self, TextSpan},
         },
     },
@@ -3831,6 +3831,12 @@ fn editor_font_attrs(style: TextStyle) -> glyphon::Attrs<'static> {
             glyphon::fontdb::Family::Name,
         ))
         .weight(glyphon::Weight(style.font_weight.clamp(1, 1000)))
+        .style(if style.italic {
+            glyphon::Style::Italic
+        } else {
+            glyphon::Style::Normal
+        })
+        .font_features(font_features(style.font_features))
         .letter_spacing(if style.font_size.0 > 0.0 {
             (style.letter_spacing.0 / style.font_size.0) as f32
         } else {

@@ -92,6 +92,11 @@ pub struct TextStyle {
     /// Optional name or generic family such as `"monospace"`.
     /// `None` uses the default sans-serif family.
     pub font_family: Option<&'static str>,
+    /// Slants the text, also where the font has no italics of its own.
+    pub italic: bool,
+    /// The font's OpenType features to use, such as `"tnum"` for digits of one width. Each is
+    /// four letters, parted by commas; one followed by 0 is turned off.
+    pub font_features: Option<&'static str>,
 }
 
 impl From<TextStyle> for TextFormat {
@@ -103,6 +108,8 @@ impl From<TextStyle> for TextFormat {
             style.letter_spacing,
             style.font_family,
         )
+        .with_italic(style.italic)
+        .with_features(style.font_features)
     }
 }
 
@@ -114,6 +121,8 @@ impl Default for TextStyle {
             font_weight: 400,
             letter_spacing: Dp(0.0),
             font_family: None,
+            italic: false,
+            font_features: None,
         }
     }
 }
@@ -162,6 +171,8 @@ impl Default for MaterialTypography {
                 font_weight: 400,
                 letter_spacing: Dp(-0.2),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             display_medium: TextStyle {
                 font_size: Dp(45.0),
@@ -169,6 +180,8 @@ impl Default for MaterialTypography {
                 font_weight: 400,
                 letter_spacing: Dp(0.0),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             display_small: TextStyle {
                 font_size: Dp(36.0),
@@ -176,6 +189,8 @@ impl Default for MaterialTypography {
                 font_weight: 400,
                 letter_spacing: Dp(0.0),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             headline_large: TextStyle {
                 font_size: Dp(32.0),
@@ -183,6 +198,8 @@ impl Default for MaterialTypography {
                 font_weight: 400,
                 letter_spacing: Dp(0.0),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             headline_medium: TextStyle {
                 font_size: Dp(28.0),
@@ -190,6 +207,8 @@ impl Default for MaterialTypography {
                 font_weight: 400,
                 letter_spacing: Dp(0.0),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             headline_small: TextStyle {
                 font_size: Dp(24.0),
@@ -197,6 +216,8 @@ impl Default for MaterialTypography {
                 font_weight: 400,
                 letter_spacing: Dp(0.0),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             title_large: TextStyle {
                 font_size: Dp(22.0),
@@ -204,6 +225,8 @@ impl Default for MaterialTypography {
                 font_weight: 400,
                 letter_spacing: Dp(0.0),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             title_medium: TextStyle {
                 font_size: Dp(16.0),
@@ -211,6 +234,8 @@ impl Default for MaterialTypography {
                 font_weight: 500,
                 letter_spacing: Dp(0.2),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             title_small: TextStyle {
                 font_size: Dp(14.0),
@@ -218,6 +243,8 @@ impl Default for MaterialTypography {
                 font_weight: 500,
                 letter_spacing: Dp(0.1),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             body_large: TextStyle {
                 font_size: Dp(16.0),
@@ -225,6 +252,8 @@ impl Default for MaterialTypography {
                 font_weight: 400,
                 letter_spacing: Dp(0.5),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             body_medium: TextStyle {
                 font_size: Dp(14.0),
@@ -232,6 +261,8 @@ impl Default for MaterialTypography {
                 font_weight: 400,
                 letter_spacing: Dp(0.2),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             body_small: TextStyle {
                 font_size: Dp(12.0),
@@ -239,6 +270,8 @@ impl Default for MaterialTypography {
                 font_weight: 400,
                 letter_spacing: Dp(0.4),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             label_large: TextStyle {
                 font_size: Dp(14.0),
@@ -246,6 +279,8 @@ impl Default for MaterialTypography {
                 font_weight: 500,
                 letter_spacing: Dp(0.1),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             label_medium: TextStyle {
                 font_size: Dp(12.0),
@@ -253,6 +288,8 @@ impl Default for MaterialTypography {
                 font_weight: 500,
                 letter_spacing: Dp(0.5),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
             label_small: TextStyle {
                 font_size: Dp(11.0),
@@ -260,6 +297,8 @@ impl Default for MaterialTypography {
                 font_weight: 500,
                 letter_spacing: Dp(0.5),
                 font_family: None,
+                italic: false,
+                font_features: None,
             },
         }
     }

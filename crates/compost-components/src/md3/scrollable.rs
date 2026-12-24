@@ -987,8 +987,13 @@ impl BuildModifierNode for ScrollBuild {
             context.launch(run_scroll_frames(controller, DEFAULT_SCROLL_SMOOTHING));
         }
         let nested_scroll_connection = context.nested_scroll_parent();
+        let brings = NestedScrollConnection::new()
+            .with_parent(nested_scroll_connection.clone())
+            .with_bring_into_view_handler(compost_ui::CallbackWith::new(move |bounds| {
+                bring_into_view(controller, bounds, vertical, horizontal)
+            }));
         let modifier = apply_scrollable_viewport_input_modifier(ScrollableViewportInputArgs {
-            base: Modifier::new(),
+            base: Modifier::new().nested_scroll(brings),
             controller,
             vertical,
             horizontal,
@@ -2099,6 +2104,42 @@ fn apply_scrollable_focus_reveal_modifier(
         controller.with_mut(|c| c.set_motion_position(constrained_position));
         true
     })
+}
+
+/// Glides no further than it takes for `bounds` to be seen, and returns where they lie then.
+fn bring_into_view(
+    controller: State<ScrollableController>,
+    bounds: compost_ui::FloatRect,
+    vertical: bool,
+    horizontal: bool,
+) -> compost_ui::FloatRect {
+    let Some(viewport) = controller.with(|now| now.selection_viewport) else {
+        return bounds;
+    };
+    let mut local = viewport.local_to_window.inverse_rect(bounds);
+    let by = |start: f32, length: f32, room: f32, scrolls: bool| {
+        let over = start + length - room;
+        if !scrolls || (start >= 0.0 && over <= 0.0) || (start < 0.0 && over > 0.0) {
+            0.0
+        } else if start.abs() < over.abs() {
+            start
+        } else {
+            over
+        }
+    };
+    let room = viewport.local_size;
+    let x = by(local.x, local.width, room.width.to_f32(), horizontal);
+    let y = by(local.y, local.height, room.height.to_f32(), vertical);
+    if x == 0.0 && y == 0.0 {
+        return bounds;
+    }
+    controller.with_mut(|now| {
+        let at = now.child_position();
+        now.animate_scroll_to(PxPosition::from_f32_xy(at.x - x, at.y - y));
+    });
+    local.x -= x;
+    local.y -= y;
+    viewport.local_to_window.map_rect(local)
 }
 
 fn reveal_axis_position(

@@ -298,6 +298,21 @@ pub trait ParentDataModifierNode: Any {
     }
 }
 
+/// Parent data for where a node is drawn among its siblings: over those with a lower
+/// index, and those with the same one before it. The pointer goes to them in that order too.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ZIndex(pub f32);
+
+impl ZIndex {
+    /// A number in the same order.
+    pub(crate) fn order(self) -> usize {
+        // Adding zero makes one of the two zeros.
+        let bits = (self.0 + 0.0).to_bits();
+        let sign = 1 << 31;
+        (if bits & sign == 0 { bits | sign } else { !bits }) as usize
+    }
+}
+
 struct ParentValue<T>(T);
 
 impl<T: Clone + PartialEq + 'static> ParentDataModifierNode for ParentValue<T> {

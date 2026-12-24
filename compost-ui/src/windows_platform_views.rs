@@ -295,6 +295,7 @@ fn windows_placement(
         coordinates: LayoutCoordinates {
             local_size: placement.geometry.local_size,
             local_to_window: placement.geometry.local_to_window,
+            parent: None,
         },
         visible_bounds,
     })

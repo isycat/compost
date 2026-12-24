@@ -388,6 +388,21 @@ pub(crate) fn sibling_index(id: NodeId, tree: &ComponentNodeTree) -> usize {
     )
 }
 
+/// Where a node is drawn among the children of its layout.
+pub(super) fn z_index(node: &ComponentNode) -> crate::modifier::ZIndex {
+    node.modifier.parent_data().unwrap_or_default()
+}
+
+/// The children of a layout from the one drawn first to the one drawn last.
+pub(super) fn stacked_children(node_id: NodeId, tree: &ComponentNodeTree) -> SmallVec<[NodeId; 4]> {
+    let mut children = SmallVec::from_slice(&direct_layout_children(node_id, tree));
+    let at = |id: &NodeId| z_index(tree[*id].get()).order();
+    if children.iter().any(|id| at(id) != at(&children[0])) {
+        children.sort_by_cached_key(at);
+    }
+    children
+}
+
 #[derive(Clone)]
 pub(crate) enum LayoutChildren {
     Empty,

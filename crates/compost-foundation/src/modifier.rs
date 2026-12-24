@@ -70,6 +70,10 @@ pub trait ModifierExt {
     /// Offsets the content without affecting layout size.
     fn offset(self, x: Dp, y: Dp) -> Modifier;
 
+    /// Draws this node over the siblings with a lower index, and over those with the same
+    /// one before it, and offers it the pointer first. It is 0 unless said otherwise.
+    fn z_index(self, z_index: f32) -> Modifier;
+
     /// Multiplies the opacity of the subtree by `alpha`.
     fn alpha(self, alpha: f32) -> Modifier;
 
@@ -266,6 +270,10 @@ impl ModifierExt for Modifier {
 
     fn offset(self, x: Dp, y: Dp) -> Modifier {
         self.push_placement(OffsetModifierNode { x, y })
+    }
+
+    fn z_index(self, z_index: f32) -> Modifier {
+        self.push_parent_value(compost_ui::modifier::ZIndex(z_index))
     }
 
     fn alpha(self, alpha: f32) -> Modifier {

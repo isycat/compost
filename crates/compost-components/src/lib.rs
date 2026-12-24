@@ -52,6 +52,7 @@
 pub mod animated_visibility;
 pub mod animation;
 pub mod boxed;
+pub mod bring_into_view;
 pub mod canvas;
 pub mod column;
 pub mod experiment;

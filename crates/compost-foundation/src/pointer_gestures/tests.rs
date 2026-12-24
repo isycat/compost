@@ -672,3 +672,52 @@ fn a_detector_hears_the_pointer_come_and_go_once_each() {
     }
     assert_eq!(*told.borrow(), ["enter", "exit", "enter"]);
 }
+
+#[compost_ui::compost]
+fn stacked_one(z: f32, on_click: compost_ui::Callback) {
+    layout(Stack).modifier(
+        Modifier::new()
+            .size(Dp(40.0), Dp(40.0))
+            .z_index(z)
+            .clickable(crate::modifier::ClickableArgs {
+                on_click,
+                ..Default::default()
+            }),
+    );
+}
+
+#[compost_ui::compost]
+fn stacked_fixture(
+    z: compost_ui::State<f32>,
+    #[prop(skip_eq)] told: Rc<RefCell<Vec<&'static str>>>,
+) {
+    let told = told.clone();
+    layout(Stack).child(move || {
+        let (first, second) = (told.clone(), told.clone());
+        stacked_one(z.get(), move || first.borrow_mut().push("first"));
+        stacked_one(0.0, move || second.borrow_mut().push("second"));
+    });
+}
+
+#[test]
+fn the_pointer_goes_to_what_is_drawn_above() {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let test = UiTest::new();
+    let z = test.state(1.0);
+    let mut test = test
+        .content({
+            let told = told.clone();
+            move || {
+                stacked_fixture(z, told.clone());
+            }
+        })
+        .viewport(80, 80);
+    test.frame();
+    for to in [1.0, -1.0, 2.0] {
+        test.run(|| z.set(to));
+        test.frame();
+        test.click_at(PxPosition::from_f32_xy(10.0, 10.0));
+        test.frame();
+    }
+    assert_eq!(*told.borrow(), ["first", "second", "first"]);
+}

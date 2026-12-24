@@ -37,6 +37,8 @@ struct TextLayoutKey {
     metrics: [u32; 3],
     weight: u16,
     family: Option<&'static str>,
+    italic: bool,
+    features: Option<&'static str>,
     bounds: [Option<u32>; 2],
     single_line: bool,
     line_limit: TextLineLimit,
@@ -63,6 +65,8 @@ impl TextLayoutKey {
             metrics: [font_size, line_height, font.tracking].map(f32::to_bits),
             weight: font.weight,
             family: font.family,
+            italic: font.italic,
+            features: font.features,
             bounds: [constraint.max_width, constraint.max_height]
                 .map(|bound| bound.map(f32::to_bits)),
             single_line: constraint.single_line,
@@ -355,6 +359,18 @@ struct TextFont {
     weight: u16,
     tracking: f32,
     family: Option<&'static str>,
+    italic: bool,
+    features: Option<&'static str>,
+}
+
+impl TextFont {
+    fn slant(self) -> glyphon::Style {
+        if self.italic {
+            glyphon::Style::Italic
+        } else {
+            glyphon::Style::Normal
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -430,8 +446,20 @@ impl TextFormat {
                     0.0
                 },
                 family,
+                italic: false,
+                features: None,
             },
         }
+    }
+
+    pub(crate) fn with_features(mut self, features: Option<&'static str>) -> Self {
+        self.font.features = features;
+        self
+    }
+
+    pub(crate) fn with_italic(mut self, italic: bool) -> Self {
+        self.font.italic = italic;
+        self
     }
 
     pub(crate) fn with_line_height_trim(mut self, trim: TextLineHeightTrim) -> Self {
@@ -463,7 +491,8 @@ impl TextFormat {
     fn natural_font_extents(&self, fonts: &mut glyphon::FontSystem) -> Option<(f32, f32)> {
         let attrs = glyphon::Attrs::new()
             .family(font_family(self.font.family))
-            .weight(glyphon::Weight(self.font.weight));
+            .weight(glyphon::Weight(self.font.weight))
+            .style(self.font.slant());
         let matches = fonts.get_font_matches(&attrs);
         let face = glyphon::cosmic_text::fallback::FontFallbackIter::new(
             fonts,
@@ -1138,6 +1167,8 @@ impl TextData {
                     weight: 400,
                     tracking: 0.0,
                     family: None,
+                    italic: false,
+                    features: None,
                 },
             },
             is_buffer_backed: true,
@@ -1237,6 +1268,8 @@ impl TextData {
         let attrs = glyphon::Attrs::new()
             .family(font_family(font.family))
             .weight(glyphon::Weight(font.weight))
+            .style(font.slant())
+            .font_features(font_features(font.features))
             .letter_spacing(font.tracking);
         text_buffer.set_text(
             single_line.as_deref().unwrap_or(text),
@@ -1328,6 +1361,20 @@ impl TextData {
     }
 }
 
+/// The features named in `settings`, in the way of CSS without its quotes.
+pub(crate) fn font_features(settings: Option<&str>) -> glyphon::cosmic_text::FontFeatures {
+    let mut features = glyphon::cosmic_text::FontFeatures::new();
+    for setting in settings.unwrap_or_default().split(',') {
+        let mut words = setting.split_whitespace();
+        let tag = words.next().and_then(|tag| <&[u8; 4]>::try_from(tag.as_bytes()).ok());
+        if let Some(tag) = tag {
+            let value = words.next().and_then(|value| value.parse().ok()).unwrap_or(1);
+            features.set(glyphon::cosmic_text::FeatureTag::new(tag), value);
+        }
+    }
+    features
+}
+
 fn font_family(name: Option<&str>) -> fontdb::Family<'_> {
     match name {
         None | Some("sans-serif") => fontdb::Family::SansSerif,
@@ -1346,6 +1393,16 @@ mod tests {
     use crate::md3::theme::MaterialTypography;
 
     use super::{TextConstraint, TextData, TextLineHeightTrim, TextLineLimit};
+
+    #[test]
+    fn features_are_read_with_the_value_after_them() {
+        let read: Vec<_> = super::font_features(Some("tnum, ss01 0,long1, zero"))
+            .iter()
+            .map(|feature| (feature.tag, feature.value))
+            .collect();
+        let tag = |tag| glyphon::cosmic_text::FeatureTag::new(tag);
+        assert_eq!(read, [(tag(b"ss01"), 0), (tag(b"tnum"), 1), (tag(b"zero"), 1)]);
+    }
 
     #[test]
     fn constrained_paragraph_clips_glyphs_at_the_viewport_edge() {
