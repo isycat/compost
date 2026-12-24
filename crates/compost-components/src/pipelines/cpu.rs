@@ -274,6 +274,18 @@ impl Canvas<'_> {
                         1.
                     }
                 }
+                AlphaMask::VerticalRamp(points) => {
+                    let t = (y as f32 + 0.5 - bounds.y) / bounds.height;
+                    let next = points.partition_point(|[place, _]| *place < t);
+                    match (
+                        next.checked_sub(1).map(|last| points[last]),
+                        points.get(next),
+                    ) {
+                        (Some([from, a]), Some(&[to, b])) => a + (b - a) * (t - from) / (to - from),
+                        (None, Some(&[_, only])) | (Some([_, only]), None) => only,
+                        (None, None) => 1.,
+                    }
+                }
                 _ => 1.,
             };
             if alpha < 1. {

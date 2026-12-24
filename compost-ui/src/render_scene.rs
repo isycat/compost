@@ -87,6 +87,9 @@ pub enum AlphaMask {
     Uniform(f32),
     /// Fades in to the first stop and out from the second stop.
     Vertical([f32; 2]),
+    /// Goes between opacities down the layer: each pair is a place, as a share of the
+    /// height from the top, and the opacity there. Places ascend.
+    VerticalRamp([[f32; 2]; 6]),
     /// Convolves the isolated layer with a Gaussian using transparent edges.
     Blur {
         /// Gaussian standard deviation in physical pixels.

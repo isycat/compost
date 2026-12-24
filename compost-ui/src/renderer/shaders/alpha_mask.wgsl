@@ -4,6 +4,8 @@ struct Mask {
     backdrop_origin: vec4f,
     source_info: vec4f,
     inverse_transform: vec4f,
+    // Two points each: a place down the layer and the opacity there.
+    ramp: array<vec4f, 3>,
 }
 
 @group(0) @binding(0) var source: texture_2d<f32>;
@@ -31,7 +33,9 @@ fn fragment(@builtin(position) point: vec4f) -> @location(0) vec4f {
         discard;
     }
     var coverage = 1.0;
-    if local.y < mask.fade.x {
+    if mask.fade.x < 0.0 {
+        coverage = ramp_at(local.y);
+    } else if local.y < mask.fade.x {
         coverage = local.y / mask.fade.x;
     } else if local.y > mask.fade.y {
         coverage = (1.0 - local.y) / (1.0 - mask.fade.y);
@@ -65,6 +69,22 @@ fn fragment(@builtin(position) point: vec4f) -> @location(0) vec4f {
     let straight = color.rgb / max(color.a, 0.000001);
     let linear = select(pow((straight + 0.055) / 1.055, vec3f(2.4)), straight / 12.92, straight <= vec3f(0.04045));
     return vec4f(linear * color.a, color.a);
+}
+
+fn ramp_at(place: f32) -> f32 {
+    var last = mask.ramp[0].xy;
+    if place <= last.x {
+        return last.y;
+    }
+    for (var index = 1; index < 6; index++) {
+        let pair = mask.ramp[index / 2];
+        let next = select(pair.zw, pair.xy, index % 2 == 0);
+        if place <= next.x {
+            return mix(last.y, next.y, (place - last.x) / max(next.x - last.x, 0.000001));
+        }
+        last = next;
+    }
+    return last.y;
 }
 
 fn read_source(position: vec2i) -> vec4f {
