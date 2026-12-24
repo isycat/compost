@@ -1819,16 +1819,15 @@ impl ComponentTree {
             };
             let node = node_ref.get();
 
-            if notification.changed
-                && let Some(handler) = &node.interaction().focus_changed_handler
+            let interaction = node.interaction();
+            let changed = notification
+                .changed
+                .then_some(&interaction.focus_changed_handlers);
+            for handler in changed
+                .into_iter()
+                .flatten()
+                .chain(&interaction.focus_event_handlers)
             {
-                invocations.push(PendingFocusCallbackInvocation::new(
-                    *handler,
-                    notification.state,
-                    notification.direction,
-                ));
-            }
-            if let Some(handler) = &node.interaction().focus_event_handler {
                 invocations.push(PendingFocusCallbackInvocation::new(
                     *handler,
                     notification.state,
@@ -7285,7 +7284,7 @@ mod tests {
         let mut target = node("survivor", 4, 4);
         target.interaction_mut().focus_registration =
             Some(FocusRegistration::target(FocusNode::new()));
-        target.interaction_mut().focus_requester_binding = Some(fallback);
+        target.interaction_mut().focus_requester_bindings = vec![fallback];
         let survivor = tree.add_node(target);
         tree.pop_node();
         tree.pop_node();

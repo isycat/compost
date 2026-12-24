@@ -4,7 +4,7 @@
 //!
 //! Build custom editors for short-form input, documents, and text selection.
 
-use std::ops::Range;
+use std::{cell::RefCell, collections::VecDeque, ops::Range, time::Duration};
 
 use compost_platform::clipboard;
 use compost_ui::{
@@ -1890,6 +1890,7 @@ pub struct TextEditorController {
     line_height: Px,
     blink_epoch: u64,
     focus_handler: FocusRequester,
+    history: RefCell<EditHistory>,
     edit_state: TextEditState,
     selection_state: TextSelectionState,
     scroll_controller: TextScrollControllerState,
@@ -1940,6 +1941,59 @@ pub struct TextInputValue {
     pub caret: usize,
     /// Active composing span as UTF-8 byte offsets, when present.
     pub composition: Option<Range<usize>>,
+}
+
+/// The values an editor can go back to, and forward to again.
+#[derive(Default)]
+struct EditHistory {
+    done: VecDeque<TextInputValue>,
+    undone: Vec<TextInputValue>,
+    last: Option<Instant>,
+    wanted: bool,
+}
+
+impl EditHistory {
+    /// Letters typed within this time are undone together.
+    const TOGETHER: Duration = Duration::from_secs(5);
+    const MOST_BYTES: usize = 100_000;
+
+    fn due(&self, now: Instant) -> bool {
+        self.wanted
+            || self
+                .last
+                .is_none_or(|last| now.duration_since(last) > Self::TOGETHER)
+    }
+
+    fn remember(&mut self, value: TextInputValue) {
+        self.wanted = false;
+        if let Some(last) = self.done.back_mut()
+            && last.text == value.text
+        {
+            *last = value;
+            return;
+        }
+        self.done.push_back(value);
+        self.undone.clear();
+        let mut kept: usize = self.done.iter().map(|value| value.text.len()).sum();
+        while kept > Self::MOST_BYTES && self.done.len() > 2 {
+            kept -= self
+                .done
+                .pop_front()
+                .map_or(0, |forgotten| forgotten.text.len());
+        }
+    }
+
+    fn undo(&mut self) -> Option<TextInputValue> {
+        let before = self.done.len().checked_sub(2)?;
+        self.undone.extend(self.done.pop_back());
+        self.done.get(before).cloned()
+    }
+
+    fn redo(&mut self) -> Option<TextInputValue> {
+        let value = self.undone.pop()?;
+        self.done.push_back(value.clone());
+        Some(value)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2117,6 +2171,7 @@ impl TextEditorController {
             fonts: None,
             blink_epoch: 0,
             focus_handler: FocusRequester::new(),
+            history: RefCell::default(),
             edit_state: TextEditState {
                 editor,
                 display_transform: None,
@@ -2998,6 +3053,34 @@ impl TextEditorController {
         }
     }
 
+    /// Remembers the value to come back to, where some time has passed since the last one or
+    /// [`Self::remember_next`] asked for it.
+    pub(crate) fn remember_if_due(&self) {
+        let mut history = self.history.borrow_mut();
+        let now = Instant::now();
+        if history.due(now) {
+            history.last = Some(now);
+            history.remember(self.value());
+        }
+    }
+
+    /// Has the next value remembered, whenever it comes.
+    pub(crate) fn remember_next(&self) {
+        self.history.borrow_mut().wanted = true;
+    }
+
+    /// Returns the value to go back to.
+    pub(crate) fn undone(&self) -> Option<TextInputValue> {
+        let mut history = self.history.borrow_mut();
+        history.remember(self.value());
+        history.undo()
+    }
+
+    /// Returns the value that was last undone.
+    pub(crate) fn redone(&self) -> Option<TextInputValue> {
+        self.history.borrow_mut().redo()
+    }
+
     /// Returns the current selection as UTF-8 byte offsets into [`Self::text`].
     pub fn selection_range(&self) -> Range<usize> {
         self.selection().ordered_range()
@@ -3042,6 +3125,18 @@ impl TextEditorController {
             Px(self.scroll_controller.horizontal().round() as i32),
         );
         bounds
+    }
+
+    /// Reads the text as it was last laid out, and how its offsets map to the text itself.
+    pub(crate) fn with_drawn_text<R>(
+        &self,
+        read: impl FnOnce(&glyphon::Buffer, Option<&TransformedText>) -> R,
+    ) -> R {
+        let snapshot = &self.layout_state.snapshot;
+        match (&snapshot.buffer, &snapshot.transformed_text) {
+            (Some(buffer), Some(display)) => read(buffer, Some(display)),
+            _ => self.edit_state.with_buffer(|buffer| read(buffer, None)),
+        }
     }
 
     /// Returns the requester that gives the editor focus and tells whether it has it.

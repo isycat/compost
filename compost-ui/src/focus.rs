@@ -1469,7 +1469,7 @@ impl FocusOwner {
                 .or_default()
                 .insert((order, registration.id), registration.id);
             self.children_by_parent.entry(registration.id).or_default();
-            if let Some(requester) = interaction.focus_requester_binding {
+            for requester in &interaction.focus_requester_bindings {
                 let requester = requester.requester_id();
                 let previous = self.requester_bindings.insert(requester, registration.id);
                 requesters.entry(requester).or_insert(previous);
