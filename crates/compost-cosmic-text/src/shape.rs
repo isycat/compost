@@ -273,6 +273,7 @@ fn shape_fallback(
             metadata: attrs.metadata,
             cache_key_flags: override_fake_italic(attrs.cache_key_flags, font, &attrs),
             metrics_opt: attrs.metrics_opt.map(Into::into),
+            space: line[start_glyph..].starts_with(' '),
         });
     }
 
@@ -662,6 +663,7 @@ fn shape_skip_glyphs(
                     metadata: attrs.metadata,
                     cache_key_flags: override_fake_italic(attrs.cache_key_flags, font, &attrs),
                     metrics_opt: attrs.metrics_opt.map(Into::into),
+                    space: codepoint == ' ',
                 }
             }),
     );
@@ -698,6 +700,8 @@ pub struct ShapeGlyph {
     pub metadata: usize,
     pub cache_key_flags: CacheKeyFlags,
     pub metrics_opt: Option<Metrics>,
+    /// Whether it stands for a space.
+    pub space: bool,
 }
 
 impl ShapeGlyph {
@@ -2727,6 +2731,106 @@ impl ShapeLine {
                                     width_before_last_blank = word_range_width;
                                 }
                                 word_range_width += word_width;
+                            } else if wrap == Wrap::WordOrGlyph && !word.blank {
+                                // The word goes to the next line whole, unless it holds a space that
+                                // would hang over the edge, or has no room on a line of its own.
+                                let max = width_opt.unwrap_or(f32::INFINITY);
+                                let mut from = 0;
+                                let mut pending = 0.;
+                                let mut glyph_i = 0;
+                                while let Some(glyph) = word.glyphs.get(glyph_i) {
+                                    let glyph_width = glyph.width(font_size);
+                                    if current_visual_line.w
+                                        + (word_range_width + (pending + glyph_width))
+                                        <= max
+                                    {
+                                        pending += glyph_width;
+                                        glyph_i += 1;
+                                        continue;
+                                    }
+                                    let line_empty = current_visual_line.ranges.is_empty()
+                                        && word_range_width == 0.;
+                                    if line_empty && glyph_i == from {
+                                        // Even where it does not fit, every line has something on it.
+                                        pending = glyph_width;
+                                        glyph_i += 1;
+                                        continue;
+                                    }
+                                    let hangs = glyph.space;
+                                    let parted = hangs || {
+                                        let mut whole = pending;
+                                        for glyph in &word.glyphs[glyph_i..] {
+                                            if glyph.space || whole > max {
+                                                break;
+                                            }
+                                            whole += glyph.width(font_size);
+                                        }
+                                        whole > max && (glyph_i > from + 1 || line_empty)
+                                    };
+                                    if parted {
+                                        self.add_to_visual_line(
+                                            &mut current_visual_line,
+                                            span_index,
+                                            fitting_start,
+                                            WordGlyphPos::new(i, glyph_i),
+                                            word_range_width + pending,
+                                            number_of_blanks,
+                                        );
+                                        if hangs {
+                                            glyph_i += 1;
+                                        }
+                                        from = glyph_i;
+                                        pending = 0.;
+                                        fitting_start = WordGlyphPos::new(i, from);
+                                    } else {
+                                        // What came before the word ends the line, without its last space.
+                                        let trailing_blank = i > 0
+                                            && word_range_width > 0.
+                                            && span.words[i - 1].blank;
+                                        if word_range_width > 0. {
+                                            let (end, width, blanks) = if trailing_blank {
+                                                (
+                                                    i - 1,
+                                                    width_before_last_blank,
+                                                    number_of_blanks.saturating_sub(1),
+                                                )
+                                            } else {
+                                                (i, word_range_width, number_of_blanks)
+                                            };
+                                            self.add_to_visual_line(
+                                                &mut current_visual_line,
+                                                span_index,
+                                                fitting_start,
+                                                WordGlyphPos::new(end, 0),
+                                                width,
+                                                blanks,
+                                            );
+                                        }
+                                        fitting_start = WordGlyphPos::new(i, from);
+                                    }
+                                    visual_lines.push(current_visual_line);
+                                    current_visual_line =
+                                        cached_visual_lines.pop().unwrap_or_default();
+                                    number_of_blanks = 0;
+                                    word_range_width = 0.;
+                                    total_line_count += 1;
+                                    total_line_height += line_height;
+                                    if try_ellipsize_last_line(
+                                        total_line_count,
+                                        total_line_height,
+                                        &mut current_visual_line,
+                                        font_size,
+                                        Some(SpanWordGlyphPos::with_wordglyph(
+                                            span_index,
+                                            fitting_start,
+                                        )),
+                                        width_opt,
+                                        ellipsize,
+                                    ) {
+                                        break 'outer;
+                                    }
+                                }
+                                word_range_width += pending;
                             } else if wrap == Wrap::Glyph
                             // Make sure that the word is able to fit on it's own line, if not, fall back to Glyph wrapping.
                             || (wrap == Wrap::WordOrGlyph && word_width > width_opt.unwrap_or(f32::INFINITY))

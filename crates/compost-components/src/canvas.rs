@@ -4,8 +4,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use compost_ui::{
     CallbackWith, Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
-    Px, PxPosition, PxSize,
-    compost, modifier::ModifierCapabilityExt as _,
+    Px, PxPosition, PxSize, compost, modifier::ModifierCapabilityExt as _,
 };
 use tiny_skia::{FilterQuality, Path, PathBuilder, Pixmap, PixmapPaint, Transform};
 
@@ -106,7 +105,8 @@ impl CanvasPath {
         Some(read)
     }
 
-    /// Adds a rectangle with the given corner radii, clockwise from the top left.
+    /// Adds a rectangle with the given corner radii, which go clockwise from the top left. The outline, and so its
+    /// dashes, begins at the foot of the left side and goes up.
     pub fn add_round_rect(
         &mut self,
         origin: [f32; 2],
@@ -118,7 +118,13 @@ impl CanvasPath {
         let most = (size[0].min(size[1]) * 0.5).max(0.0);
         let [tl, tr, br, bl] = radii.map(|radius| radius.clamp(0.0, most));
         let bend = 1.0 - 0.552_284_8;
-        self.move_to([left + tl, top])
+        self.move_to([left, bottom - bl])
+            .line_to([left, top + tl])
+            .cubic_to(
+                [left, top + tl * bend],
+                [left + tl * bend, top],
+                [left + tl, top],
+            )
             .line_to([right - tr, top])
             .cubic_to(
                 [right - tr * bend, top],
@@ -136,12 +142,6 @@ impl CanvasPath {
                 [left + bl * bend, bottom],
                 [left, bottom - bl * bend],
                 [left, bottom - bl],
-            )
-            .line_to([left, top + tl])
-            .cubic_to(
-                [left, top + tl * bend],
-                [left + tl * bend, top],
-                [left + tl, top],
             )
             .close()
     }
@@ -512,13 +512,7 @@ impl DrawScope {
         self.draw_gradient(true, center, [center[0] + radius, center[1]], stops);
     }
 
-    fn draw_gradient(
-        &self,
-        radial: bool,
-        start: [f32; 2],
-        end: [f32; 2],
-        stops: &[(f32, Color)],
-    ) {
+    fn draw_gradient(&self, radial: bool, start: [f32; 2], end: [f32; 2], stops: &[(f32, Color)]) {
         let Some(rect) = tiny_skia::Rect::from_xywh(0., 0., self.width, self.height) else {
             return;
         };
@@ -589,10 +583,7 @@ impl DrawModifierNode for CanvasDraw {
                     width: w as f32,
                     height: h as f32,
                 });
-                let glyphs = surface
-                    .borrow()
-                    .distance_glyphs()
-                    .filter(|_| reach == 0);
+                let glyphs = surface.borrow().distance_glyphs().filter(|_| reach == 0);
                 if let Some(glyphs) = glyphs {
                     for command in glyphs {
                         input

@@ -207,10 +207,10 @@ impl LazyListController {
     /// every item it holds; there are none before its first layout.
     pub fn item_bounds(&self, index: usize) -> Option<(Px, Px)> {
         let geometry = self.geometry.filter(|_| index < self.cache.total_items)?;
-        let offset =
-            self.cache
-                .offset_for(index, geometry.estimated_main, geometry.spacing)
-                + geometry.padding;
+        let offset = self
+            .cache
+            .offset_for(index, geometry.estimated_main, geometry.spacing)
+            + geometry.padding;
         let size = self.cache.measurement(index);
         Some((offset, size.unwrap_or(geometry.estimated_main)))
     }

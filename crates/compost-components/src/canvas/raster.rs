@@ -3,7 +3,8 @@ use std::{cell::RefCell, collections::VecDeque, time::Duration};
 use compost_ui::{Color, RuntimeSession, time::Instant};
 use smallvec::SmallVec;
 use tiny_skia::{
-    GradientStop, IntSize, LinearGradient, Paint, Pixmap, Point, RadialGradient, Rect, SpreadMode, Transform,
+    GradientStop, IntSize, LinearGradient, Paint, Pixmap, Point, RadialGradient, Rect, SpreadMode,
+    Transform,
 };
 
 use crate::image::ImageData;
