@@ -181,11 +181,20 @@ impl LineFaces {
         &mut self,
         line: &glyphon::cosmic_text::LayoutLine,
         fonts: &mut glyphon::FontSystem,
+        visit: impl FnMut(f32, f32),
+    ) -> bool {
+        self.for_each_glyph(&line.glyphs, fonts, visit)
+    }
+
+    pub(crate) fn for_each_glyph(
+        &mut self,
+        glyphs: &[glyphon::cosmic_text::LayoutGlyph],
+        fonts: &mut glyphon::FontSystem,
         mut visit: impl FnMut(f32, f32),
     ) -> bool {
         let mut previous = None;
         let mut found = false;
-        for glyph in &line.glyphs {
+        for glyph in glyphs {
             let face = (glyph.font_id, glyph.font_weight);
             if previous == Some((face, glyph.font_size)) {
                 continue;

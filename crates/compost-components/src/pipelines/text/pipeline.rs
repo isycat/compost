@@ -699,7 +699,7 @@ struct ShapedText {
 
 /// What stands above and below a face in a line of `line_height`. A face that rounds down shares out the height it gave
 /// up as well.
-fn shared_leading(line_height: f32, above: f32, below: f32) -> f32 {
+pub(super) fn shared_leading(line_height: f32, above: f32, below: f32) -> f32 {
     let natural = (above + below).min((above + below).round());
     (line_height - natural) * 0.5
 }

@@ -6,7 +6,10 @@ use compost_ui::{Color, Dp, Px, PxPosition, PxSize, render::RenderFragment};
 
 use crate::pipelines::shape::command::ShapeCommand;
 
-use super::pipeline::color_to_glyphon;
+use super::{
+    font_metrics::LineFaces,
+    pipeline::{color_to_glyphon, shaping_fonts, shared_leading},
+};
 
 /// Overrides of a paragraph's own style. An absent value keeps the paragraph's.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -141,7 +144,6 @@ struct Run {
     right: f32,
     top: f32,
     height: f32,
-    baseline: f32,
 }
 
 fn runs(buffer: &glyphon::Buffer, range: &Range<usize>) -> Vec<Run> {
@@ -174,7 +176,6 @@ fn runs(buffer: &glyphon::Buffer, range: &Range<usize>) -> Vec<Run> {
                     right,
                     top: run.line_top,
                     height: run.line_height,
-                    baseline: run.line_y,
                 }),
             }
         }
@@ -221,6 +222,37 @@ pub(crate) fn draw_backgrounds(
     }
 }
 
+/// Where the underlines of a line stand from its top, and how thick they are, as its first face asks for them.
+fn underline(
+    run: &glyphon::cosmic_text::LayoutRun<'_>,
+    line_height: f32,
+    faces: &mut LineFaces,
+    fonts: &mut glyphon::FontSystem,
+) -> Option<(f32, f32)> {
+    let ascent = run.line_y - run.line_top;
+    let (mut below_line, mut below_face) = (0.0_f32, 0.0_f32);
+    faces.for_each_glyph(run.glyphs, fonts, |above, below| {
+        below_line = below_line.max(below + shared_leading(line_height, above, below));
+        below_face = below_face.max(below);
+    });
+    // Lines are drawn from the baseline the line reports, which its rounded height moves off the glyphs' own.
+    let moved = [below_line, below_face]
+        .into_iter()
+        .map(|below| run.line_height - ascent - below)
+        .find(|moved| moved.abs() <= 0.5)
+        .unwrap_or(0.0);
+    let glyph = run.glyphs.first()?;
+    let font = fonts.get_font(glyph.font_id, glyph.font_weight)?;
+    let metrics = font.metrics();
+    let scale = glyph.font_size / f32::from(metrics.units_per_em);
+    let (offset, thickness) = metrics
+        .underline
+        .map(|line| (-line.offset * scale, line.thickness * scale))
+        .filter(|&(_, thickness)| thickness > 0.0)
+        .unwrap_or((glyph.font_size / 9.0, glyph.font_size / 14.0));
+    Some((run.line_y + moved + offset - thickness * 0.5, thickness))
+}
+
 /// Draws the lines under the glyphs of the spans. `color` is the paragraph's own.
 pub(crate) fn draw_underlines(
     fragment: &mut RenderFragment,
@@ -228,24 +260,46 @@ pub(crate) fn draw_underlines(
     spans: &[TextSpan],
     color: Color,
 ) {
-    if !spans.iter().any(|span| span.style.paints()) {
+    if !spans.iter().any(|span| span.style.underline) {
         return;
     }
-    let thickness = Dp(1.0).to_pixels_f32().round().max(1.0);
+    let line_height = buffer.metrics().line_height;
+    let lines: Vec<(f32, (f32, f32))> = {
+        let fonts = &mut shaping_fonts();
+        let mut faces = LineFaces::default();
+        buffer
+            .layout_runs()
+            .filter_map(|run| {
+                Some((
+                    run.line_top,
+                    underline(&run, line_height, &mut faces, fonts)?,
+                ))
+            })
+            .collect()
+    };
     for span in flattened(spans) {
         if !span.style.underline {
             continue;
         }
+        let color = span.style.color.unwrap_or(color);
         for run in runs(buffer, &span.range) {
-            push_rect(
-                fragment,
-                span.style.color.unwrap_or(color),
-                [run.left, (run.baseline + thickness).round()],
-                PxSize::new(
-                    Px((run.right - run.left).round() as i32),
-                    Px(thickness as i32),
-                ),
-            );
+            let Some(&(_, (top, thickness))) = lines.iter().find(|(top, _)| *top == run.top) else {
+                continue;
+            };
+            let bottom = top + thickness;
+            // A pixel row the line covers in part is painted in part.
+            for row in top.floor() as i32..bottom.ceil() as i32 {
+                let covered = bottom.min(row as f32 + 1.0) - top.max(row as f32);
+                if covered < 1.0 / 255.0 {
+                    continue;
+                }
+                push_rect(
+                    fragment,
+                    color.with_alpha(color.a * covered.min(1.0)),
+                    [run.left, row as f32],
+                    PxSize::new(Px((run.right - run.left).round() as i32), Px(1)),
+                );
+            }
         }
     }
 }
