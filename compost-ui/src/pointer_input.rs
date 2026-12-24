@@ -41,6 +41,7 @@ pub struct PointerEvent {
     commands: Rc<PointerDispatchCommands>,
     cancelled: bool,
     pressed: Rc<[(PointerId, PressKeyEventType)]>,
+    crossed: Option<bool>,
 }
 
 impl PointerEvent {
@@ -63,6 +64,21 @@ impl PointerEvent {
     /// Whether it carries a movement.
     pub fn is_move(&self) -> bool {
         self.carries(|content| matches!(content, CursorEventContent::Moved(_)))
+    }
+
+    /// Whether it carries a turn of the wheel or another scroll.
+    pub fn is_scroll(&self) -> bool {
+        self.carries(|content| matches!(content, CursorEventContent::Scroll(_)))
+    }
+
+    /// Whether the pointer comes over this modifier's bounds with it.
+    pub fn is_enter(&self) -> bool {
+        self.crossed == Some(true)
+    }
+
+    /// Whether the pointer leaves this modifier's bounds with it.
+    pub fn is_exit(&self) -> bool {
+        self.crossed == Some(false)
     }
 
     fn carries(&self, what: impl Fn(&CursorEventContent) -> bool) -> bool {
@@ -101,6 +117,7 @@ impl PointerEvent {
             commands: Rc::new(PointerDispatchCommands::default()),
             cancelled: true,
             pressed: Rc::default(),
+            crossed: None,
         }
     }
 
@@ -280,6 +297,8 @@ pub(crate) struct PointerEventQueue {
     waiter: RefCell<Option<Waker>>,
     pass: Cell<Option<PointerEventPass>>,
     cancelled: Cell<bool>,
+    over: Cell<bool>,
+    crossed: Cell<Option<bool>>,
 }
 
 impl PointerEventQueue {
@@ -846,6 +865,14 @@ impl PointerInputModifierNode for PointerInputTask {
 
     fn on_pointer_input(&self, mut input: PointerInput<'_>) {
         if input.pass == PointerEventPass::Initial {
+            let over = input.cursor_position_rel.is_some_and(|at| {
+                at.x >= 0.0
+                    && at.y >= 0.0
+                    && at.x < input.computed_data.width.to_f32()
+                    && at.y < input.computed_data.height.to_f32()
+            });
+            let was = self.queue.over.replace(over);
+            self.queue.crossed.set((was != over).then_some(over));
             let mut pressed = self.queue.pressed.borrow_mut();
             for change in input.pointer_changes.iter() {
                 if change.content.is_navigation_button() {
@@ -886,6 +913,7 @@ impl PointerInputModifierNode for PointerInputTask {
             commands: commands.clone(),
             cancelled: false,
             pressed: self.queue.pressed.borrow().as_slice().into(),
+            crossed: self.queue.crossed.get(),
         };
         self.queue.publish(event);
         crate::async_dispatch::poll_now(task);

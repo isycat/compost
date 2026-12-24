@@ -632,3 +632,43 @@ fn what_moves_with_the_pointer_that_drags_it_is_told_of_the_pointers_own_way() {
     test.frame();
     assert_eq!(*told.borrow(), [[30.0, 20.0], [40.0, 30.0], [1.0, 0.0]]);
 }
+
+#[compost_ui::compost]
+fn crossed_fixture(#[prop(skip_eq)] told: Rc<RefCell<Vec<&'static str>>>) {
+    let told = told.clone();
+    let hears = Modifier::new()
+        .size(Dp(40.0), Dp(40.0))
+        .pointer_input((), move |mut scope| {
+            let told = told.clone();
+            async move {
+                loop {
+                    let event = scope.await_pointer_event(PointerEventPass::Main).await;
+                    if event.is_cancelled() {
+                        return;
+                    }
+                    if event.is_enter() {
+                        told.borrow_mut().push("enter");
+                    } else if event.is_exit() {
+                        told.borrow_mut().push("exit");
+                    }
+                }
+            }
+        });
+    layout(Stack).child(move || {
+        layout(Stack).modifier(hears.clone());
+    });
+}
+
+#[test]
+fn a_detector_hears_the_pointer_come_and_go_once_each() {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let mut test = UiTest::new()
+        .content(|| crossed_fixture(told.clone()))
+        .viewport(200, 80);
+    test.frame();
+    for x in [10.0, 30.0, 60.0, 70.0, 20.0] {
+        test.pointer_move(MOUSE_POINTER_ID, PxPosition::from_f32_xy(x, 10.0));
+        test.frame();
+    }
+    assert_eq!(*told.borrow(), ["enter", "exit", "enter"]);
+}

@@ -203,6 +203,11 @@ impl LazyListController {
         self.cache.total_items
     }
 
+    /// Returns how far apart the items lie, in pixels.
+    pub(crate) fn spacing(&self) -> Px {
+        self.geometry.map_or(Px::ZERO, |geometry| geometry.spacing)
+    }
+
     /// Returns how far an item lies from the start of the list, and its size,
     /// both in pixels along the list.
     ///

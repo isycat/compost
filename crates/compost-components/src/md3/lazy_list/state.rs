@@ -81,6 +81,35 @@ impl LazyListState {
         ScrollState::from(self).viewport_size()
     }
 
+    /// The first item of which some shows, or 0 where there is none.
+    pub fn first_visible_item_index(self) -> usize {
+        self.visible_items().first().map_or(0, |item| item.index)
+    }
+
+    /// How much of the first item that shows is scrolled away, in pixels.
+    pub fn first_visible_item_scroll_offset(self) -> f32 {
+        self.visible_items()
+            .first()
+            .map_or(0.0, |item| -item.offset)
+    }
+
+    /// How far apart the items lie, in pixels.
+    pub fn item_spacing(self) -> f32 {
+        self.list.with(|list| list.spacing().to_f32())
+    }
+
+    /// How many items there are.
+    pub fn total_items_count(self) -> usize {
+        self.list.with(|list| list.item_count())
+    }
+
+    /// Scrolls so that what lies `offset` pixels into item `index` is the first that
+    /// shows, at once.
+    pub fn scroll_to_item_offset(self, index: usize, offset: f32) {
+        self.list
+            .with_mut(|list| list.scroll_to_item(index, Dp::from_pixels_f32(-offset)));
+    }
+
     /// Scrolls so that item `index` is the first that shows, at once.
     pub fn scroll_to_item(self, index: usize) {
         self.list

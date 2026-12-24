@@ -342,7 +342,7 @@ fn a_press_takes_the_focus_without_an_interaction_state() {
 #[compost]
 fn kept_focus(group: FocusRequester, field: FocusRequester, heard: State<Vec<&'static str>>) {
     let hears = move |who: &'static str, takes: bool| {
-        move |event: &KeyEvent<'_>| {
+        move |event: &KeyEvent| {
             if event.is_key_down() {
                 heard.with_mut(|heard| heard.push(who));
             }

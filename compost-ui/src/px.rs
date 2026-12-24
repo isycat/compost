@@ -512,6 +512,21 @@ impl std::ops::Add for PxPosition {
     }
 }
 
+impl PxPosition {
+    /// The nearest whole pixel to it.
+    pub fn round(self) -> Self {
+        Self::from_f32_xy(self.x.round(), self.y.round())
+    }
+}
+
+impl std::ops::Mul<f32> for PxPosition {
+    type Output = Self;
+
+    fn mul(self, by: f32) -> Self {
+        Self::from_f32_xy(self.x * by, self.y * by)
+    }
+}
+
 impl std::ops::Sub for PxPosition {
     type Output = Self;
 

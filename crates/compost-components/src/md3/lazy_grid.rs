@@ -95,9 +95,15 @@ impl Default for GridCells {
     }
 }
 
+mod state;
+
+pub use state::{LazyGridState, remember_lazy_grid_state};
+
 /// Persistent state shared by lazy grid components.
 pub struct LazyGridController {
     cache: LazyGridCache,
+    spacing: Px,
+    pending_item: Option<usize>,
 }
 
 impl Default for LazyGridController {
@@ -111,7 +117,14 @@ impl LazyGridController {
     pub fn new() -> Self {
         Self {
             cache: LazyGridCache::default(),
+            spacing: Px::ZERO,
+            pending_item: None,
         }
+    }
+
+    fn line_offset(&self, line: usize) -> Px {
+        self.cache
+            .offset_for_line(line, self.cache.estimated_main, self.spacing)
     }
 }
 
@@ -398,6 +411,7 @@ impl compost_ui::LayoutPolicy for LazyGridLayout {
 /// - `max_viewport_main` - optional maximum viewport length reported back to
 ///   parents.
 /// - `controller` - optional external controller.
+/// - `state` - what reads and moves the grid, from [`remember_lazy_grid_state`].
 /// - item declarations are appended through builder methods like `item` and
 ///   `items`.
 ///
@@ -438,6 +452,7 @@ pub fn lazy_vertical_grid(
     content_padding: Option<Dp>,
     max_viewport_main: Option<Px>,
     controller: Option<State<LazyGridController>>,
+    state: Option<LazyGridState>,
     #[prop(skip_setter)] content: Option<LazyGridContent>,
 ) {
     let scroll_smoothing =
@@ -453,11 +468,12 @@ pub fn lazy_vertical_grid(
     let estimated_item_size = estimated_item_size.unwrap_or(Dp(0.0));
     let content_padding = content_padding.unwrap_or(Dp(0.0));
     let content = content.unwrap_or_default();
-    let controller = match controller {
+    let controller = match state.map(|state| state.grid).or(controller) {
         Some(value) => value,
         None => remember(LazyGridController::new),
     };
-    let scroll_controller = remember(ScrollableController::default);
+    let own = remember(ScrollableController::default);
+    let scroll_controller = state.map_or(own, |state| state.viewport);
     lazy_grid_slots(
         LazyGridSlotsArgs {
             modifier: modifier.unwrap_or_default(),
@@ -579,6 +595,7 @@ fn lazy_grid_slots(args: LazyGridSlotsArgs, axis: LazyAxis) {
 /// - `max_viewport_main` - optional maximum viewport length reported back to
 ///   parents.
 /// - `controller` - optional external controller.
+/// - `state` - what reads and moves the grid, from [`remember_lazy_grid_state`].
 /// - item declarations are appended through builder methods like `item` and
 ///   `items`.
 ///
@@ -619,6 +636,7 @@ pub fn lazy_horizontal_grid(
     content_padding: Option<Dp>,
     max_viewport_main: Option<Px>,
     controller: Option<State<LazyGridController>>,
+    state: Option<LazyGridState>,
     #[prop(skip_setter)] content: Option<LazyGridContent>,
 ) {
     let scroll_smoothing =
@@ -634,11 +652,12 @@ pub fn lazy_horizontal_grid(
     let estimated_item_size = estimated_item_size.unwrap_or(Dp(0.0));
     let content_padding = content_padding.unwrap_or(Dp(0.0));
     let content = content.unwrap_or_default();
-    let controller = match controller {
+    let controller = match state.map(|state| state.grid).or(controller) {
         Some(value) => value,
         None => remember(LazyGridController::new),
     };
-    let scroll_controller = remember(ScrollableController::default);
+    let own = remember(ScrollableController::default);
+    let scroll_controller = state.map_or(own, |state| state.viewport);
     lazy_grid_slots(
         LazyGridSlotsArgs {
             modifier: modifier.unwrap_or_default(),
@@ -714,14 +733,25 @@ fn lazy_grid_view(
     );
     let slots_per_line = grid_slots.len();
 
+    // Without an estimate, lines not measured yet are taken to be as long as the first
+    // that was.
+    let estimated_line_main = if estimated_line_main <= Px(1) {
+        controller
+            .with(|c| c.cache.first_measured)
+            .unwrap_or(estimated_line_main)
+    } else {
+        estimated_line_main
+    };
     let cache_config_changed = controller.with(|c| {
-        c.cache.total_items != total_count
+        c.spacing != main_axis_spacing
+            || c.cache.total_items != total_count
             || c.cache.slots_per_line != slots_per_line.max(1)
             || c.cache.estimated_main != estimated_line_main
             || c.cache.density != compost_ui::dp::scale_factor()
     });
     if cache_config_changed {
         controller.with_mut(|c| {
+            c.spacing = main_axis_spacing;
             c.cache
                 .configure(total_count, slots_per_line, estimated_line_main)
         });
@@ -735,6 +765,20 @@ fn lazy_grid_view(
     let child_size = axis.pack_size(total_main_with_padding, cross_with_padding);
     if scroll_controller.with(|c| c.child_size() != child_size) {
         scroll_controller.with_mut(|c| c.override_child_size(child_size));
+    }
+
+    let pending = controller.with(|c| {
+        c.pending_item
+            .filter(|_| c.cache.first_measured.is_some() && total_count > 0)
+    });
+    if let Some(index) = pending {
+        controller.with_mut(|c| c.pending_item = None);
+        if index < total_count {
+            let main = controller.with(|c| c.line_offset(index / slots_per_line.max(1)));
+            let end = child_size_main_end(axis, child_size, visible_size);
+            let position = axis.scroll_position(main.min(end).max(Px::ZERO));
+            scroll_controller.with_mut(|c| c.set_scroll_position(position));
+        }
     }
 
     let scroll_offset = axis.scroll_offset(scroll_controller.with(|s| s.child_position()));
@@ -1112,6 +1156,7 @@ struct LazyGridCache {
     slots_per_line: usize,
     estimated_main: Px,
     density: f64,
+    first_measured: Option<Px>,
     measured_line_main: Vec<Option<MeasuredMain>>,
     fenwick: FenwickTree,
 }
@@ -1156,6 +1201,7 @@ impl LazyGridCache {
             return;
         }
 
+        self.first_measured.get_or_insert(actual);
         let prev_delta = previous.map(|val| val - estimated).unwrap_or(Px::ZERO);
         let new_delta = actual - estimated;
         let delta_change = new_delta - prev_delta;
@@ -1201,6 +1247,10 @@ impl LazyGridCache {
         low.saturating_sub(1)
             .min(self.measured_line_main.len().saturating_sub(1))
     }
+}
+
+fn child_size_main_end(axis: LazyAxis, content: ComputedData, visible: ComputedData) -> Px {
+    axis.main(&content) - axis.main(&visible)
 }
 
 fn line_count(item_count: usize, slots_per_line: usize) -> usize {
@@ -1664,5 +1714,45 @@ mod tests {
             .work()
             .count("fixed_test_box", compost_ui::testing::WorkPhase::Build);
         assert_eq!(third_builds, 0);
+    }
+
+    #[test]
+    fn a_grid_state_tells_which_items_show_and_scrolls_to_one() {
+        let mut ui = compost_ui::testing::UiTest::new().viewport(100, 100);
+        let kept = ui.state(None);
+        ui = ui.content(move || {
+            material_theme().child(move || {
+                let state = super::remember_lazy_grid_state();
+                compost_ui::launch((), async move {
+                    state.scroll_to_item(41);
+                    kept.set(Some(state));
+                });
+                lazy_vertical_grid()
+                    .modifier(Modifier::new().fill_max_size())
+                    .state(state)
+                    .columns(GridCells::fixed(4))
+                    .main_axis_spacing(Dp(2.0))
+                    .items(80, |_| {
+                        fixed_test_box().width(20).height(30);
+                    });
+            });
+        });
+        ui.frames(6);
+        let state = kept.get().expect("built");
+        let first = |state: super::LazyGridState| {
+            let items = state.visible_items();
+            let first = items.first().expect("some show");
+            (first.index, first.offset, first.size)
+        };
+        assert_eq!(first(state), (40, 0.0, 30.0));
+        ui.run(|| state.scroll_to_item(0));
+        ui.frames(4);
+        assert_eq!(first(state), (0, 0.0, 30.0));
+        ui.run(|| state.animate_scroll_to_item(79));
+        ui.frames(200);
+        assert_eq!(
+            state.visible_items().last().map(|item| item.index),
+            Some(79)
+        );
     }
 }
