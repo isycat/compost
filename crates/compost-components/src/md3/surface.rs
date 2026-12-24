@@ -931,8 +931,8 @@ fn surface_content(
         .focus_requester
         .map(|requester| requester.is_focus_visible());
     let scheme = use_context::<MaterialTheme>()
-        .expect("MaterialTheme must be provided")
-        .get()
+        .map(|theme| theme.get())
+        .unwrap_or_default()
         .color_scheme;
     let parent_absolute_elevation = use_context::<AbsoluteTonalElevation>()
         .map(|e| e.get().current)
@@ -1144,8 +1144,8 @@ pub fn surface(
 ) {
     let theme = use_context::<MaterialTheme>();
     let scheme = theme
-        .expect("MaterialTheme must be provided")
-        .get()
+        .map(|theme| theme.get())
+        .unwrap_or_default()
         .color_scheme;
     let ripple_color = if let Some(color) = ripple_color {
         color

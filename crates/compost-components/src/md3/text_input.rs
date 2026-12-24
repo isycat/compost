@@ -1203,8 +1203,8 @@ fn handle_text_input_keyboard(
     let is_ctrl = input.key_modifiers.control_key() || input.key_modifiers.super_key();
     let is_shift = input.key_modifiers.shift_key();
     let mut all_actions = Vec::new();
-    let mut should_block_keyboard = false;
-    for key_event in input.keyboard_events.iter().cloned() {
+    let mut unused = Vec::new();
+    for key_event in input.keyboard_events.drain(..) {
         if key_event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) {
             if key_event.state.is_pressed() {
                 let composing = controller.with(|c| c.composition().is_some());
@@ -1214,7 +1214,8 @@ fn handle_text_input_keyboard(
                 if !composing {
                     controller.with(|c| *c.focus_handler()).clear_focus();
                 }
-                should_block_keyboard = true;
+            } else {
+                unused.push(key_event);
             }
             continue;
         }
@@ -1227,9 +1228,8 @@ fn handle_text_input_keyboard(
                         controller.with(|c| *c.focus_handler()).clear_focus();
                         args.on_submit.call();
                     }
-                    should_block_keyboard = true;
                 }
-                SingleLineKeyBehavior::Propagate => {}
+                SingleLineKeyBehavior::Propagate => unused.push(key_event),
             }
             continue;
         }
@@ -1237,7 +1237,6 @@ fn handle_text_input_keyboard(
         if let Some(behavior) =
             clipboard_shortcut_for_key(is_ctrl, is_shift, key_event.state, &key_event.logical_key)
         {
-            should_block_keyboard = true;
             #[cfg(not(target_family = "wasm"))]
             match behavior {
                 ClipboardShortcutBehavior::Copy => {
@@ -1268,7 +1267,6 @@ fn handle_text_input_keyboard(
         if let Some(motion) =
             deletion_motion_for_key(is_ctrl, key_event.state, &key_event.logical_key)
         {
-            should_block_keyboard = true;
             if !args.read_only {
                 controller.with_mut(|s| {
                     s.delete_motion_with_pipeline(motion, *on_change, *input_transform);
@@ -1277,7 +1275,6 @@ fn handle_text_input_keyboard(
             continue;
         }
 
-        should_block_keyboard = true;
         let shortcut = if let winit::keyboard::Key::Character(s) = &key_event.logical_key {
             if is_ctrl && key_event.state == winit::event::ElementState::Pressed {
                 Some(s.to_lowercase())
@@ -1318,6 +1315,10 @@ fn handle_text_input_keyboard(
             _ => {}
         }
 
+        if !edits_or_moves(&key_event, is_ctrl) {
+            unused.push(key_event);
+            continue;
+        }
         controller.with_mut(|s| {
             if let Some(actions) = s.map_key_event_to_action(key_event, input.key_modifiers) {
                 all_actions.extend(actions);
@@ -1340,9 +1341,33 @@ fn handle_text_input_keyboard(
             .update(current_ime_request(args, controller, computed_data));
     }
 
-    if should_block_keyboard {
-        input.block_keyboard();
-    }
+    *input.keyboard_events = unused;
+}
+
+/// Whether an editor has a use for the key; what it has none for is left to whatever holds the editor.
+fn edits_or_moves(event: &compost_ui::KeyboardEvent, is_ctrl: bool) -> bool {
+    use winit::keyboard::{Key, NamedKey};
+    event.state.is_pressed()
+        && match &event.logical_key {
+            Key::Character(_) => !is_ctrl,
+            Key::Named(key) => matches!(
+                key,
+                NamedKey::Backspace
+                    | NamedKey::Delete
+                    | NamedKey::Enter
+                    | NamedKey::Tab
+                    | NamedKey::Space
+                    | NamedKey::ArrowLeft
+                    | NamedKey::ArrowRight
+                    | NamedKey::ArrowUp
+                    | NamedKey::ArrowDown
+                    | NamedKey::PageUp
+                    | NamedKey::PageDown
+                    | NamedKey::Home
+                    | NamedKey::End
+            ),
+            _ => false,
+        }
 }
 
 fn handle_text_input_ime(

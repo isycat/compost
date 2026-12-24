@@ -440,10 +440,10 @@ impl TextFormat {
         let Some((ascent, descent)) = self.natural_font_extents(&mut fonts) else {
             return self.line_height;
         };
-        // The empty paragraph uses a whole-pixel natural line height as its strut.
-        // Its centered leading and the face descent can extend below that strut.
+        // The face stands in the middle of the line, its height a whole number of pixels, and the leading and the
+        // face's descent can reach below it.
         let natural_height = (ascent + descent).round().max(1.0);
-        let baseline = self.line_height * ascent / natural_height;
+        let baseline = ascent + (self.line_height - natural_height) * 0.5;
         (baseline + descent + (self.line_height - self.font_size) * 0.5).floor()
     }
 
@@ -693,6 +693,15 @@ struct ShapedText {
     measure: TextMeasureInfo,
     font_revision: u32,
     block_format: Option<TextFormat>,
+    /// Where an editor's first line ends, which is how tall it stands with a single line.
+    line_bottom: Option<f32>,
+}
+
+/// What stands above and below a face in a line of `line_height`. A face that rounds down shares out the height it gave
+/// up as well.
+fn shared_leading(line_height: f32, above: f32, below: f32) -> f32 {
+    let natural = (above + below).min((above + below).round());
+    (line_height - natural) * 0.5
 }
 
 impl ShapedText {
@@ -704,6 +713,7 @@ impl ShapedText {
             measure,
             font_revision,
             block_format: None,
+            line_bottom: None,
         }
     }
 
@@ -745,9 +755,7 @@ impl ShapedText {
                 let mut ascent = f32::NEG_INFINITY;
                 let mut descent = f32::NEG_INFINITY;
                 let mut include = |above: f32, below: f32| {
-                    // A face that rounds down shares out the height it gave up as well.
-                    let natural = (above + below).min((above + below).round());
-                    let leading = (line_height - natural) * 0.5;
+                    let leading = shared_leading(line_height, above, below);
                     ascent = ascent.max(if trim_outer && index == 0 {
                         above
                     } else {
@@ -775,7 +783,7 @@ impl ShapedText {
                     } else {
                         natural.max(line_height)
                     };
-                    let baseline = above * height / natural;
+                    let baseline = above + (height - natural) * 0.5;
                     (height, baseline, baseline)
                 } else {
                     // The line's rounded height moves the baseline it reports, not where its glyphs stand.
@@ -1035,6 +1043,38 @@ impl TextData {
         &self.spans
     }
 
+    /// An editor's text, its lines standing as they do in a paragraph of the same height.
+    pub(crate) fn from_editor_buffer(
+        mut text_buffer: glyphon::Buffer,
+        fonts: &mut glyphon::FontSystem,
+    ) -> Self {
+        let line_height = text_buffer.metrics().line_height;
+        let mut faces = super::font_metrics::LineFaces::default();
+        let mut line_bottom = None;
+        for paragraph in &mut text_buffer.lines {
+            paragraph.set_layout_line_metrics(|line| {
+                let (mut ascent, mut descent) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+                let mut reach = f32::NEG_INFINITY;
+                if !faces.for_each(line, fonts, |above, below| {
+                    let leading = shared_leading(line_height, above, below);
+                    ascent = ascent.max(above + leading);
+                    descent = descent.max(below + leading);
+                    // The line ends where the face's own height puts it, not the height it rounds down to.
+                    reach = reach.max(below + (line_height - above - below) * 0.5);
+                }) {
+                    line_bottom.get_or_insert(line_height);
+                    return None;
+                }
+                let height = (ascent + descent).round();
+                line_bottom.get_or_insert((height - descent + reach.min(descent)).floor());
+                Some((height, ascent))
+            });
+        }
+        let mut data = Self::from_buffer(text_buffer);
+        Arc::make_mut(&mut data.layout).line_bottom = line_bottom;
+        data
+    }
+
     /// Builds [`TextData`] directly from a pre-shaped glyphon buffer.
     pub fn from_buffer(text_buffer: glyphon::Buffer) -> Self {
         let base_span_colors = span_colors(&text_buffer);
@@ -1178,13 +1218,20 @@ impl TextData {
         self.current_color = color;
     }
 
-    pub(crate) fn editor_height(&self, format: TextFormat) -> u32 {
+    /// How tall an editor of this text stands. With a single line it ends where that line does, as Compose has it.
+    pub(crate) fn editor_height(&self, format: TextFormat, single_line: bool) -> u32 {
         let height = self.layout.measure.size[1];
-        if self.layout.buffer.lines.len() == 1 && self.layout.buffer.lines[0].text().is_empty() {
-            height.max(format.empty_line_bottom().ceil() as u32)
-        } else {
-            height
+        if !single_line {
+            return height;
         }
+        let empty =
+            self.layout.buffer.lines.len() == 1 && self.layout.buffer.lines[0].text().is_empty();
+        let bottom = if empty {
+            Some(format.empty_line_bottom())
+        } else {
+            self.layout.line_bottom
+        };
+        bottom.map_or(height, |bottom| bottom.max(0.0) as u32)
     }
 
     pub(crate) fn measure_info(&self) -> TextMeasureInfo {

@@ -2210,10 +2210,11 @@ impl TextEditorController {
         };
 
         let text_data = if let Some(buffer) = display_buffer.as_ref() {
-            TextData::from_buffer(buffer.clone())
+            TextData::from_editor_buffer(buffer.clone(), &mut shaping_fonts())
         } else {
-            self.edit_state
-                .with_buffer(|buffer| TextData::from_buffer(buffer.clone()))
+            self.edit_state.with_buffer(|buffer| {
+                TextData::from_editor_buffer(buffer.clone(), &mut shaping_fonts())
+            })
         };
         self.layout_state.set_text_snapshot_for_constraint(
             &constraint,
@@ -2997,6 +2998,52 @@ impl TextEditorController {
         self.selection().ordered_range()
     }
 
+    /// Returns where a character stands that is under or nearest to a point of the laid-out text, as a UTF-8 byte
+    /// offset into [the editor text](Self::text). The point is in pixels from the text's top left corner.
+    pub fn offset_at(&self, position: PxPosition) -> Option<usize> {
+        let hit = |buffer: &glyphon::Buffer| {
+            buffer_hit_offset(
+                buffer,
+                position.x + self.scroll_controller.horizontal(),
+                position.y,
+            )
+        };
+        match (
+            &self.layout_state.snapshot.buffer,
+            &self.layout_state.snapshot.transformed_text,
+        ) {
+            (Some(buffer), Some(display)) => hit(buffer).map(|offset| display.map_to_raw(offset)),
+            _ => self.edit_state.with_buffer(hit),
+        }
+    }
+
+    /// Returns the boxes around a range of [the editor text](Self::text), one for each line it touches, in pixels
+    /// from the laid-out text's top left corner.
+    pub fn range_bounds(&self, range: Range<usize>) -> Vec<RectDef> {
+        let mut bounds = match (
+            &self.layout_state.snapshot.buffer,
+            &self.layout_state.snapshot.transformed_text,
+        ) {
+            (Some(buffer), Some(display)) => buffer_selection_rects(
+                buffer,
+                display.map_from_raw(range.start)..display.map_from_raw(range.end),
+            ),
+            _ => self
+                .edit_state
+                .with_buffer(|buffer| buffer_selection_rects(buffer, range)),
+        };
+        apply_horizontal_scroll_offset(
+            &mut bounds,
+            Px(self.scroll_controller.horizontal().round() as i32),
+        );
+        bounds
+    }
+
+    /// Returns the requester that gives the editor focus and tells whether it has it.
+    pub fn focus_requester(&self) -> &FocusRequester {
+        &self.focus_handler
+    }
+
     /// Returns whether the editor currently owns keyboard focus.
     pub fn is_focused(&self) -> bool {
         self.focus_handler.is_focused()
@@ -3741,7 +3788,7 @@ fn measured_editor_size(
     style: TextStyle,
 ) -> ComputedData {
     let width = text.measure_info().size[0];
-    let height = text.editor_height(style.into());
+    let height = text.editor_height(style.into(), single_line);
     let height = constraint
         .max_height
         .map_or(height, |max| height.min(Px::from_f32(max).abs()));
