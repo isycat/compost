@@ -870,7 +870,7 @@ pub trait FocusModifierExt {
         fallback: Option<FocusRequester>,
     ) -> Modifier;
 
-    /// Applies a traversal policy to the current focus group or scope.
+    /// Applies a traversal policy to the focus group, scope or target of this node.
     fn focus_traversal_policy(self, policy: FocusTraversalPolicy) -> Modifier;
 
     /// Registers a callback that runs when the subtree focus state changes.
@@ -1374,7 +1374,9 @@ impl Modifier {
         let mut observes_semantics = false;
         clear_phase_state_reads(instance_key, ReadPhase::Semantics);
         if effects.contains(ActionKinds::ATTACH_EFFECTS) {
+            // Either may come before what it is about, as in `focus_properties(..).focus_group(..)`.
             let mut leading_focus_properties = None;
+            let mut leading_policy = None;
             effects.element.fold_actions(&mut |effect| match effect {
                 ModifierAction::Build(node) => {
                     CompostRuntime::with_mut(|runtime| node.apply(runtime));
@@ -1398,10 +1400,18 @@ impl Modifier {
                             leading_focus_properties.get_or_insert(**properties);
                         }
                         FocusModifierOp::Properties(_) if leading_focus_properties.is_some() => {}
+                        FocusModifierOp::TraversalPolicy(policy)
+                            if !runtime.has_current_focus_registration() =>
+                        {
+                            leading_policy.get_or_insert(*policy);
+                        }
                         FocusModifierOp::Registration(_) => {
                             apply_focus_op(runtime::FocusModifierRuntime::new(runtime), op.clone());
                             if let Some(properties) = leading_focus_properties {
                                 runtime.set_current_focus_properties(properties);
+                            }
+                            if let Some(policy) = leading_policy.take() {
+                                runtime.set_current_focus_traversal_policy(policy);
                             }
                         }
                         _ => {

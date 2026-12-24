@@ -2267,9 +2267,13 @@ impl CompostRuntime {
                 // A group that can have the focus itself, as a dialog before anything
                 // in it does.
                 Some(registration) if registration.kind == FocusRegistrationKind::Group => {
-                    let properties = registration.properties;
+                    let given = *registration;
                     *registration = FocusRegistration::target(node);
-                    registration.properties = properties;
+                    // What a group has unless told otherwise would keep it from the focus.
+                    let group = FocusGroupNode::from_handle_id(given.id);
+                    if given.properties != FocusRegistration::group(group).properties {
+                        registration.properties = given.properties;
+                    }
                 }
                 Some(_) => {}
                 registration @ None => *registration = Some(FocusRegistration::target(node)),
@@ -2393,21 +2397,12 @@ impl CompostRuntime {
 
     pub(crate) fn set_current_focus_traversal_policy(&mut self, policy: FocusTraversalPolicy) {
         if let Some(current) = self.component_tree.current_node_mut() {
-            if current
-                .interaction()
-                .focus_registration
-                .is_some_and(|registration| {
-                    matches!(
-                        registration.kind,
-                        FocusRegistrationKind::Scope | FocusRegistrationKind::Group
-                    )
-                })
-            {
+            if current.interaction().focus_registration.is_some() {
                 current.interaction_mut().focus_traversal_policy = Some(policy);
             } else {
                 debug_assert!(
                     false,
-                    "set_current_focus_traversal_policy requires focus_scope or focus_group first"
+                    "set_current_focus_traversal_policy requires a focus scope, group or target first"
                 );
             }
         } else {
