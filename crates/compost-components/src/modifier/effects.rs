@@ -224,6 +224,9 @@ pub struct Outline {
     pub gap: Dp,
     /// Draws the line beneath the content instead of over it.
     pub behind: bool,
+    /// Keeps the shape's own corner radii on the line, instead of the wider ones that run
+    /// alongside the shape.
+    pub keep_corners: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -241,13 +244,18 @@ impl OutlineNode {
         let size = PxSize::from(size);
         let width = self.outline.width.to_pixels_f32().round().max(1.0);
         let outset = Px((self.outline.gap.to_pixels_f32() + width).round() as i32);
+        let grown = if self.outline.keep_corners {
+            width / 2.0
+        } else {
+            outset.to_f32()
+        };
         let command = match self.shape.resolve_for_size(size) {
             ResolvedShape::Rounded {
                 corner_radii,
                 corner_g2,
             } => ShapeCommand::OutlinedRect {
                 color: self.outline.color,
-                corner_radii: corner_radii.map(|radius| (radius + outset.to_f32()).max(0.0)),
+                corner_radii: corner_radii.map(|radius| (radius + grown).max(0.0)),
                 corner_g2,
                 border_width: width,
             },

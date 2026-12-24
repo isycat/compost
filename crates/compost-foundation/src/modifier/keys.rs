@@ -14,15 +14,15 @@ use compost_ui::{
 };
 
 /// One key as it goes down or comes up.
-#[derive(Clone, Copy, Debug)]
-pub struct KeyEvent<'a> {
-    event: &'a KeyboardEvent,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyEvent {
+    event: KeyboardEvent,
     modifiers: ModifiersState,
 }
 
-impl<'a> KeyEvent<'a> {
+impl KeyEvent {
     /// A key of `event` with `modifiers` held.
-    pub fn new(event: &'a KeyboardEvent, modifiers: ModifiersState) -> Self {
+    pub fn new(event: KeyboardEvent, modifiers: ModifiersState) -> Self {
         Self { event, modifiers }
     }
 
@@ -78,32 +78,32 @@ impl<'a> KeyEvent<'a> {
     }
 
     /// The whole sample.
-    pub fn event(&self) -> &'a KeyboardEvent {
-        self.event
+    pub fn event(&self) -> &KeyboardEvent {
+        &self.event
     }
 }
 
 struct Hears<F>(F);
 
-impl<F: Fn(&KeyEvent<'_>) -> bool + 'static> KeyboardInputModifierNode for Hears<F> {
+impl<F: Fn(&KeyEvent) -> bool + 'static> KeyboardInputModifierNode for Hears<F> {
     fn on_keyboard_input(&self, input: KeyboardInput<'_>) {
         let modifiers = input.key_modifiers;
         input
             .keyboard_events
-            .retain(|event| !(self.0)(&KeyEvent { event, modifiers }));
+            .retain(|event| !(self.0)(&KeyEvent::new(event.clone(), modifiers)));
     }
 }
 
 pub(super) fn on_key_event(
     base: Modifier,
-    handler: impl Fn(&KeyEvent<'_>) -> bool + 'static,
+    handler: impl Fn(&KeyEvent) -> bool + 'static,
 ) -> Modifier {
     base.push_keyboard_input(Hears(handler))
 }
 
 pub(super) fn on_preview_key_event(
     base: Modifier,
-    handler: impl Fn(&KeyEvent<'_>) -> bool + 'static,
+    handler: impl Fn(&KeyEvent) -> bool + 'static,
 ) -> Modifier {
     base.push_keyboard_preview_input(Hears(handler))
 }

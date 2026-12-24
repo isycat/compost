@@ -1,12 +1,14 @@
 //! A text field with nothing drawn round it, whose value its caller holds.
 
+use std::{any::Any, rc::Rc};
+
 use compost_foundation::modifier::{InteractionState, ModifierExt as _};
 use compost_ui::{
-    CallbackWith, Color, Dp, FocusState, Modifier, Px, PxPosition, RenderSlot,
-    RenderSlotWith, State, compost, modifier::FocusModifierExt as _, remember,
+    CallbackWith, Color, Dp, FocusState, Modifier, Px, PxPosition, RenderSlot, RenderSlotWith,
+    State, compost, key, modifier::FocusModifierExt as _, remember,
 };
 
-use super::{DisplayTransform, TextInputController, TextInputValue, text_input};
+use super::{DisplayTransformText, TextInputController, TextInputValue, text_input};
 use crate::{
     md3::{text_edit_core::RectDef, theme::TextStyle},
     shape_def::Shape,
@@ -74,6 +76,66 @@ impl TextFieldLayout {
     }
 }
 
+/// Draws the text of a [`basic_text_field`] otherwise than it is typed. A field draws it anew where
+/// the transformation it is given differs from the last.
+pub trait TextTransformation: PartialEq + 'static {
+    /// Returns what is drawn for `text`, and how their offsets go together.
+    fn filter(&self, text: &str) -> DisplayTransformText;
+}
+
+trait AnyTransformation {
+    fn filter(&self, text: &str) -> DisplayTransformText;
+    fn equals(&self, other: &dyn Any) -> bool;
+    fn as_any(&self) -> &dyn Any;
+}
+
+impl<T: TextTransformation> AnyTransformation for T {
+    fn filter(&self, text: &str) -> DisplayTransformText {
+        TextTransformation::filter(self, text)
+    }
+
+    fn equals(&self, other: &dyn Any) -> bool {
+        other.downcast_ref::<T>() == Some(self)
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// Any [`TextTransformation`], or none, which draws the text as it is.
+#[derive(Clone, Default)]
+pub struct VisualTransformation(Option<Rc<dyn AnyTransformation>>);
+
+impl VisualTransformation {
+    /// Draws the text as it is.
+    pub const NONE: Self = Self(None);
+
+    /// Returns what is drawn for `text`, and how their offsets go together.
+    pub fn filter(&self, text: &str) -> DisplayTransformText {
+        match &self.0 {
+            Some(transformation) => transformation.filter(text),
+            None => DisplayTransformText::identity(text.to_owned()),
+        }
+    }
+}
+
+impl<T: TextTransformation> From<T> for VisualTransformation {
+    fn from(transformation: T) -> Self {
+        Self(Some(Rc::new(transformation)))
+    }
+}
+
+impl PartialEq for VisualTransformation {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(this), Some(other)) => this.equals(other.as_any()),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
 /// # basic_text_field
 ///
 /// Renders text that can be typed in, with nothing drawn round it.
@@ -96,7 +158,7 @@ impl TextFieldLayout {
 /// - `cursor_color` — color of the cursor.
 /// - `selection_color` — color behind the selected text.
 /// - `single_line` — whether the text stays on one line and scrolls sideways.
-/// - `display_transform` — draws the text otherwise than it is.
+/// - `visual_transformation` — draws the text otherwise than it is.
 /// - `interaction_source` — is told whether the field is hovered and focused.
 /// - `on_text_layout` — is given what tells where the text stands.
 /// - `decoration` — draws round the text; render the supplied slot once.
@@ -125,7 +187,7 @@ pub fn basic_text_field(
     cursor_color: Option<Color>,
     selection_color: Option<Color>,
     single_line: Option<bool>,
-    display_transform: Option<DisplayTransform>,
+    #[prop(into)] visual_transformation: Option<VisualTransformation>,
     interaction_source: Option<State<InteractionState>>,
     on_text_layout: Option<CallbackWith<TextFieldLayout>>,
     decoration: Option<RenderSlotWith<RenderSlot>>,
@@ -146,6 +208,16 @@ pub fn basic_text_field(
         reported.set(true);
         on_text_layout.call(TextFieldLayout(editor));
     }
+    let transformation = visual_transformation.unwrap_or_default();
+    let drawn = remember(|| (0_u64, transformation.clone()));
+    if drawn.with(|(_, before)| *before != transformation) {
+        drawn.with_mut(|drawn| *drawn = (drawn.0 + 1, transformation.clone()));
+    }
+    let display_transform = transformation.0.is_some().then(|| {
+        key(drawn.with(|(version, _)| *version), || {
+            CallbackWith::new(move |text: String| transformation.filter(&text))
+        })
+    });
     let mut modifier = modifier.unwrap_or_default();
     if let Some(source) = interaction_source {
         modifier = modifier
@@ -195,7 +267,7 @@ mod tests {
     use winit::event::ElementState;
     use winit::keyboard::{Key, ModifiersState, NamedKey};
 
-    use super::{TextInputValue, basic_text_field};
+    use super::{DisplayTransformText, TextInputValue, TextTransformation, basic_text_field};
     use crate::md3::theme::material_theme;
 
     struct Field {
@@ -237,13 +309,11 @@ mod tests {
 
     fn typed(field: &mut Field, text: &str) {
         for letter in text.chars() {
-            field
-                .ui
-                .inject_key_event(compost_ui::KeyboardEvent {
-                    logical_key: Key::Character(letter.to_string().into()),
-                    text: Some(letter.to_string()),
-                    ..compost_ui::KeyboardEvent::named(NamedKey::Space, ElementState::Pressed)
-                });
+            field.ui.inject_key_event(compost_ui::KeyboardEvent {
+                logical_key: Key::Character(letter.to_string().into()),
+                text: Some(letter.to_string()),
+                ..compost_ui::KeyboardEvent::named(NamedKey::Space, ElementState::Pressed)
+            });
             field.ui.frames(2);
         }
     }
@@ -266,6 +336,40 @@ mod tests {
         field.ui.frames(2);
         typed(&mut field, "x");
         assert_eq!(field.value.get().text, "x");
+    }
+
+    #[test]
+    fn a_transformation_draws_anew_where_it_differs() {
+        #[derive(PartialEq)]
+        struct Behind(&'static str);
+        impl TextTransformation for Behind {
+            fn filter(&self, text: &str) -> DisplayTransformText {
+                DisplayTransformText::from_mapping(text, format!("{text}{}", self.0), |at| at)
+            }
+        }
+        let mut ui = UiTest::new().viewport(200, 60);
+        let behind = ui.state("");
+        let layout = ui.state(None);
+        ui = ui.content(move || {
+            material_theme().child(move || {
+                let value = TextInputValue {
+                    text: "12".into(),
+                    ..TextInputValue::default()
+                };
+                basic_text_field(value, CallbackWith::new(|_| {}))
+                    .single_line(true)
+                    .visual_transformation(Behind(behind.get()))
+                    .on_text_layout(move |now| layout.set(Some(now)));
+            });
+        });
+        let mut wide = |unit| {
+            behind.set(unit);
+            ui.frames(3);
+            layout.get().map(|layout| layout.line_right(0))
+        };
+        let (plain, long) = (wide(""), wide(" millimetres"));
+        assert!(plain > Some(0.0) && long > plain);
+        assert_eq!(wide(""), plain);
     }
 
     #[test]

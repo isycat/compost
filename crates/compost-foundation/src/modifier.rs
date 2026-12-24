@@ -88,10 +88,10 @@ pub trait ModifierExt {
     /// Hears each key while the node or anything within it has the keyboard, after what
     /// is within it. `handler` answers whether it had a use for the key, which nothing
     /// around the node hears then.
-    fn on_key_event(self, handler: impl Fn(&KeyEvent<'_>) -> bool + 'static) -> Modifier;
+    fn on_key_event(self, handler: impl Fn(&KeyEvent) -> bool + 'static) -> Modifier;
 
     /// [`on_key_event`](Self::on_key_event) before what is within the node hears the key.
-    fn on_preview_key_event(self, handler: impl Fn(&KeyEvent<'_>) -> bool + 'static) -> Modifier;
+    fn on_preview_key_event(self, handler: impl Fn(&KeyEvent) -> bool + 'static) -> Modifier;
 
     /// Masks the enclosed drawing with a vertical fade, opaque between the two fractional stops.
     fn vertical_alpha_mask(self, fade_in_end: f32, fade_out_start: f32) -> Modifier;
@@ -293,11 +293,11 @@ impl ModifierExt for Modifier {
         self.push_placement(LayerModifierNode::Rotate(degrees))
     }
 
-    fn on_key_event(self, handler: impl Fn(&KeyEvent<'_>) -> bool + 'static) -> Modifier {
+    fn on_key_event(self, handler: impl Fn(&KeyEvent) -> bool + 'static) -> Modifier {
         keys::on_key_event(self, handler)
     }
 
-    fn on_preview_key_event(self, handler: impl Fn(&KeyEvent<'_>) -> bool + 'static) -> Modifier {
+    fn on_preview_key_event(self, handler: impl Fn(&KeyEvent) -> bool + 'static) -> Modifier {
         keys::on_preview_key_event(self, handler)
     }
 

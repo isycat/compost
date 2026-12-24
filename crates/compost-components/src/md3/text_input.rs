@@ -5,7 +5,7 @@
 //! Collect short-form input when the full text field decoration is not needed.
 mod basic;
 
-pub use basic::{TextFieldLayout, basic_text_field};
+pub use basic::{TextFieldLayout, TextTransformation, VisualTransformation, basic_text_field};
 
 use compost_foundation::modifier::{
     InteractionState, InteractionVisualState, ModifierExt as _, Padding,

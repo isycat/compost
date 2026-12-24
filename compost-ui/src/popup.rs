@@ -5,8 +5,9 @@
 //! Show menus, tooltips, dialogs, and sheets above main content and earlier popups.
 
 use crate::{
-    Callback, CallbackWith, FloatRect, LayoutCoordinates, Modifier, PxPosition, PxSize, RenderSlot,
-    component_tree::NodeRole, layout::Stack, runtime::CompostRuntime, system_back::SystemBackEvent,
+    Callback, CallbackWith, FloatRect, LayoutCoordinates, Modifier, Px, PxPosition, PxRect, PxSize,
+    RenderSlot, component_tree::NodeRole, layout::Stack, runtime::CompostRuntime,
+    system_back::SystemBackEvent,
 };
 
 /// Geometry available to a [`PopupPositionPolicy`], in window coordinates.
@@ -33,6 +34,38 @@ pub struct PopupPositionInput {
 pub trait PopupPositionPolicy: Clone + PartialEq + 'static {
     /// Returns the window position of the popup's top-left corner.
     fn position(&self, input: &PopupPositionInput) -> PxPosition;
+}
+
+/// Positions a popup by whole pixels from the corner of the window it opens in.
+///
+/// Every provider is a [`PopupPositionPolicy`]. Implement the policy instead for a position that
+/// depends on how its anchor is transformed or clipped.
+pub trait PopupPositionProvider: Clone + PartialEq + 'static {
+    /// Returns where the popup's top-left corner goes. `anchor_bounds` is the layout node
+    /// enclosing the popup call.
+    fn calculate_position(
+        &self,
+        anchor_bounds: PxRect,
+        window_size: PxSize,
+        popup_content_size: PxSize,
+    ) -> PxPosition;
+}
+
+impl<P: PopupPositionProvider> PopupPositionPolicy for P {
+    fn position(&self, input: &PopupPositionInput) -> PxPosition {
+        let (anchor, room) = (input.anchor.window_bounds(), input.bounds);
+        let whole = |value: f32| Px(value.round() as i32);
+        let (left, top) = (whole(anchor.x - room.x), whole(anchor.y - room.y));
+        let anchor = PxRect::new(
+            left,
+            top,
+            whole(anchor.x + anchor.width - room.x) - left,
+            whole(anchor.y + anchor.height - room.y) - top,
+        );
+        let window = PxSize::new(whole(room.width), whole(room.height));
+        let at = self.calculate_position(anchor, window, input.popup_size);
+        PxPosition::from_f32_xy(room.x + at.x, room.y + at.y)
+    }
 }
 
 /// Places a popup at the window origin, for content that covers the window.

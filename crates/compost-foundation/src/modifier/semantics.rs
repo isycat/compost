@@ -83,6 +83,14 @@ pub struct SemanticsArgs {
 }
 
 impl SemanticsArgs {
+    /// Semantics that only name the node.
+    pub fn labelled(label: impl Into<String>) -> Self {
+        Self {
+            label: Some(label.into()),
+            ..Self::default()
+        }
+    }
+
     /// Semantics that stand in place of all that is within the node.
     pub fn clear() -> Self {
         Self {

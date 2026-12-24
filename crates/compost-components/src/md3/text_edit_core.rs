@@ -174,8 +174,19 @@ impl TransformedText {
         }
     }
 
-    fn text(&self) -> &str {
+    /// The visible content.
+    pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The parts of the visible content in styles of their own.
+    pub fn spans(&self) -> &[TextSpan] {
+        &self.spans
+    }
+
+    /// Where a byte offset into the text it was made from stands in the visible content.
+    pub fn original_to_transformed(&self, offset: usize) -> usize {
+        self.map_from_raw(offset)
     }
 
     pub(crate) fn map_from_raw(&self, raw_offset: usize) -> usize {
@@ -1993,6 +2004,23 @@ impl EditHistory {
         let value = self.undone.pop()?;
         self.done.push_back(value.clone());
         Some(value)
+    }
+}
+
+impl TextInputValue {
+    /// `text` with `selection` chosen in it, or the caret where that is empty.
+    pub fn new(text: impl Into<String>, selection: Range<usize>) -> Self {
+        Self {
+            text: text.into(),
+            anchor: selection.start,
+            caret: selection.end,
+            composition: None,
+        }
+    }
+
+    /// What is selected, whichever way it was selected.
+    pub fn selection(&self) -> Range<usize> {
+        self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
 }
 

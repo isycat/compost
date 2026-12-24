@@ -952,6 +952,23 @@ impl TextData {
         &self.layout.buffer
     }
 
+    /// How many lines show, and whether there was more than had room.
+    pub(crate) fn outcome(&self) -> (usize, bool) {
+        let buffer = &self.layout.buffer;
+        let (mut count, mut last, mut widest) = (0, 0, 0.0_f32);
+        for run in buffer.layout_runs() {
+            count += 1;
+            last = run.line_i;
+            widest = widest.max(run.line_w);
+        }
+        let cut = if buffer.wrap() == glyphon::Wrap::None {
+            cut_short(buffer) || buffer.size().0.is_some_and(|room| widest > room)
+        } else {
+            last + 1 < buffer.lines.len()
+        };
+        (count, cut)
+    }
+
     pub(crate) fn natural_font_extents(
         &self,
         fonts: &mut glyphon::FontSystem,

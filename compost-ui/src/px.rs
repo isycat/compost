@@ -304,6 +304,25 @@ impl PxRect {
         }
     }
 
+    /// Returns the x-coordinate of the right edge.
+    pub fn right(&self) -> Px {
+        self.x + self.width
+    }
+
+    /// Returns the y-coordinate of the bottom edge.
+    pub fn bottom(&self) -> Px {
+        self.y + self.height
+    }
+
+    /// Returns the rectangle moved by `by`, in whole pixels.
+    pub fn translate(&self, by: PxPosition) -> Self {
+        Self {
+            x: self.x + by.x_px(),
+            y: self.y + by.y_px(),
+            ..*self
+        }
+    }
+
     /// Returns the area, treating negative width or height as zero.
     pub fn area(&self) -> u32 {
         let width = self.width.0.max(0) as u32;
