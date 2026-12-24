@@ -335,6 +335,48 @@ mod tests {
     }
 
     #[test]
+    fn natural_width_gives_every_row_the_widest_ones_width() {
+        let layout = compost_ui::testing::UiTest::new()
+            .viewport(320, 180)
+            .content(|| {
+                crate::boxed::boxed().children(|| {
+                    crate::column::column()
+                        .modifier(
+                            Modifier::new()
+                                .max_intrinsic_width()
+                                .semantics(SemanticsArgs {
+                                    test_tag: Some("menu".into()),
+                                    ..Default::default()
+                                }),
+                        )
+                        .children(|| {
+                            for (label, key) in [(40.0, 10.0), (90.0, 20.0)] {
+                                row().modifier(Modifier::new().fill_max_width()).children(
+                                    move || {
+                                        crate::spacer::spacer().modifier(
+                                            Modifier::new().size(Dp(label), Dp(10.0)).weight(1.0),
+                                        );
+                                        crate::spacer::spacer().modifier(
+                                            Modifier::new().size(Dp(key), Dp(10.0)).semantics(
+                                                SemanticsArgs {
+                                                    test_tag: Some(format!("key {key}")),
+                                                    ..Default::default()
+                                                },
+                                            ),
+                                        );
+                                    },
+                                );
+                            }
+                        });
+                });
+            })
+            .frame();
+        layout.node("menu").rect(0, 0, 110, 20);
+        layout.node("key 10").rect(100, 0, 10, 10);
+        layout.node("key 20").rect(90, 10, 20, 10);
+    }
+
+    #[test]
     fn intrinsic_height_fits_content_and_fill_height_then_sizes_portrait() {
         let layout = compost_ui::testing::UiTest::new()
             .viewport(320, 180)

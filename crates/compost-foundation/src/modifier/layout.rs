@@ -34,6 +34,28 @@ impl LayoutModifier for MinIntrinsicHeightModifierNode {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct MaxIntrinsicWidthModifierNode;
+
+impl LayoutModifier for MaxIntrinsicWidthModifierNode {
+    fn measure(
+        &self,
+        input: &LayoutModifierInput<'_>,
+        child: &mut dyn LayoutModifierChild,
+    ) -> Result<LayoutResult, MeasurementError> {
+        let parent = input.layout_input.parent_constraint();
+        let width = parent
+            .width()
+            .clamp(child.max_intrinsic_width(parent.height().max)?);
+        let size = child.measure(&Constraint::new(
+            AxisConstraint::exact(width),
+            parent.height(),
+        ))?;
+        child.place(PxPosition::ZERO);
+        Ok(LayoutResult::new(size))
+    }
+}
+
 /// Controls whether minimum interactive size wrappers are enforced.
 #[derive(Clone, PartialEq, Copy, Debug)]
 pub struct MinimumInteractiveComponentEnforcement {

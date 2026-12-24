@@ -17,8 +17,9 @@ use crate::{alignment::Alignment, shape_def::Shape};
 
 use layout::{
     AspectRatioModifierNode, ConstraintModifierNode, DefaultMinSizeModifierNode,
-    MinIntrinsicHeightModifierNode, MinimumInteractiveModifierNode, OffsetModifierNode,
-    PaddingModifierNode, RequiredSizeModifierNode, WrapContentHeightModifierNode,
+    MaxIntrinsicWidthModifierNode, MinIntrinsicHeightModifierNode, MinimumInteractiveModifierNode,
+    OffsetModifierNode, PaddingModifierNode, RequiredSizeModifierNode,
+    WrapContentHeightModifierNode,
 };
 use visual::{AlphaModifierNode, BlurModifierNode, ClipModifierNode, ShapeClipModifierNode};
 
@@ -109,6 +110,10 @@ pub trait ModifierExt {
 
     /// Constrains the height to the wrapped content's minimum at the available width.
     fn min_intrinsic_height(self) -> Modifier;
+
+    /// Uses the content's natural width, as if nothing limited it, within the parent
+    /// constraints. Content that fills its width then fills that one.
+    fn max_intrinsic_width(self) -> Modifier;
 
     /// Measures content without the incoming minimum height and aligns it in the resulting space.
     /// With `unbounded` set, the content can exceed the available height.
@@ -383,6 +388,10 @@ impl ModifierExt for Modifier {
 
     fn min_intrinsic_height(self) -> Modifier {
         self.push_layout(MinIntrinsicHeightModifierNode)
+    }
+
+    fn max_intrinsic_width(self) -> Modifier {
+        self.push_layout(MaxIntrinsicWidthModifierNode)
     }
 
     fn fill_max_width(self) -> Modifier {

@@ -456,8 +456,8 @@ pub fn text_input(
     controller: Option<State<TextInputController>>,
 ) {
     let theme = use_context::<MaterialTheme>()
-        .expect("MaterialTheme must be provided")
-        .get();
+        .map(|theme| theme.get())
+        .unwrap_or_default();
     let scheme = theme.color_scheme;
     let props_default = TextInputProps::default();
     let enabled = enabled.unwrap_or(true);

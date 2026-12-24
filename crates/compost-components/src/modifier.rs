@@ -11,7 +11,10 @@ mod input;
 mod isolated_blur_tests;
 
 pub use brush::Brush;
-pub use effects::{TintGradient, blurred_shape, blurred_shape_radius, elevation_shadow, glow};
+pub use effects::{
+    DropShadow, Outline, TintGradient, blurred_shape, blurred_shape_radius, drop_shadow,
+    elevation_shadow, glow, outline,
+};
 
 pub(crate) use effects::blur_sigma_px;
 #[cfg(test)]

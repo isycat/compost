@@ -73,6 +73,19 @@ pub trait LayoutModifierChild {
         width: Option<crate::Px>,
     ) -> Result<crate::Px, MeasurementError>;
 
+    /// Queries the width the content takes where nothing limits it, without measuring
+    /// for placement.
+    fn max_intrinsic_width(
+        &mut self,
+        height: Option<crate::Px>,
+    ) -> Result<crate::Px, MeasurementError> {
+        let constraint = Constraint::new(
+            crate::AxisConstraint::NONE,
+            crate::AxisConstraint::new(crate::Px::ZERO, height),
+        );
+        Ok(self.measure(&constraint)?.width)
+    }
+
     /// Places the wrapped content at the provided relative position.
     fn place(&mut self, position: PxPosition);
 }

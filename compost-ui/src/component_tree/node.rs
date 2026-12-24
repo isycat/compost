@@ -35,7 +35,7 @@ use crate::{
 };
 
 use super::{
-    DrawLayoutBounds, LayoutContext, LayoutDiagnosticsCollector, LayoutSnapshotEntry,
+    ChildQuery, DrawLayoutBounds, LayoutContext, LayoutDiagnosticsCollector, LayoutSnapshotEntry,
     LayoutSnapshotMap, NodeDrawLayout,
     constraint::{Constraint, ParentConstraint},
     nearest_replay_boundary_instance_key,
@@ -1000,7 +1000,7 @@ fn allocated_size(
     constraint: &Constraint,
     context: Option<&LayoutContext<'_>>,
 ) -> ComputedData {
-    if context.is_some_and(|context| context.intrinsic) {
+    if context.is_some_and(|context| context.query != ChildQuery::Measure) {
         return actual;
     }
     ComputedData {
@@ -1132,7 +1132,10 @@ fn measure_modifier_chain(
     }
 
     struct ModifierChildRunner<'a> {
-        next: &'a mut dyn FnMut(&Constraint, bool) -> Result<MeasuredNodeLayout, MeasurementError>,
+        next: &'a mut dyn FnMut(
+            &Constraint,
+            ChildQuery,
+        ) -> Result<MeasuredNodeLayout, MeasurementError>,
         last: Option<MeasuredNodeLayout>,
         probed_intrinsic: bool,
         placements: Vec<(u64, PxPosition)>,
@@ -1141,7 +1144,7 @@ fn measure_modifier_chain(
 
     impl LayoutModifierChild for ModifierChildRunner<'_> {
         fn measure(&mut self, constraint: &Constraint) -> Result<ComputedData, MeasurementError> {
-            let measured = (self.next)(constraint, false)?;
+            let measured = (self.next)(constraint, ChildQuery::Measure)?;
             let size = measured.size;
             self.last = Some(measured);
             self.placements.clear();
@@ -1155,7 +1158,16 @@ fn measure_modifier_chain(
                 crate::AxisConstraint::new(Px::ZERO, width),
                 crate::AxisConstraint::NONE,
             );
-            Ok((self.next)(&constraint, true)?.size.height)
+            Ok((self.next)(&constraint, ChildQuery::MinHeight)?.size.height)
+        }
+
+        fn max_intrinsic_width(&mut self, height: Option<Px>) -> Result<Px, MeasurementError> {
+            self.probed_intrinsic = true;
+            let constraint = Constraint::new(
+                crate::AxisConstraint::NONE,
+                crate::AxisConstraint::new(Px::ZERO, height),
+            );
+            Ok((self.next)(&constraint, ChildQuery::MaxWidth)?.size.width)
         }
 
         fn place(&mut self, position: PxPosition) {
@@ -1173,8 +1185,8 @@ fn measure_modifier_chain(
 
     let head = &modifiers[0];
     let tail = &modifiers[1..];
-    let mut next = |next_constraint: &Constraint, min_intrinsic_height: bool| {
-        if !min_intrinsic_height {
+    let mut next = |next_constraint: &Constraint, query: ChildQuery| {
+        if query == ChildQuery::Measure {
             return measure_modifier_chain(
                 depth + 1,
                 tail,
@@ -1196,7 +1208,7 @@ fn measure_modifier_chain(
             &mut snapshots,
             &mut diagnostics,
             layout_ctx.layout_ctx,
-            true,
+            query,
         );
         let probe = MeasureLayoutContext {
             tree: layout_ctx.tree,
@@ -1370,7 +1382,7 @@ fn relayout_base_layout(
                     _: &mut ComponentNodeMetaDatas| {
         if layout
             .layout_ctx
-            .is_some_and(|context| context.min_intrinsic_height)
+            .is_some_and(|context| context.query != ChildQuery::Measure)
         {
             return Err(MeasurementError::MeasureFnFailed(
                 "intrinsic query requires fresh layout".into(),
@@ -1474,7 +1486,7 @@ pub(crate) fn measure_node(
     ));
 
     #[cfg(feature = "profiling")]
-    if !layout_ctx.is_some_and(|context| context.intrinsic) {
+    if !layout_ctx.is_some_and(|context| context.query != ChildQuery::Measure) {
         component_node_metadatas.profiling_dirty.insert(node_id);
     }
     let children = direct_layout_children(node_id, tree);
@@ -1778,7 +1790,7 @@ pub(crate) fn measure_node(
     }
 
     let (_, layout_modifiers) = measurement.get_or_insert_with(prepare_measurement);
-    if !layout_ctx.is_some_and(|context| context.intrinsic) {
+    if !layout_ctx.is_some_and(|context| context.query != ChildQuery::Measure) {
         crate::runtime::clear_phase_state_reads(
             node_data.instance_key,
             crate::runtime::ReadPhase::Measure,

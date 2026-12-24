@@ -175,6 +175,19 @@ pub(crate) fn flush_pending_globally_positioned_callbacks() {
     CompostRuntime::with_mut(|runtime| runtime.component_tree.focus_owner_mut().finish_layout());
 }
 
+/// What a parent asks of its content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChildQuery {
+    /// A measurement whose result can be placed.
+    Measure,
+    /// The natural size, with nothing particular asked of either axis.
+    Natural,
+    /// The least height the content needs at a width.
+    MinHeight,
+    /// The width the content takes where nothing limits it.
+    MaxWidth,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct LayoutContext<'a> {
     pub consumed_insets: &'a Cell<crate::Insets>,
@@ -182,8 +195,7 @@ pub(crate) struct LayoutContext<'a> {
     snapshots: *mut LayoutSnapshotMap,
     dirty_paths: Option<&'a HashMap<NodeId, DirtyLayoutPath>>,
     diagnostics: *mut LayoutDiagnosticsCollector,
-    pub intrinsic: bool,
-    pub min_intrinsic_height: bool,
+    pub query: ChildQuery,
     constraint_slots: Option<&'a RefCell<ConstraintSlots>>,
 }
 
@@ -365,8 +377,7 @@ impl LayoutContext<'_> {
             snapshots,
             dirty_paths: Some(dirty_paths),
             diagnostics,
-            intrinsic: false,
-            min_intrinsic_height: false,
+            query: ChildQuery::Measure,
             constraint_slots: Some(constraint_slots),
         }
     }
@@ -376,7 +387,7 @@ impl LayoutContext<'_> {
         snapshots: &'a mut LayoutSnapshotMap,
         diagnostics: &'a mut LayoutDiagnosticsCollector,
         parent: Option<&'a LayoutContext<'_>>,
-        min_intrinsic_height: bool,
+        query: ChildQuery,
     ) -> LayoutContext<'a> {
         LayoutContext {
             consumed_insets,
@@ -384,8 +395,7 @@ impl LayoutContext<'_> {
             snapshots,
             dirty_paths: None,
             diagnostics: parent.map_or(diagnostics, |parent| parent.diagnostics),
-            intrinsic: true,
-            min_intrinsic_height,
+            query,
             constraint_slots: None,
         }
     }

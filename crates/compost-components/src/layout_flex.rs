@@ -55,6 +55,12 @@ impl LayoutPolicy for FlexLayout {
         if self.axis == FlexAxis::Horizontal && input.is_min_intrinsic_height() {
             return self.measure_min_intrinsic_row_height(input);
         }
+        if self.axis == FlexAxis::Horizontal
+            && input.is_max_intrinsic_width()
+            && input.parent_constraint().width().max.is_none()
+        {
+            return self.measure_max_intrinsic_row_width(input);
+        }
         let children = input.children();
         let parent = input.parent_constraint();
         let (main, cross) = self.axis.dimensions(parent.width(), parent.height());
@@ -186,6 +192,36 @@ impl LayoutPolicy for FlexLayout {
 }
 
 impl FlexLayout {
+    fn measure_max_intrinsic_row_width(
+        &self,
+        input: &mut MeasureScope<'_>,
+    ) -> Result<LayoutResult, MeasurementError> {
+        let children = input.children();
+        let width = input.parent_constraint().width();
+        let height = input.parent_constraint().height();
+        let mut occupied = px_mul(self.item_spacing.to_px(), children.len().saturating_sub(1));
+        let mut tallest = Px::ZERO;
+        let mut total_weight = 0.0;
+        let mut natural_unit = 0.0_f32;
+        let constraint = Constraint::new(AxisConstraint::NONE, height.without_min());
+        for child in children {
+            let size = child.probe(input, &constraint)?.size();
+            tallest = tallest.max(size.height);
+            match child.parent_data::<WeightParentData>(input) {
+                Some(data) if data.weight > 0.0 => {
+                    total_weight += data.weight;
+                    natural_unit = natural_unit.max(size.width.to_f32() / data.weight);
+                }
+                _ => occupied = occupied.saturating_add(size.width),
+            }
+        }
+        occupied = occupied.saturating_add(Px((natural_unit * total_weight).round() as i32));
+        Ok(LayoutResult::new(ComputedData {
+            width: width.clamp(occupied),
+            height: height.clamp(tallest),
+        }))
+    }
+
     fn measure_min_intrinsic_row_height(
         &self,
         input: &mut MeasureScope<'_>,

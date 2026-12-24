@@ -15,7 +15,10 @@ use glyphon::fontdb;
 use lru::LruCache;
 use parking_lot::{ArcRwLockReadGuard, ArcRwLockWriteGuard, Mutex, RawRwLock, RwLock};
 
-use super::command::{TextCommand, TextConstraint};
+use super::{
+    command::{TextCommand, TextConstraint},
+    spans::TextSpan,
+};
 
 struct TextResources {
     font_system: Arc<RwLock<glyphon::FontSystem>>,
@@ -146,6 +149,9 @@ fn ellipsize_last_paragraph(
     tail.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(remaining)));
     tail.set_size(buffer.size().0, None);
     tail.set_text(&text, attrs, glyphon::Shaping::Advanced, line.align());
+    if let Some(tail) = tail.lines.first_mut() {
+        tail.set_attrs_list(line.attrs_list().clone());
+    }
     tail.shape_until_scroll(fonts, false);
     if let Some(line) = tail.lines.into_iter().next() {
         buffer.lines.truncate(last + 1);
@@ -674,9 +680,10 @@ pub struct TextData {
     text: Arc<str>,
     format: TextFormat,
     is_buffer_backed: bool,
-    base_span_colors: Option<Arc<Vec<Option<glyphon::Color>>>>,
+    base_span_colors: SpanColors,
     span_opacity: f32,
     pub(crate) shadow_sigma: f32,
+    spans: Arc<[TextSpan]>,
 }
 
 #[derive(Debug, Clone)]
@@ -847,6 +854,19 @@ impl TextMeasureInfo {
     }
 }
 
+type SpanColors = Option<Arc<Vec<Option<glyphon::Color>>>>;
+
+/// The color of each glyph, when any has one of its own.
+fn span_colors(buffer: &glyphon::Buffer) -> SpanColors {
+    let colors: Vec<_> = buffer
+        .lines
+        .iter()
+        .flat_map(|line| line.layout_opt().into_iter().flatten())
+        .flat_map(|line| line.glyphs.iter().map(|glyph| glyph.color_opt))
+        .collect();
+    colors.iter().any(Option::is_some).then(|| Arc::new(colors))
+}
+
 fn buffer_lines_eq(lhs: &[glyphon::BufferLine], rhs: &[glyphon::BufferLine]) -> bool {
     lhs.len() == rhs.len()
         && lhs.iter().zip(rhs.iter()).all(|(a, b)| {
@@ -868,6 +888,7 @@ impl PartialEq for TextData {
             || self.shadow_sigma != other.shadow_sigma
             || self.format != other.format
             || self.text != other.text
+            || self.spans != other.spans
         {
             return false;
         }
@@ -923,14 +944,36 @@ impl TextData {
         constraint: TextConstraint,
         line_limit: TextLineLimit,
     ) -> Self {
+        Self::shape_spans(text, Arc::from([]), color, format, constraint, line_limit)
+    }
+
+    pub(crate) fn shape_spans(
+        text: Arc<str>,
+        spans: Arc<[TextSpan]>,
+        color: Color,
+        format: TextFormat,
+        constraint: TextConstraint,
+        line_limit: TextLineLimit,
+    ) -> Self {
         let resources = compost_ui::runtime_resource::<TextResources>();
-        let key = (text.len() <= SHORT_TEXT_BYTES)
+        let key = (text.len() <= SHORT_TEXT_BYTES && spans.is_empty())
             .then(|| TextLayoutKey::new(&text, format, &constraint, line_limit));
         let layout = resources.cached_layout(key.as_ref()).unwrap_or_else(|| {
             resources.create_layout(key, |fonts, revision| {
-                Self::build_layout(fonts, revision, &text, format, &constraint, line_limit)
+                Self::build_layout(
+                    fonts,
+                    revision,
+                    &text,
+                    &spans,
+                    format,
+                    &constraint,
+                    line_limit,
+                )
             })
         });
+        let base_span_colors = (!spans.is_empty())
+            .then(|| span_colors(&layout.buffer))
+            .flatten();
         Self {
             layout,
             paragraph_bounds: None,
@@ -939,9 +982,10 @@ impl TextData {
             text,
             format,
             is_buffer_backed: false,
-            base_span_colors: None,
+            base_span_colors,
             span_opacity: 1.0,
             shadow_sigma: 0.0,
+            spans,
         }
     }
 
@@ -955,7 +999,7 @@ impl TextData {
         line_limit: TextLineLimit,
     ) {
         let resources = compost_ui::runtime_resource::<TextResources>();
-        let key = (self.text.len() <= SHORT_TEXT_BYTES)
+        let key = (self.text.len() <= SHORT_TEXT_BYTES && self.spans.is_empty())
             .then(|| TextLayoutKey::new(&self.text, self.format, constraint, line_limit));
         self.layout = resources.cached_layout(key.as_ref()).unwrap_or_else(|| {
             resources.create_layout(key, |fonts, revision| {
@@ -969,6 +1013,7 @@ impl TextData {
                         fonts,
                         revision,
                         &self.text,
+                        &self.spans,
                         self.format,
                         constraint,
                         line_limit,
@@ -976,26 +1021,19 @@ impl TextData {
                 }
             })
         });
+        if !self.spans.is_empty() {
+            self.base_span_colors = span_colors(&self.layout.buffer);
+            self.span_opacity = 1.0;
+        }
+    }
+
+    pub(crate) fn spans(&self) -> &Arc<[TextSpan]> {
+        &self.spans
     }
 
     /// Builds [`TextData`] directly from a pre-shaped glyphon buffer.
     pub fn from_buffer(text_buffer: glyphon::Buffer) -> Self {
-        let has_span_colors = text_buffer
-            .lines
-            .iter()
-            .flat_map(|line| line.layout_opt().into_iter().flatten())
-            .flat_map(|line| line.glyphs.iter())
-            .any(|glyph| glyph.color_opt.is_some());
-        let base_span_colors = has_span_colors.then(|| {
-            Arc::new(
-                text_buffer
-                    .lines
-                    .iter()
-                    .flat_map(|line| line.layout_opt().into_iter().flatten())
-                    .flat_map(|line| line.glyphs.iter().map(|glyph| glyph.color_opt))
-                    .collect(),
-            )
-        });
+        let base_span_colors = span_colors(&text_buffer);
         let metrics = text_buffer.metrics();
         Self {
             layout: Arc::new(ShapedText::new(text_buffer, 0)),
@@ -1018,6 +1056,7 @@ impl TextData {
             base_span_colors,
             span_opacity: 1.0,
             shadow_sigma: 0.0,
+            spans: Arc::from([]),
         }
     }
 
@@ -1091,6 +1130,7 @@ impl TextData {
         font_system: &mut glyphon::FontSystem,
         font_revision: u32,
         text: &str,
+        spans: &[TextSpan],
         format: TextFormat,
         constraint: &TextConstraint,
         line_limit: TextLineLimit,
@@ -1116,6 +1156,7 @@ impl TextData {
             glyphon::Shaping::Advanced,
             format.align.and_then(TextAlign::shaping_alignment),
         );
+        super::spans::apply(&mut text_buffer, spans, &attrs, font_size);
         text_buffer.shape_until_scroll(font_system, false);
         if line_limit.ellipsis == Some(true) && !constraint.single_line {
             ellipsize_last_paragraph(&mut text_buffer, font_system, &attrs, line_limit.max_lines);
@@ -1321,6 +1362,7 @@ mod tests {
                 &mut fonts,
                 0,
                 "MMMM\nM",
+                &[],
                 super::TextFormat::from(style).with_alignment(Some(align)),
                 &TextConstraint {
                     max_width: Some(width),
@@ -1357,6 +1399,7 @@ mod tests {
                 fonts,
                 0,
                 text,
+                &[],
                 format,
                 &TextConstraint::default(),
                 TextLineLimit::default(),
@@ -1388,6 +1431,7 @@ mod tests {
             &mut fonts,
             0,
             "FIRE\nWATER",
+            &[],
             format,
             &TextConstraint::default(),
             TextLineLimit::default(),
@@ -1438,6 +1482,7 @@ mod tests {
             &mut fonts,
             0,
             "Wi",
+            &[],
             style.into(),
             &TextConstraint::default(),
             TextLineLimit::default(),

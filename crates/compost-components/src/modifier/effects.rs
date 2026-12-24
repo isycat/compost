@@ -1,9 +1,9 @@
 //! Size-aware drawing effects for control backgrounds.
 
-use compost_foundation::shape_def::Shape;
+use compost_foundation::shape_def::{ResolvedShape, Shape};
 use compost_ui::{
-    Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier, PxSize,
-    RenderInput, modifier::ModifierCapabilityExt,
+    Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier, Px,
+    PxPosition, PxSize, RenderInput, modifier::ModifierCapabilityExt,
 };
 
 use crate::pipelines::shape::command::{ShadowCutout, ShadowFalloff, ShapeCommand, SpotShadow};
@@ -151,6 +151,139 @@ pub fn blurred_shape_radius(base: Modifier, color: Color, radius: Dp, shape: Sha
         radius,
         shape,
     })
+}
+
+/// A soft shadow of a shape, cast on what lies beneath it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DropShadow {
+    /// Shadow color.
+    pub color: Color,
+    /// Distance to the right of and below the shape.
+    pub offset: [Dp; 2],
+    /// Blur radius, converted as [`blurred_shape_radius`] does. Zero draws a sharp shadow.
+    pub blur_radius: Dp,
+}
+
+#[derive(Clone, Copy)]
+struct DropShadowNode {
+    shadow: DropShadow,
+    shape: Shape,
+}
+
+impl DrawModifierNode for DropShadowNode {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        {
+            let mut metadata = ctx.render_input.metadata_mut();
+            if let Some(size) = metadata.computed_data() {
+                let size = PxSize::from(size);
+                let shape = self.shape.resolve_for_size(size);
+                let [x, y] = self.shadow.offset.map(|offset| offset.to_pixels_f32());
+                let sigma = blur_sigma_px(self.shadow.blur_radius).max(0.01);
+                let fragment = metadata.fragment_mut();
+                let index = fragment.push_draw_command(ShapeCommand::Shadow {
+                    color: self.shadow.color,
+                    shape,
+                    smoothness: sigma * 3.0,
+                    cutout: Some(ShadowCutout {
+                        center: [-x, -y],
+                        size,
+                        shape,
+                    }),
+                    srgb_composite: true,
+                    projection: None,
+                    falloff: None,
+                });
+                if let Some(op) = fragment.ops_mut().get_mut(index as usize) {
+                    op.position_override = Some(PxPosition::from_f32_xy(x, y));
+                }
+            }
+        }
+        content.draw(ctx.render_input);
+    }
+}
+
+/// Draws a shadow around a shape, beneath the content and never inside the shape, so
+/// that a translucent shape does not show its own shadow.
+pub fn drop_shadow(base: Modifier, shadow: DropShadow, shape: Shape) -> Modifier {
+    if shadow.color.a <= 0.0 {
+        return base;
+    }
+    base.push_draw(DropShadowNode { shadow, shape })
+}
+
+/// A line around a shape, outside its bounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Outline {
+    /// Line color.
+    pub color: Color,
+    /// Line width.
+    pub width: Dp,
+    /// Distance between the shape's edge and the line.
+    pub gap: Dp,
+    /// Draws the line beneath the content instead of over it.
+    pub behind: bool,
+}
+
+#[derive(Clone, Copy)]
+struct OutlineNode {
+    outline: Outline,
+    shape: Shape,
+}
+
+impl OutlineNode {
+    fn record(&self, input: &mut RenderInput<'_>) {
+        let mut metadata = input.metadata_mut();
+        let Some(size) = metadata.computed_data() else {
+            return;
+        };
+        let size = PxSize::from(size);
+        let width = self.outline.width.to_pixels_f32().round().max(1.0);
+        let outset = Px((self.outline.gap.to_pixels_f32() + width).round() as i32);
+        let command = match self.shape.resolve_for_size(size) {
+            ResolvedShape::Rounded {
+                corner_radii,
+                corner_g2,
+            } => ShapeCommand::OutlinedRect {
+                color: self.outline.color,
+                corner_radii: corner_radii.map(|radius| (radius + outset.to_f32()).max(0.0)),
+                corner_g2,
+                border_width: width,
+            },
+            ResolvedShape::Ellipse => ShapeCommand::OutlinedEllipse {
+                color: self.outline.color,
+                border_width: width,
+            },
+        };
+        let fragment = metadata.fragment_mut();
+        let index = fragment.push_draw_command(command);
+        if let Some(op) = fragment.ops_mut().get_mut(index as usize) {
+            op.position_override = Some(PxPosition::new(-outset, -outset));
+            op.size_override = Some(PxSize::new(
+                size.width + outset + outset,
+                size.height + outset + outset,
+            ));
+        }
+    }
+}
+
+impl DrawModifierNode for OutlineNode {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        if self.outline.behind {
+            self.record(ctx.render_input);
+            content.draw(ctx.render_input);
+        } else {
+            content.draw(ctx.render_input);
+            self.record(ctx.render_input);
+        }
+    }
+}
+
+/// Draws a line around a shape, concentric with it, without changing its layout.
+pub fn outline(base: Modifier, outline: Outline, shape: Shape) -> Modifier {
+    if outline.color.a <= 0.0 {
+        return base;
+    }
+    base.push_draw(OutlineNode { outline, shape })
 }
 
 #[derive(Clone, Copy)]

@@ -31,7 +31,91 @@ pub struct CanvasBitmap(Rc<Pixmap>);
 pub struct CanvasPaint {
     color: Color,
     stroke: Option<f32>,
+    round: bool,
+    dash: Option<[f32; 2]>,
     clear: bool,
+}
+
+/// Lines and curves in local pixel coordinates, for [`DrawScope::draw_path`].
+#[derive(Clone, Default)]
+pub struct CanvasPath(PathBuilder);
+
+impl CanvasPath {
+    /// Creates an empty path.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Starts a new contour at a point.
+    pub fn move_to(&mut self, point: [f32; 2]) -> &mut Self {
+        self.0.move_to(point[0], point[1]);
+        self
+    }
+
+    /// Adds a straight line to a point.
+    pub fn line_to(&mut self, point: [f32; 2]) -> &mut Self {
+        self.0.line_to(point[0], point[1]);
+        self
+    }
+
+    /// Adds a quadratic curve with one control point.
+    pub fn quadratic_to(&mut self, control: [f32; 2], end: [f32; 2]) -> &mut Self {
+        self.0.quad_to(control[0], control[1], end[0], end[1]);
+        self
+    }
+
+    /// Adds a cubic curve with two control points.
+    pub fn cubic_to(&mut self, first: [f32; 2], second: [f32; 2], end: [f32; 2]) -> &mut Self {
+        self.0
+            .cubic_to(first[0], first[1], second[0], second[1], end[0], end[1]);
+        self
+    }
+
+    /// Closes the current contour.
+    pub fn close(&mut self) -> &mut Self {
+        self.0.close();
+        self
+    }
+
+    /// Adds a rectangle with the given corner radii, clockwise from the top left.
+    pub fn add_round_rect(
+        &mut self,
+        origin: [f32; 2],
+        size: [f32; 2],
+        radii: [f32; 4],
+    ) -> &mut Self {
+        let [left, top] = origin;
+        let [right, bottom] = [left + size[0], top + size[1]];
+        let most = (size[0].min(size[1]) * 0.5).max(0.0);
+        let [tl, tr, br, bl] = radii.map(|radius| radius.clamp(0.0, most));
+        let bend = 1.0 - 0.552_284_8;
+        self.move_to([left + tl, top])
+            .line_to([right - tr, top])
+            .cubic_to(
+                [right - tr * bend, top],
+                [right, top + tr * bend],
+                [right, top + tr],
+            )
+            .line_to([right, bottom - br])
+            .cubic_to(
+                [right, bottom - br * bend],
+                [right - br * bend, bottom],
+                [right - br, bottom],
+            )
+            .line_to([left + bl, bottom])
+            .cubic_to(
+                [left + bl * bend, bottom],
+                [left, bottom - bl * bend],
+                [left, bottom - bl],
+            )
+            .line_to([left, top + tl])
+            .cubic_to(
+                [left, top + tl * bend],
+                [left + tl * bend, top],
+                [left + tl, top],
+            )
+            .close()
+    }
 }
 
 impl CanvasPaint {
@@ -40,8 +124,22 @@ impl CanvasPaint {
         Self {
             color,
             stroke: Some(width),
+            round: false,
+            dash: None,
             clear: false,
         }
+    }
+
+    /// Rounds the ends and corners of an outline.
+    pub fn rounded(mut self) -> Self {
+        self.round = true;
+        self
+    }
+
+    /// Breaks an outline into dashes, with the lengths of a dash and of a gap in local pixels.
+    pub fn dashed(mut self, dash: f32, gap: f32) -> Self {
+        self.dash = Some([dash, gap]);
+        self
     }
 
     /// Removes covered pixels from the current canvas.
@@ -49,6 +147,8 @@ impl CanvasPaint {
         Self {
             color: Color::TRANSPARENT,
             stroke: None,
+            round: false,
+            dash: None,
             clear: true,
         }
     }
@@ -59,6 +159,8 @@ impl From<Color> for CanvasPaint {
         Self {
             color,
             stroke: None,
+            round: false,
+            dash: None,
             clear: false,
         }
     }
@@ -234,6 +336,18 @@ impl DrawScope {
         if let Some(path) = path.finish() {
             self.paint_path(path, paint.into());
         }
+    }
+
+    /// Draws a path.
+    pub fn draw_path(&self, path: &CanvasPath, paint: impl Into<CanvasPaint>) {
+        if let Some(path) = path.0.clone().finish() {
+            self.paint_path(path, paint.into());
+        }
+    }
+
+    /// Draws a straight line between two points.
+    pub fn draw_line(&self, from: [f32; 2], to: [f32; 2], paint: CanvasPaint) {
+        self.draw_path(CanvasPath::new().move_to(from).line_to(to), paint);
     }
 
     /// Draws an elliptical arc clockwise from the positive horizontal axis in degrees.
