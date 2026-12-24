@@ -4,7 +4,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use compost_ui::{
     CallbackWith, Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
-    Px, PxPosition, PxSize, compost, modifier::ModifierCapabilityExt as _,
+    Px, PxPosition, PxSize, RenderInput, compost, modifier::ModifierCapabilityExt as _,
 };
 use tiny_skia::{FilterQuality, Path, PathBuilder, Pixmap, PixmapPaint, Transform};
 
@@ -14,7 +14,8 @@ mod shapes;
 mod text;
 
 use crate::{
-    pipelines::{image::command::ImageCommand, text::pipeline::color_to_glyphon},
+    painter::Painter,
+    pipelines::{image::command::ImageCommand, text::pipeline::{TextData, color_to_glyphon}},
     spacer::spacer,
 };
 
@@ -103,6 +104,26 @@ impl CanvasPath {
             };
         }
         Some(read)
+    }
+
+    /// Adds a rectangle.
+    pub fn add_rect(&mut self, origin: [f32; 2], size: [f32; 2]) -> &mut Self {
+        let [left, top] = origin;
+        let [right, bottom] = [left + size[0], top + size[1]];
+        self.move_to([left, top])
+            .line_to([right, top])
+            .line_to([right, bottom])
+            .line_to([left, bottom])
+            .close()
+    }
+
+    /// Adds a circle.
+    pub fn add_circle(&mut self, center: [f32; 2], radius: f32) -> &mut Self {
+        let [x, y] = center;
+        if let Some(bounds) = tiny_skia::Rect::from_ltrb(x - radius, y - radius, x + radius, y + radius) {
+            self.0.push_oval(bounds);
+        }
+        self
     }
 
     /// Adds a rectangle with the given corner radii, which go clockwise from the top left. The outline, and so its
@@ -242,6 +263,34 @@ impl DrawScope {
         ))
     }
 
+    /// Moves subsequent drawing by `x` and `y` local pixels.
+    pub fn translated(&self, x: f32, y: f32) -> Self {
+        self.transformed(Transform::from_translate(x, y))
+    }
+
+    /// Draws what follows with a local step to the right going to `across`, a step down going to `down`, and the local
+    /// origin lying at `origin`: turned, scaled and slanted at once.
+    pub fn mapped(&self, across: [f32; 2], down: [f32; 2], origin: [f32; 2]) -> Self {
+        self.transformed(Transform::from_row(
+            across[0], across[1], down[0], down[1], origin[0], origin[1],
+        ))
+    }
+
+    /// Draws what `content` does only inside a rectangle.
+    pub fn clipped_rect(
+        &self,
+        origin: [f32; 2],
+        size: [f32; 2],
+        content: impl FnOnce(&Self),
+    ) {
+        if size[0] <= 0.0 || size[1] <= 0.0 {
+            return;
+        }
+        let mut path = CanvasPath::new();
+        path.add_rect(origin, size);
+        self.clipped(&path, content);
+    }
+
     /// Draws what `content` does only inside `path`.
     pub fn clipped(&self, path: &CanvasPath, content: impl FnOnce(&Self)) {
         let Some(path) = path.0.clone().finish() else {
@@ -293,8 +342,14 @@ impl DrawScope {
         }
     }
 
-    /// Fills a rectangle in local pixel coordinates.
-    pub fn draw_rect(&self, origin: [f32; 2], size: [f32; 2], color: Color) {
+    /// Draws a rectangle in local pixel coordinates.
+    pub fn draw_rect(&self, origin: [f32; 2], size: [f32; 2], paint: impl Into<CanvasPaint>) {
+        let paint = paint.into();
+        if paint.stroke.is_some() || paint.clear {
+            self.draw_path(CanvasPath::new().add_rect(origin, size), paint);
+            return;
+        }
+        let color = paint.color;
         if let Some(rect) = tiny_skia::Rect::from_xywh(origin[0], origin[1], size[0], size[1])
             && let Some(surface) = self.surface.borrow_mut().raster()
         {
@@ -305,14 +360,21 @@ impl DrawScope {
         }
     }
 
-    /// Fills a rectangle with uniformly rounded corners in local pixel coordinates.
-    pub fn draw_round_rect(&self, origin: [f32; 2], size: [f32; 2], radius: f32, color: Color) {
+    /// Draws a rectangle with uniformly rounded corners in local pixel coordinates.
+    pub fn draw_round_rect(
+        &self,
+        origin: [f32; 2],
+        size: [f32; 2],
+        radius: f32,
+        paint: impl Into<CanvasPaint>,
+    ) {
+        let paint = paint.into();
         let Some(rect) = tiny_skia::Rect::from_xywh(origin[0], origin[1], size[0], size[1]) else {
             return;
         };
         let radius = radius.clamp(0.0, rect.width().min(rect.height()) * 0.5);
         if radius == 0.0 {
-            self.draw_rect(origin, size, color);
+            self.draw_rect(origin, size, paint);
             return;
         }
         let [left, top, right, bottom] = [rect.left(), rect.top(), rect.right(), rect.bottom()];
@@ -357,7 +419,7 @@ impl DrawScope {
         );
         path.close();
         if let Some(path) = path.finish() {
-            self.paint_path(path, color.into());
+            self.paint_path(path, paint);
         }
     }
 
@@ -551,6 +613,53 @@ impl DrawScope {
         );
     }
 
+    /// Draws what `painter` shows into a rectangle, all of it in `tint`. It draws nothing while the painter is still
+    /// being read, and is drawn again once it has been.
+    pub fn draw_painter(
+        &self,
+        painter: &Painter,
+        origin: [f32; 2],
+        size: [f32; 2],
+        tint: Color,
+    ) {
+        match painter.clone().resolve() {
+            Some(Painter::Vector(vector)) => {
+                let at = |index: u32| {
+                    let [x, y] = vector.vertices[index as usize].position;
+                    [origin[0] + x * size[0], origin[1] + y * size[1]]
+                };
+                let mut path = PathBuilder::new();
+                for corners in vector.indices.chunks_exact(3) {
+                    let [a, mut b, mut c] = [at(corners[0]), at(corners[1]), at(corners[2])];
+                    // All one way round, so that two sharing an edge leave no seam along it.
+                    if (b[0] - a[0]) * (c[1] - a[1]) < (b[1] - a[1]) * (c[0] - a[0]) {
+                        std::mem::swap(&mut b, &mut c);
+                    }
+                    path.move_to(a[0], a[1]);
+                    path.line_to(b[0], b[1]);
+                    path.line_to(c[0], c[1]);
+                    path.close();
+                }
+                if let Some(path) = path.finish() {
+                    self.paint_path(path, tint.into());
+                }
+            }
+            Some(Painter::Raster(raster)) => {
+                let Some(mut bitmap) = Pixmap::new(raster.width, raster.height) else {
+                    return;
+                };
+                let ink = color_to_glyphon(tint);
+                for (pixel, rgba) in bitmap.pixels_mut().iter_mut().zip(raster.data.chunks_exact(4)) {
+                    let alpha = (u16::from(ink.a()) * u16::from(rgba[3]) / 255) as u8;
+                    *pixel =
+                        tiny_skia::ColorU8::from_rgba(ink.r(), ink.g(), ink.b(), alpha).premultiply();
+                }
+                self.draw_image(&CanvasBitmap(Rc::new(bitmap)), origin, size);
+            }
+            _ => {}
+        }
+    }
+
     /// Draws a measured paragraph at its top-left layout origin.
     pub fn draw_text(&self, text: &MeasuredText, origin: [f32; 2], ink: Color) {
         self.surface.borrow_mut().draw_text(
@@ -596,25 +705,8 @@ impl DrawModifierNode for CanvasDraw {
                             .fragment_mut()
                             .push_draw_command(command);
                     }
-                } else if let Some(data) = surface.borrow_mut().finish() {
-                    let mut metadata = input.metadata_mut();
-                    let fragment = metadata.fragment_mut();
-                    let index = fragment.push_draw_command(ImageCommand {
-                        data,
-                        opacity: 1.,
-                        filter_quality: crate::image::FilterQuality::Low,
-                        tint: None,
-                    });
-                    if reach > 0
-                        && let Some(op) = fragment.ops_mut().get_mut(index as usize)
-                    {
-                        let out = Px(-(reach as i32));
-                        op.position_override = Some(PxPosition::new(out, out));
-                        op.size_override = Some(PxSize::new(
-                            Px((w + reach * 2) as i32),
-                            Px((h + reach * 2) as i32),
-                        ));
-                    }
+                } else {
+                    push_surface(input, &mut surface.borrow_mut(), reach);
                 }
             }
         }
@@ -622,6 +714,51 @@ impl DrawModifierNode for CanvasDraw {
             content.draw(input);
         }
     }
+}
+
+/// Shows `surface`, which goes `reach` pixels past the bounds of the node at each side.
+fn push_surface(input: &mut RenderInput<'_>, surface: &mut Surface, reach: u32) {
+    let size = surface.size();
+    let Some(data) = surface.finish() else {
+        return;
+    };
+    let mut metadata = input.metadata_mut();
+    let fragment = metadata.fragment_mut();
+    let index = fragment.push_draw_command(ImageCommand {
+        data,
+        opacity: 1.,
+        filter_quality: crate::image::FilterQuality::Low,
+        tint: None,
+    });
+    if reach > 0
+        && let Some(op) = fragment.ops_mut().get_mut(index as usize)
+    {
+        let out = Px(-(reach as i32));
+        op.position_override = Some(PxPosition::new(out, out));
+        op.size_override = Some(PxSize::new(
+            Px(size.width() as i32),
+            Px(size.height() as i32),
+        ));
+    }
+}
+
+/// Draws the outlines of a paragraph's letters, `width` pixels wide.
+pub(crate) fn stroke_text(input: &mut RenderInput<'_>, text: &TextData, width: f32, ink: Color) {
+    let Some(size) = input.metadata_mut().computed_data() else {
+        return;
+    };
+    // A corner may reach as far again, and a letter a little out of its line.
+    let reach = width.ceil() as u32 + 2;
+    let Some(mut surface) = Surface::new(
+        size.width.positive() + reach * 2,
+        size.height.positive() + reach * 2,
+    ) else {
+        return;
+    };
+    if let Some(bitmap) = surface.raster() {
+        text::stroke(text, bitmap, reach as f32, width, ink);
+    }
+    push_surface(input, &mut surface, reach);
 }
 
 /// Draws behind the wrapped content in local pixel coordinates.

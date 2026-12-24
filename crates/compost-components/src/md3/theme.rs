@@ -97,6 +97,9 @@ pub struct TextStyle {
     /// The font's OpenType features to use, such as `"tnum"` for digits of one width. Each is
     /// four letters, parted by commas; one followed by 0 is turned off.
     pub font_features: Option<&'static str>,
+    /// Draws only the outlines of the letters, this wide and round at their corners, half of it
+    /// outside them. It takes no room.
+    pub stroke: Option<Dp>,
 }
 
 impl From<TextStyle> for TextFormat {
@@ -123,6 +126,7 @@ impl Default for TextStyle {
             font_family: None,
             italic: false,
             font_features: None,
+            stroke: None,
         }
     }
 }
@@ -173,6 +177,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             display_medium: TextStyle {
                 font_size: Dp(45.0),
@@ -182,6 +187,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             display_small: TextStyle {
                 font_size: Dp(36.0),
@@ -191,6 +197,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             headline_large: TextStyle {
                 font_size: Dp(32.0),
@@ -200,6 +207,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             headline_medium: TextStyle {
                 font_size: Dp(28.0),
@@ -209,6 +217,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             headline_small: TextStyle {
                 font_size: Dp(24.0),
@@ -218,6 +227,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             title_large: TextStyle {
                 font_size: Dp(22.0),
@@ -227,6 +237,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             title_medium: TextStyle {
                 font_size: Dp(16.0),
@@ -236,6 +247,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             title_small: TextStyle {
                 font_size: Dp(14.0),
@@ -245,6 +257,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             body_large: TextStyle {
                 font_size: Dp(16.0),
@@ -254,6 +267,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             body_medium: TextStyle {
                 font_size: Dp(14.0),
@@ -263,6 +277,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             body_small: TextStyle {
                 font_size: Dp(12.0),
@@ -272,6 +287,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             label_large: TextStyle {
                 font_size: Dp(14.0),
@@ -281,6 +297,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             label_medium: TextStyle {
                 font_size: Dp(12.0),
@@ -290,6 +307,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
             label_small: TextStyle {
                 font_size: Dp(11.0),
@@ -299,6 +317,7 @@ impl Default for MaterialTypography {
                 font_family: None,
                 italic: false,
                 font_features: None,
+                stroke: None,
             },
         }
     }

@@ -247,6 +247,7 @@ pub fn text(
     })
     .draw(TextDraw {
         color,
+        stroke: resolved_style.stroke,
         shaped,
         selection,
         shadow,
@@ -456,6 +457,7 @@ impl compost_ui::LayoutPolicy for TextLayout {
 #[derive(Clone)]
 struct TextDraw {
     color: Color,
+    stroke: Option<Dp>,
     shadow: Option<TextShadow>,
     shaped: Arc<Mutex<Option<CachedText>>>,
     selection: Option<(SelectionSpan, TextSelectionColors)>,
@@ -465,6 +467,7 @@ struct TextDraw {
 impl PartialEq for TextDraw {
     fn eq(&self, other: &Self) -> bool {
         self.color == other.color
+            && self.stroke == other.stroke
             && self.shadow == other.shadow
             && Arc::ptr_eq(&self.shaped, &other.shaped)
             && self.selection == other.selection
@@ -548,10 +551,14 @@ impl compost_ui::DrawModifierNode for TextDraw {
             &painted,
             self.color,
         );
-        input
-            .metadata_mut()
-            .fragment_mut()
-            .push_draw_command(drawable);
+        if let Some(width) = self.stroke {
+            crate::canvas::stroke_text(input, &drawable.data, width.to_pixels_f32(), self.color);
+        } else {
+            input
+                .metadata_mut()
+                .fragment_mut()
+                .push_draw_command(drawable);
+        }
         if let Some((span, colors)) = self.selection {
             span.draw_handles(input.metadata_mut().fragment_mut(), colors.handle);
         }
@@ -658,6 +665,7 @@ mod tests {
             let measured = layout.measure_text(TextConstraint::default(), Px::ZERO);
             assert!(measured.size[0] > 0);
             let draw = TextDraw {
+                stroke: None,
                 color: Color::WHITE,
                 shadow: None,
                 shaped,

@@ -37,6 +37,54 @@ impl PlacementModifierNode for LayerModifierNode {
     }
 }
 
+/// How [`graphics_layer`](super::ModifierExt::graphics_layer) draws a node: scaled about its
+/// `origin`, and then moved by `translation`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GraphicsLayer {
+    /// How many times as large, finite and above 0.
+    pub scale: f32,
+    /// How far it is moved, in pixels of what is around it.
+    pub translation: PxPosition,
+    /// The place that scaling leaves where it is, as shares of the node's width and height:
+    /// its middle unless said otherwise.
+    pub origin: [f32; 2],
+}
+
+impl Default for GraphicsLayer {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            translation: PxPosition::ZERO,
+            origin: [0.5, 0.5],
+        }
+    }
+}
+
+pub(crate) struct GraphicsLayerNode<F>(pub F);
+
+impl<F> PartialEq for GraphicsLayerNode<F> {
+    fn eq(&self, _: &Self) -> bool {
+        // What a new closure has captured may differ.
+        false
+    }
+}
+
+impl<F: Fn() -> GraphicsLayer + 'static> PlacementModifierNode for GraphicsLayerNode<F> {
+    fn transform_position(&self, position: PxPosition) -> PxPosition {
+        position
+    }
+
+    fn transform_layer(&self, size: PxSize, _: PxPosition) -> LocalToWindow {
+        let layer = (self.0)();
+        let origin = PxPosition::from_f32_xy(
+            size.width.to_f32() * layer.origin[0] * (1.0 - layer.scale),
+            size.height.to_f32() * layer.origin[1] * (1.0 - layer.scale),
+        );
+        LocalToWindow::new(layer.scale, origin + layer.translation)
+            .expect("scale must be finite and above 0, and translation finite")
+    }
+}
+
 pub(crate) struct AlphaGradientModifierNode<F>(pub F);
 
 impl<F: Fn(f32) -> [[f32; 2]; 6] + 'static> DrawModifierNode for AlphaGradientModifierNode<F> {

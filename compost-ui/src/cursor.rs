@@ -498,6 +498,16 @@ impl ScrollEventContent {
         )
     }
 
+    /// How many steps of a wheel it turned across and down, for what goes by steps rather than
+    /// by a distance: a browser's and a trackpad's pixels count 100 dp to a step.
+    pub fn steps(&self) -> (f32, f32) {
+        let step = match self.unit {
+            ScrollDeltaUnit::Line => 1.0,
+            ScrollDeltaUnit::Pixel => crate::Dp(100.0).to_pixels_f32(),
+        };
+        (self.delta_x / step, self.delta_y / step)
+    }
+
     /// Converts the sample to pixels so handlers can forward the remaining distance.
     pub fn normalize_to_pixels(&mut self) {
         (self.delta_x, self.delta_y) = self.pixel_delta();
