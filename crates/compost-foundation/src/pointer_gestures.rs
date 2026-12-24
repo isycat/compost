@@ -7,9 +7,99 @@ use std::time::Duration;
 
 use compost_ui::{
     CallbackWith, CursorEventContent, DownRequirement, GestureEnd, LongPressResult, PointerChange,
-    PointerDown, PointerEvent, PointerEventPass, PointerInputScope, PressKeyEventType, PxPosition,
+    PointerDown, PointerEvent, PointerEventPass, PointerId, PointerInputScope, PressKeyEventType, PxPosition,
     ScrollEventContent,
 };
+
+/// What the touches held on a node did together, in its own pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchMove {
+    /// How far the middle of them went.
+    pub pan: PxPosition,
+    /// How many times as far from the middle they are, which is 1 for a single one.
+    pub zoom: f32,
+    /// Their middle now.
+    pub centroid: PxPosition,
+}
+
+/// Follows every pointer held on a node, for panning with one and zooming with two.
+///
+/// Hand it each event of a gesture, from the press on.
+#[derive(Clone, Debug, Default)]
+pub struct Touches {
+    held: Vec<(PointerId, PxPosition)>,
+}
+
+impl Touches {
+    /// Where each held pointer is.
+    pub fn positions(&self) -> impl Iterator<Item = PxPosition> + '_ {
+        self.held.iter().map(|(_, at)| *at)
+    }
+
+    /// Whether none is held any more.
+    pub fn is_empty(&self) -> bool {
+        self.held.is_empty()
+    }
+
+    /// Takes in what `event` changes, and says how those that were held before it and still are moved.
+    pub fn follow(&mut self, event: &PointerEvent) -> TouchMove {
+        let before = self.held.clone();
+        for change in &event.changes {
+            let (id, content) = (change.pointer_id, &change.content);
+            if matches!(
+                content,
+                CursorEventContent::Released(_) | CursorEventContent::Cancelled(_)
+            ) {
+                self.held.retain(|(held, _)| *held != id);
+                continue;
+            }
+            let at = change.position().or(event.window_cursor_position);
+            let Some(at) = at.map(|at| event.local_to_window.inverse_point(at)) else {
+                continue;
+            };
+            match self.held.iter_mut().find(|(held, _)| *held == id) {
+                Some((_, place)) => *place = at,
+                None if matches!(content, CursorEventContent::Pressed(_)) => {
+                    self.held.push((id, at));
+                }
+                None => {}
+            }
+        }
+        let both: Vec<_> = (before.into_iter())
+            .filter_map(|(id, was)| {
+                let now = self.held.iter().find(|(held, _)| *held == id)?;
+                Some((was, now.1))
+            })
+            .collect();
+        if both.is_empty() {
+            return TouchMove {
+                pan: PxPosition::ZERO,
+                zoom: 1.0,
+                centroid: event.cursor_position.unwrap_or(PxPosition::ZERO),
+            };
+        }
+        let share = 1.0 / both.len() as f32;
+        let sum = |one: PxPosition, other: PxPosition| one + other;
+        let was = both.iter().map(|(was, _)| *was).fold(PxPosition::ZERO, sum) * share;
+        let now = both.iter().map(|(_, now)| *now).fold(PxPosition::ZERO, sum) * share;
+        let spread = |of: PxPosition, places: &mut dyn Iterator<Item = PxPosition>| -> f32 {
+            places.map(|at| at.distance_to(of)).sum()
+        };
+        let (narrow, wide) = (
+            spread(was, &mut both.iter().map(|(was, _)| *was)),
+            spread(now, &mut both.iter().map(|(_, now)| *now)),
+        );
+        TouchMove {
+            pan: now - was,
+            zoom: if narrow == 0.0 || wide == 0.0 {
+                1.0
+            } else {
+                wide / narrow
+            },
+            centroid: now,
+        }
+    }
+}
 
 /// Configuration for [`detect_tap_gestures`].
 #[derive(Clone, Copy, Debug, PartialEq)]

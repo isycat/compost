@@ -932,6 +932,20 @@ impl<'a> RenderInput<'a> {
         self.metadata_mut().fragment_mut().mark_content();
     }
 
+    /// What the clips round this point of the node's own modifier chain leave to be seen, from the corner of what is drawn
+    /// here. None where there are none.
+    pub fn clip_bounds(&self) -> Option<crate::FloatRect> {
+        let corner = self.draw_bounds.position;
+        let open = self.clip_scopes.iter().filter(|scope| scope.exit_order == 0);
+        let seen = open.map(|scope| crate::FloatRect {
+            x: scope.region.position.x - corner.x,
+            y: scope.region.position.y - corner.y,
+            width: scope.region.size[0],
+            height: scope.region.size[1],
+        });
+        seen.reduce(|one, other| one.intersection(other).unwrap_or(crate::FloatRect::ZERO))
+    }
+
     /// Clips the continuation at this point in the modifier chain. An absent
     /// region clips to the measured rectangle.
     pub fn draw_clipped(

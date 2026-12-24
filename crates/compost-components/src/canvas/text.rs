@@ -222,13 +222,39 @@ impl MeasuredText {
         let transformed = transform.has_scale() || transform.has_skew();
         let buffer = self.data.selection_layout();
         for (run, baseline) in buffer.layout_runs().zip(&self.paint_baselines) {
+            if !transformed {
+                // Letters keep their sharpness anywhere: the baseline lies on a whole pixel, and each glyph is drawn
+                // at the nearest quarter of one across.
+                let origin = (transform.tx, (transform.ty + baseline).round());
+                for glyph in run.glyphs {
+                    let physical = glyph.physical(origin, 1.0);
+                    let Some(image) = cache.get_image(&mut fonts, physical.cache_key) else {
+                        continue;
+                    };
+                    let Some(bitmap) = glyph_bitmap(image, ink, coverage.for_color(ink)) else {
+                        continue;
+                    };
+                    surface.draw_pixmap(
+                        physical.x + image.placement.left,
+                        physical.y - image.placement.top,
+                        bitmap.as_ref(),
+                        &PixmapPaint {
+                            opacity: f32::from(ink.a()) / 255.0,
+                            ..Default::default()
+                        },
+                        Transform::identity(),
+                        None,
+                    );
+                }
+                continue;
+            }
             for glyph in run.glyphs {
                 let physical = glyph.physical((0.0, *baseline), 1.0);
                 let key = physical.cache_key;
                 let x = glyph.x + glyph.font_size * glyph.x_offset;
                 let y = physical.y as f32;
                 let position = transform.pre_translate(x, y);
-                if transformed && let Some(path) = glyph_outline(&mut fonts, &mut cache, key) {
+                if let Some(path) = glyph_outline(&mut fonts, &mut cache, key) {
                     surface.fill_path(&path, &paint, FillRule::Winding, position, None);
                     continue;
                 }

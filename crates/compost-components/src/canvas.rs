@@ -3,7 +3,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use compost_ui::{
-    CallbackWith, Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
+    CallbackWith, Color, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
     Px, PxPosition, PxSize, RenderInput, compost, modifier::ModifierCapabilityExt as _,
 };
 use tiny_skia::{FilterQuality, Path, PathBuilder, Pixmap, PixmapPaint, Transform};
@@ -296,14 +296,10 @@ impl DrawScope {
         let Some(path) = path.0.clone().finish() else {
             return;
         };
-        let size = self.surface.borrow().size();
-        let (Some(layer), Some(mut mask)) = (
-            Surface::new(size.width(), size.height()),
-            tiny_skia::Mask::new(size.width(), size.height()),
-        ) else {
+        let clip = path.bounds().transform(self.transform);
+        let Some(layer) = clip.and_then(|clip| self.surface.borrow().layer(clip)) else {
             return;
         };
-        mask.fill_path(&path, tiny_skia::FillRule::Winding, true, self.transform);
         let layer = Rc::new(RefCell::new(layer));
         content(&Self {
             surface: Rc::clone(&layer),
@@ -311,34 +307,42 @@ impl DrawScope {
             width: self.width,
             height: self.height,
         });
-        if let (Some(layer), Some(surface)) = (
-            layer.borrow_mut().raster(),
-            self.surface.borrow_mut().raster(),
-        ) {
-            surface.draw_pixmap(
-                0,
-                0,
-                layer.as_ref(),
-                &PixmapPaint::default(),
-                Transform::identity(),
-                Some(&mask),
-            );
+        let mut layer = layer.borrow_mut();
+        if layer.raster().is_none() {
+            return;
+        }
+        let (size, corner) = (layer.size(), layer.corner());
+        let Some(mut mask) = tiny_skia::Mask::new(size.width(), size.height()) else {
+            return;
+        };
+        let onto = layer.onto(self.transform);
+        mask.fill_path(&path, tiny_skia::FillRule::Winding, true, onto);
+        if let Some(layer) = layer.raster() {
+            layer.apply_mask(&mask);
+            let still = Transform::from_translate(corner[0] as f32, corner[1] as f32);
+            self.paint_onto(layer, still, FilterQuality::Nearest);
         }
     }
 
     fn paint(&self, bitmap: &Pixmap, local: Transform) {
-        if let Some(surface) = self.surface.borrow_mut().raster() {
-            surface.draw_pixmap(
-                0,
-                0,
-                bitmap.as_ref(),
-                &PixmapPaint {
-                    quality: FilterQuality::Bilinear,
-                    ..Default::default()
-                },
-                self.transform.pre_concat(local),
-                None,
-            );
+        self.paint_onto(bitmap, self.transform.pre_concat(local), FilterQuality::Bilinear);
+    }
+
+    /// Draws `bitmap` where `transform` puts it on the node.
+    fn paint_onto(&self, bitmap: &Pixmap, transform: Transform, quality: FilterQuality) {
+        let mut surface = self.surface.borrow_mut();
+        let [wide, tall] = [bitmap.width(), bitmap.height()].map(|side| side as f32);
+        let covers = tiny_skia::Rect::from_xywh(0.0, 0.0, wide, tall);
+        surface.cover(covers.and_then(|rect| rect.transform(transform)));
+        // What waited to be drawn may have made more room.
+        surface.raster();
+        let onto = surface.onto(transform);
+        if let Some(surface) = surface.raster() {
+            let paint = PixmapPaint {
+                quality,
+                ..Default::default()
+            };
+            surface.draw_pixmap(0, 0, bitmap.as_ref(), &paint, onto, None);
         }
     }
 
@@ -350,13 +354,18 @@ impl DrawScope {
             return;
         }
         let color = paint.color;
-        if let Some(rect) = tiny_skia::Rect::from_xywh(origin[0], origin[1], size[0], size[1])
-            && let Some(surface) = self.surface.borrow_mut().raster()
-        {
+        let Some(rect) = tiny_skia::Rect::from_xywh(origin[0], origin[1], size[0], size[1]) else {
+            return;
+        };
+        let mut surface = self.surface.borrow_mut();
+        surface.cover(rect.transform(self.transform));
+        surface.raster();
+        let onto = surface.onto(self.transform);
+        if let Some(surface) = surface.raster() {
             let ink = color_to_glyphon(color);
             let mut paint = tiny_skia::Paint::default();
             paint.set_color_rgba8(ink.r(), ink.g(), ink.b(), ink.a());
-            surface.fill_rect(rect, &paint, self.transform, None);
+            surface.fill_rect(rect, &paint, onto, None);
         }
     }
 
@@ -673,8 +682,6 @@ impl DrawScope {
 #[derive(Clone, PartialEq)]
 struct CanvasDraw {
     draws: CallbackWith<DrawScope>,
-    /// How far past the bounds it may draw.
-    reach: Dp,
     /// Over the content, and not behind it.
     over: bool,
 }
@@ -688,16 +695,23 @@ impl DrawModifierNode for CanvasDraw {
         if let Some(size) = input.metadata_mut().computed_data() {
             let w = size.width.positive();
             let h = size.height.positive();
-            let reach = self.reach.to_px().positive();
-            if let Some(surface) = Surface::new(w + reach * 2, h + reach * 2) {
-                let surface = Rc::new(RefCell::new(surface));
+            // Nothing of it shows past a clip of its own node; without one, this far is further than any part reaches.
+            let limit = match input.clip_bounds() {
+                Some(clip) => {
+                    let clip = clip.outward();
+                    [clip.x.0, clip.y.0, clip.right().0, clip.bottom().0]
+                }
+                None => [-REACH, -REACH, w as i32 + REACH, h as i32 + REACH],
+            };
+            if let Some(surface) = Surface::new(w, h) {
+                let surface = Rc::new(RefCell::new(surface.growing(limit)));
                 self.draws.call(DrawScope {
                     surface: Rc::clone(&surface),
-                    transform: Transform::from_translate(reach as f32, reach as f32),
+                    transform: Transform::identity(),
                     width: w as f32,
                     height: h as f32,
                 });
-                let glyphs = surface.borrow().distance_glyphs().filter(|_| reach == 0);
+                let glyphs = surface.borrow().distance_glyphs();
                 if let Some(glyphs) = glyphs {
                     for command in glyphs {
                         input
@@ -706,7 +720,7 @@ impl DrawModifierNode for CanvasDraw {
                             .push_draw_command(command);
                     }
                 } else {
-                    push_surface(input, &mut surface.borrow_mut(), reach);
+                    push_surface(input, &mut surface.borrow_mut());
                 }
             }
         }
@@ -716,12 +730,20 @@ impl DrawModifierNode for CanvasDraw {
     }
 }
 
-/// Shows `surface`, which goes `reach` pixels past the bounds of the node at each side.
-fn push_surface(input: &mut RenderInput<'_>, surface: &mut Surface, reach: u32) {
-    let size = surface.size();
+/// How many pixels past its node a canvas is drawn, where nothing cuts it off sooner.
+const REACH: i32 = 512;
+
+/// Shows `surface` where it lies on the node.
+fn push_surface(input: &mut RenderInput<'_>, surface: &mut Surface) {
     let Some(data) = surface.finish() else {
         return;
     };
+    let (size, corner) = (surface.size(), surface.corner());
+    let node = input.metadata_mut().computed_data();
+    let within = corner == [0, 0]
+        && node.is_some_and(|node| {
+            [node.width.positive(), node.height.positive()] == [size.width(), size.height()]
+        });
     let mut metadata = input.metadata_mut();
     let fragment = metadata.fragment_mut();
     let index = fragment.push_draw_command(ImageCommand {
@@ -730,11 +752,10 @@ fn push_surface(input: &mut RenderInput<'_>, surface: &mut Surface, reach: u32) 
         filter_quality: crate::image::FilterQuality::Low,
         tint: None,
     });
-    if reach > 0
+    if !within
         && let Some(op) = fragment.ops_mut().get_mut(index as usize)
     {
-        let out = Px(-(reach as i32));
-        op.position_override = Some(PxPosition::new(out, out));
+        op.position_override = Some(PxPosition::new(Px(corner[0]), Px(corner[1])));
         op.size_override = Some(PxSize::new(
             Px(size.width() as i32),
             Px(size.height() as i32),
@@ -758,25 +779,15 @@ pub(crate) fn stroke_text(input: &mut RenderInput<'_>, text: &TextData, width: f
     if let Some(bitmap) = surface.raster() {
         text::stroke(text, bitmap, reach as f32, width, ink);
     }
-    push_surface(input, &mut surface, reach);
+    surface.lies([-(reach as i32); 2]);
+    push_surface(input, &mut surface);
 }
 
 /// Draws behind the wrapped content in local pixel coordinates.
-/// State read by the callback invalidates paint.
+/// State read by the callback invalidates paint. What is drawn past the bounds shows there too, unless a clip cuts it off.
 pub fn draw_behind(modifier: Modifier, on_draw: impl Into<CallbackWith<DrawScope>>) -> Modifier {
-    draw_behind_reaching(modifier, Dp::ZERO, on_draw)
-}
-
-/// [`draw_behind`] for a drawing that comes up to `reach` out of the bounds at each side. The scope's origin and size
-/// stay those of the bounds.
-pub fn draw_behind_reaching(
-    modifier: Modifier,
-    reach: Dp,
-    on_draw: impl Into<CallbackWith<DrawScope>>,
-) -> Modifier {
     modifier.push_draw(CanvasDraw {
         draws: on_draw.into(),
-        reach,
         over: false,
     })
 }
@@ -788,7 +799,6 @@ pub(crate) fn draw_over(
 ) -> Modifier {
     modifier.push_draw(CanvasDraw {
         draws: on_draw.into(),
-        reach: Dp::ZERO,
         over: true,
     })
 }
@@ -1015,6 +1025,37 @@ mod tests {
                 MeasuredText::new("Measured canvas text", Dp(20.0), 400).metrics()
             );
         });
+    }
+
+    type Given = Rc<std::cell::Cell<Option<compost_ui::State<i32>>>>;
+
+    #[compost]
+    fn told_drawing(
+        #[prop(skip_eq)] given: Given,
+        #[prop(skip_eq)] drawn: Rc<RefCell<Vec<i32>>>,
+    ) {
+        let state = compost_ui::remember(|| 1);
+        given.set(Some(state));
+        let now = state.get();
+        let modifier = Modifier::new().size(Dp(10.0), Dp(10.0));
+        crate::boxed::boxed().modifier(draw_behind(modifier, move |_: DrawScope| {
+            drawn.borrow_mut().push(now);
+        }));
+    }
+
+    #[test]
+    fn a_drawing_is_made_again_when_what_it_was_given_changes() {
+        let given = Given::default();
+        let kept = given.clone();
+        let drawn = Rc::new(RefCell::new(Vec::new()));
+        let log = drawn.clone();
+        let mut ui = UiTest::new().viewport(40, 40).record_scene().content(move || {
+            told_drawing(kept.clone(), log.clone());
+        });
+        ui.frames(2);
+        ui.run(|| given.get().expect("a state").set(2));
+        ui.frames(2);
+        assert_eq!(drawn.borrow().last(), Some(&2));
     }
 
     #[test]
