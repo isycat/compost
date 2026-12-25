@@ -223,6 +223,11 @@ impl LazyListController {
         Some((offset, size.unwrap_or(geometry.estimated_main)))
     }
 
+    /// Whether an item has been laid out, so that its size is no estimate.
+    pub(crate) fn is_measured(&self, index: usize) -> bool {
+        self.cache.measurement(index).is_some()
+    }
+
     /// Animates to an item at an offset from the viewport start.
     ///
     /// An out-of-range item is ignored. User scrolling cancels this motion.
@@ -3203,6 +3208,32 @@ mod tests {
         ui.frames(4);
         assert_eq!(shown(state).last(), Some(&(39, 70.0)));
         assert!(!scroll.can_scroll_forward());
+    }
+
+    /// Before a list has filled its room, an item that was never laid out has only a guessed size.
+    #[test]
+    fn only_laid_out_items_count_as_visible() {
+        let mut ui = compost_ui::testing::UiTest::new().viewport(100, 100);
+        let kept = ui.state(None);
+        ui = ui.content(move || {
+            material_theme().child(move || {
+                let state = super::remember_lazy_list_state();
+                compost_ui::launch((), async move { kept.set(Some(state)) });
+                lazy_column().state(state).items(40, |_| {
+                    fixed_test_box().width(20).height(30);
+                });
+            });
+        });
+        for _ in 0..5 {
+            ui.frame();
+            let Some(state) = kept.get() else {
+                continue;
+            };
+            let items: Vec<super::VisibleItem> = ui.run(|| state.visible_items());
+            assert!(items.iter().all(|item| item.size == 30.0), "{items:?}");
+        }
+        let state: super::LazyListState = kept.get().expect("built");
+        assert_eq!(state.visible_items().len(), 4);
     }
 
     #[test]

@@ -72,7 +72,7 @@ fn scrollbar_fixture(
                     let modifier = Modifier::new().size(Dp(200.0), Dp(200.0));
                     let modifier = if both_axes {
                         crate::md3::scrollable::apply_scroll_modifier(
-                            modifier, controller, true, true,
+                            modifier, controller, true, true, true,
                         )
                     } else if horizontal {
                         modifier.horizontal_scroll(controller)

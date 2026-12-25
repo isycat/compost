@@ -51,7 +51,8 @@ pub use node::{
 pub(crate) use calls::{CallId, EmittedNode, SnapshotUpdate};
 pub(crate) use node::{
     ComponentNode, ComponentNodeMetaData, ComponentNodeMetaDatas, ComponentNodeTree, NodeRole,
-    WindowDragRequest, WindowRequests, direct_layout_children, measure_node, sibling_index,
+    PositionObserver, WindowDragRequest, WindowRequests, direct_layout_children, measure_node,
+    sibling_index,
 };
 pub(crate) use scene::SceneRope;
 
@@ -98,6 +99,12 @@ impl Default for NodeDrawLayout {
 }
 
 impl NodeDrawLayout {
+    /// What lies inside the first `count` layout modifiers, where they place it.
+    fn bounds_inside(&self, count: usize) -> Option<DrawLayoutBounds> {
+        let inner = count.checked_sub(1)?;
+        self.layers.as_deref()?.get(inner).copied().flatten()
+    }
+
     fn content_bounds(&self) -> Option<DrawLayoutBounds> {
         self.layers
             .as_deref()
@@ -546,8 +553,7 @@ pub(crate) enum ComputeMode {
 }
 
 struct GlobalPositionSnapshot {
-    geometry: node::GeometryObservation,
-    handlers: SmallVec<[GloballyPositionedHandler; 2]>,
+    observations: SmallVec<[(PositionObserver, node::GeometryObservation); 1]>,
 }
 
 enum QueuedFocusedInput {
@@ -1375,15 +1381,20 @@ impl ComponentTree {
             let node = self.tree[node_id].get();
             let interaction = node.interaction();
             let position_observers = &interaction.globally_positioned_handlers;
-            let observes_window = position_observers
-                .iter()
-                .any(|handler| !matches!(handler, GloballyPositionedHandler::Size(_)));
+            let observes_window = position_observers.iter().any(|observer| {
+                observer.inside_layouts > 0
+                    || !matches!(observer.handler, GloballyPositionedHandler::Size(_))
+            });
             if let Some(metadata) = self.metadatas.get_mut(&node_id) {
                 metadata.observes_size = position_observers
                     .iter()
-                    .any(|handler| matches!(handler, GloballyPositionedHandler::Size(_)));
-                metadata.observes_content_coordinates = position_observers.iter().any(|handler| {
-                    matches!(handler, GloballyPositionedHandler::ContentCoordinates(_))
+                    .any(|observer| matches!(observer.handler, GloballyPositionedHandler::Size(_)));
+                metadata.observes_inner_layout = position_observers.iter().any(|observer| {
+                    observer.inside_layouts > 0
+                        || matches!(
+                            observer.handler,
+                            GloballyPositionedHandler::ContentCoordinates(_)
+                        )
                 });
                 metadata.observes_geometry = interaction.observes_input_geometry()
                     || observes_window
@@ -1642,7 +1653,7 @@ impl ComponentTree {
                 .interaction()
                 .globally_positioned_handlers
                 .iter()
-                .any(|handler| matches!(handler, GloballyPositionedHandler::InSpace(_)))
+                .any(|observer| matches!(observer.handler, GloballyPositionedHandler::InSpace(_)))
                 .then(|| {
                     node_id.ancestors(&self.tree).find_map(|id| {
                         let node = self.tree[id].get();
@@ -1680,8 +1691,11 @@ impl ComponentTree {
                                 .interaction()
                                 .globally_positioned_handlers
                                 .iter()
-                                .any(|handler| {
-                                    matches!(handler, GloballyPositionedHandler::Visible(_))
+                                .any(|observer| {
+                                    matches!(
+                                        observer.handler,
+                                        GloballyPositionedHandler::Visible(_)
+                                    )
                                 })
                         })
                     })
@@ -1744,110 +1758,120 @@ impl ComponentTree {
             };
             let Some(position) = metadata.abs_position else {
                 if let Some(previous) = self.last_global_rects.remove(&node.instance_key) {
-                    let mut geometry = previous.geometry;
-                    geometry.visible = None;
-                    for handler in &node.interaction().globally_positioned_handlers {
-                        if matches!(handler, GloballyPositionedHandler::Visible(_))
-                            && previous.geometry.visible.is_some()
+                    for observer in &node.interaction().globally_positioned_handlers {
+                        let seen = previous.observations.iter().find(|(before, geometry)| {
+                            geometry.visible.is_some()
+                                && before.inside_layouts == observer.inside_layouts
+                        });
+                        if let GloballyPositionedHandler::Visible(_) = observer.handler
+                            && let Some((_, geometry)) = seen
                         {
-                            invocations.push((*handler, geometry));
+                            let mut geometry = *geometry;
+                            geometry.visible = None;
+                            invocations.push((observer.handler, geometry));
                         }
                     }
                 }
                 continue;
             };
-            let size = metadata.computed_data.unwrap_or(ComputedData::ZERO);
-            let rect = PxRect {
-                x: position.x_px(),
-                y: position.y_px(),
-                width: size.width,
-                height: size.height,
-            };
-            let transform = metadata.local_to_window.unwrap_or_else(|| {
+            let node_size = metadata.computed_data.unwrap_or(ComputedData::ZERO);
+            let node_transform = metadata.local_to_window.unwrap_or_else(|| {
                 crate::LocalToWindow::new(1.0, position).expect("unit scale is a valid transform")
             });
-            let precise = transform.map_rect(crate::FloatRect::from_position_size(
-                PxPosition::ZERO,
-                PxSize::new(size.width, size.height),
-            ));
-            let geometry = node::GeometryObservation {
-                rounded: if transform.scale() == 1.0 {
-                    rect
-                } else {
-                    precise.outward()
-                },
-                precise,
-                visible: precise
-                    .intersection(metadata.event_clip_bounds.unwrap_or(precise))
-                    .and_then(|bounds| {
-                        bounds.intersection(crate::FloatRect::from_position_size(
-                            PxPosition::ZERO,
-                            viewport,
-                        ))
-                    }),
-                transform,
-                coordinates: crate::LayoutCoordinates {
-                    local_size: PxSize::new(size.width, size.height),
-                    local_to_window: transform,
+            let parent = geometry_parent(&self.tree, node_id).and_then(|parent| {
+                let parent = self.metadatas.get(&parent)?;
+                let bounds = parent.draw_layout.content_bounds()?;
+                let transform = parent
+                    .local_to_window
+                    .or_else(|| crate::LocalToWindow::new(1.0, parent.abs_position?))?;
+                Some(crate::ParentCoordinates {
+                    local_size: bounds.size.into(),
+                    local_to_window: transform.with_local_origin(bounds.position),
                     clip: metadata.event_clip_bounds,
-                    parent: geometry_parent(&self.tree, node_id).and_then(|parent| {
-                        let parent = self.metadatas.get(&parent)?;
-                        let bounds = parent.draw_layout.content_bounds()?;
-                        let transform = parent
-                            .local_to_window
-                            .or_else(|| crate::LocalToWindow::new(1.0, parent.abs_position?))?;
-                        Some(crate::ParentCoordinates {
-                            local_size: bounds.size.into(),
-                            local_to_window: transform.with_local_origin(bounds.position),
-                            clip: metadata.event_clip_bounds,
-                        })
-                    }),
-                },
-                content_coordinates: if metadata.observes_content_coordinates {
-                    metadata
-                        .draw_layout
-                        .content_bounds()
-                        .map(|bounds| crate::LayoutCoordinates {
-                            local_size: bounds.size.into(),
-                            local_to_window: transform.with_local_origin(bounds.position),
-                            clip: metadata.event_clip_bounds,
-                            parent: None,
-                        })
-                } else {
-                    None
-                },
-                in_space: if node
-                    .interaction()
-                    .globally_positioned_handlers
-                    .iter()
-                    .any(|handler| matches!(handler, GloballyPositionedHandler::InSpace(_)))
-                {
-                    layout_rect_in_space(&self.tree, &self.metadatas, node_id).unwrap_or(precise)
-                } else {
-                    precise
-                },
+                })
+            });
+            let observe = |observer: PositionObserver| {
+                let inner = metadata.draw_layout.bounds_inside(observer.inside_layouts);
+                let origin = inner.map_or(PxPosition::ZERO, |bounds| bounds.position);
+                let size = inner.map_or(node_size, |bounds| bounds.size);
+                let transform = node_transform.with_local_origin(origin);
+                let precise = transform.map_rect(crate::FloatRect::from_position_size(
+                    PxPosition::ZERO,
+                    PxSize::new(size.width, size.height),
+                ));
+                node::GeometryObservation {
+                    rounded: if transform.scale() == 1.0 {
+                        let position = if inner.is_some() {
+                            transform.translation()
+                        } else {
+                            position
+                        };
+                        PxRect {
+                            x: position.x_px(),
+                            y: position.y_px(),
+                            width: size.width,
+                            height: size.height,
+                        }
+                    } else {
+                        precise.outward()
+                    },
+                    precise,
+                    visible: precise
+                        .intersection(metadata.event_clip_bounds.unwrap_or(precise))
+                        .and_then(|bounds| {
+                            bounds.intersection(crate::FloatRect::from_position_size(
+                                PxPosition::ZERO,
+                                viewport,
+                            ))
+                        }),
+                    transform,
+                    coordinates: crate::LayoutCoordinates {
+                        local_size: PxSize::new(size.width, size.height),
+                        local_to_window: transform,
+                        clip: metadata.event_clip_bounds,
+                        parent,
+                    },
+                    content_coordinates: match observer.handler {
+                        GloballyPositionedHandler::ContentCoordinates(_) => metadata
+                            .draw_layout
+                            .content_bounds()
+                            .map(|bounds| crate::LayoutCoordinates {
+                                local_size: bounds.size.into(),
+                                local_to_window: node_transform.with_local_origin(bounds.position),
+                                clip: metadata.event_clip_bounds,
+                                parent: None,
+                            }),
+                        _ => None,
+                    },
+                    in_space: match observer.handler {
+                        GloballyPositionedHandler::InSpace(_) => {
+                            let local = crate::FloatRect::from_position_size(
+                                origin,
+                                PxSize::new(size.width, size.height),
+                            );
+                            layout_rect_in_space(&self.tree, &self.metadatas, node_id, local)
+                                .unwrap_or(precise)
+                        }
+                        _ => precise,
+                    },
+                }
             };
             let previous = self.last_global_rects.get(&node.instance_key);
-            for handler in &node.interaction().globally_positioned_handlers {
-                if previous.is_none_or(|previous| {
-                    handler.changed(previous.geometry, geometry)
-                        || !previous.handlers.contains(handler)
-                }) {
-                    invocations.push((*handler, geometry));
+            let handlers = &node.interaction().globally_positioned_handlers;
+            let mut observations = SmallVec::with_capacity(handlers.len());
+            for &observer in handlers {
+                let geometry = observe(observer);
+                let before = previous.and_then(|previous| {
+                    let mut before = previous.observations.iter();
+                    before.find(|(before, _)| *before == observer)
+                });
+                if before.is_none_or(|(_, before)| observer.handler.changed(*before, geometry)) {
+                    invocations.push((observer.handler, geometry));
                 }
+                observations.push((observer, geometry));
             }
-            self.last_global_rects.insert(
-                node.instance_key,
-                GlobalPositionSnapshot {
-                    geometry,
-                    handlers: node
-                        .interaction()
-                        .globally_positioned_handlers
-                        .iter()
-                        .copied()
-                        .collect(),
-                },
-            );
+            self.last_global_rects
+                .insert(node.instance_key, GlobalPositionSnapshot { observations });
         }
         tracing::debug!(
             target: "compost_ui::frame_cost",
@@ -5100,8 +5124,8 @@ fn layout_rect_in_space(
     tree: &ComponentNodeTree,
     metadata: &ComponentNodeMetaDatas,
     node_id: NodeId,
+    local: crate::FloatRect,
 ) -> Option<crate::FloatRect> {
-    let size = metadata.get(&node_id)?.prepared_layout?.size;
     let mut transform = crate::LocalToWindow::IDENTITY;
     let mut child_transform = None;
     let mut ancestors = node_id.ancestors(tree);
@@ -5122,9 +5146,7 @@ fn layout_rect_in_space(
                 .local_to_window?
                 .inverse()
                 .compose(metadata.get(&node_id)?.local_to_window?)?;
-            return Some(
-                relative.map_rect(crate::FloatRect::from_position_size(PxPosition::ZERO, size)),
-            );
+            return Some(relative.map_rect(local));
         }
         let prepared = metadata.get(&id)?.prepared_layout?;
         if let Some(child) = child_transform {
@@ -5133,9 +5155,7 @@ fn layout_rect_in_space(
                 .compose(transform)?;
         }
         if node.layout_coordinate_space {
-            return Some(
-                transform.map_rect(crate::FloatRect::from_position_size(PxPosition::ZERO, size)),
-            );
+            return Some(transform.map_rect(local));
         }
         child_transform = Some(
             crate::LocalToWindow::IDENTITY

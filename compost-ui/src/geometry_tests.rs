@@ -66,6 +66,77 @@ fn content_coordinates_follow_inner_placement_inside_a_stationary_viewport() {
     );
 }
 
+#[derive(Clone, PartialEq)]
+struct Inset(State<i32>);
+
+impl crate::modifier::LayoutModifier for Inset {
+    fn measure(
+        &self,
+        input: &crate::modifier::LayoutModifierInput<'_>,
+        child: &mut dyn crate::modifier::LayoutModifierChild,
+    ) -> Result<LayoutResult, crate::MeasurementError> {
+        let inset = self.0.get();
+        let within = crate::AxisConstraint::exact(Px(100 - inset));
+        child.measure(&Constraint::new(within, within))?;
+        child.place(input.placement(|| PxPosition::new(Px(inset), Px(inset))));
+        Ok(LayoutResult::new(ComputedData {
+            width: Px(100),
+            height: Px(100),
+        }))
+    }
+}
+
+#[crate::compost]
+fn inset_fixture(
+    probe: GeometryProbe,
+    bounds: crate::testing::TestProbe<Vec<crate::PxRect>>,
+    inset: crate::testing::TestProbe<Option<State<i32>>>,
+) {
+    let by = crate::remember(|| 10);
+    inset.set(Some(by));
+    layout(Stack).modifier(
+        Modifier::new()
+            .on_layout_size_changed(probe.late_sizes.recorder())
+            .push_layout(Inset(by))
+            .on_layout_coordinates(probe.coordinates.recorder())
+            .on_globally_positioned(bounds.recorder())
+            .on_layout_size_changed(probe.sizes.recorder())
+            .on_visible_window_bounds(probe.visible_bounds.recorder()),
+    );
+}
+
+/// Each observer of a chain sees what lies inside the layout modifiers before it, also where only
+/// those change and the whole keeps its size.
+#[test]
+fn observers_report_what_lies_inside_the_layout_modifiers_before_them() {
+    let probe = GeometryProbe::default();
+    let bounds = crate::testing::TestProbe::<Vec<crate::PxRect>>::default();
+    let inset = crate::testing::TestProbe::<Option<State<i32>>>::default();
+    let mut ui = UiTest::new()
+        .viewport(200, 200)
+        .content(|| inset_fixture(probe.clone(), bounds.clone(), inset.clone()));
+    ui.frame();
+    inset.get().unwrap().set(30);
+    ui.frame();
+    ui.frame();
+    let square = |across: i32| crate::PxSize::new(Px(across), Px(across));
+    assert_eq!(probe.late_sizes.get(), [square(100)]);
+    assert_eq!(probe.sizes.get(), [square(90), square(70)]);
+    let inner =
+        |inset: i32| crate::PxRect::new(Px(inset), Px(inset), Px(100 - inset), Px(100 - inset));
+    assert_eq!(bounds.get(), [inner(10), inner(30)]);
+    let seen: Vec<_> = (probe.coordinates.get().iter())
+        .map(|seen| (seen.local_size, seen.local_to_window.translation()))
+        .collect();
+    let at = |inset: i32| (square(100 - inset), PxPosition::new(Px(inset), Px(inset)));
+    assert_eq!(seen, [at(10), at(30)]);
+    let visible = |inset: i32| {
+        let (size, position) = at(inset);
+        Some(FloatRect::from_position_size(position, size))
+    };
+    assert_eq!(probe.visible_bounds.get(), [visible(10), visible(30)]);
+}
+
 #[derive(Clone, Default, PartialEq)]
 struct GeometryProbe {
     visible_bounds: crate::testing::TestProbe<Vec<Option<FloatRect>>>,
