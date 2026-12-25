@@ -1512,10 +1512,47 @@ impl ComponentTree {
         }
     }
 
+    /// Whether geometry gave the node a place in the window.
+    fn is_placed_on_screen(&self, id: NodeId) -> bool {
+        (self.metadatas.get(&id)).is_some_and(|metadata| metadata.abs_position.is_some())
+    }
+
+    /// Whether measurement placed the node and all it lies in, before geometry follows it.
+    fn is_placed_by_measurement(&self, id: NodeId, root: NodeId) -> bool {
+        id.ancestors(&self.tree).all(|ancestor| {
+            self.tree[ancestor].get().role != NodeRole::Layout
+                || ancestor == root
+                || self.popups.contains(&ancestor)
+                || (self.metadatas.get(&ancestor))
+                    .is_some_and(|metadata| metadata.rel_position.is_some())
+        })
+    }
+
+    /// Remembers what changed in nodes that are not placed, for when they are.
+    fn defer_unplaced_layout(
+        &mut self,
+        measure: &HashSet<u64>,
+        placement: &HashSet<u64>,
+        transform: &HashSet<u64>,
+        placed: impl Fn(&Self, NodeId) -> bool,
+    ) {
+        self.defer_unplaced_layout_paths(measure.iter().copied(), false, &placed);
+        self.defer_unplaced_layout_paths(placement.iter().copied(), true, &placed);
+        for key in transform {
+            if let Some(&id) = self.node_ids_by_instance_key.get(key)
+                && !placed(self, id)
+                && let Some(metadata) = self.metadatas.get_mut(&id)
+            {
+                metadata.geometry_initialized = false;
+            }
+        }
+    }
+
     fn defer_unplaced_layout_paths(
         &mut self,
         keys: impl Iterator<Item = u64>,
         placement_only: bool,
+        placed: &impl Fn(&Self, NodeId) -> bool,
     ) {
         if self.layout_snapshots.entries.is_empty() {
             return;
@@ -1531,14 +1568,11 @@ impl ComponentTree {
                 if node.get().role != NodeRole::Layout && node.parent().is_some() {
                     continue;
                 }
-                if self
-                    .metadatas
-                    .get(&id)
-                    .is_some_and(|metadata| metadata.abs_position.is_some())
-                {
+                if placed(self, id) {
                     break;
                 }
-                let key = node.get().instance_key;
+                let node = self.tree[id].get();
+                let (key, popup) = (node.instance_key, node.popup.is_some());
                 if self.layout_snapshots.entries.contains_key(&key) {
                     let invalidation = self.layout_snapshots.deferred.entry(key).or_default();
                     if let Some(child) = child {
@@ -1552,7 +1586,7 @@ impl ComponentTree {
                         invalidation.children.clear();
                     }
                 }
-                if !visited.insert(id) || node.get().popup.is_some() {
+                if !visited.insert(id) || popup {
                     break;
                 }
                 child = Some(key);
@@ -1753,9 +1787,9 @@ impl ComponentTree {
                     parent: geometry_parent(&self.tree, node_id).and_then(|parent| {
                         let parent = self.metadatas.get(&parent)?;
                         let size = parent.computed_data?;
-                        let transform = parent.local_to_window.or_else(|| {
-                            crate::LocalToWindow::new(1.0, parent.abs_position?)
-                        })?;
+                        let transform = parent
+                            .local_to_window
+                            .or_else(|| crate::LocalToWindow::new(1.0, parent.abs_position?))?;
                         Some(crate::ParentCoordinates {
                             local_size: PxSize::new(size.width, size.height),
                             local_to_window: transform,
@@ -3041,21 +3075,18 @@ impl ComponentTree {
             let Some(&node) = self.node_ids_by_instance_key.get(&key) else {
                 continue;
             };
-            let placed = node.ancestors(&self.tree).all(|ancestor| {
-                let role = self.tree[ancestor].get().role;
-                role != NodeRole::Layout
-                    || ancestor == root_node
-                    || self.popups.contains(&ancestor)
-                    || self
-                        .metadatas
-                        .get(&ancestor)
-                        .is_some_and(|meta| meta.rel_position.is_some())
-            });
-            if placed && slot.is_alive() {
+            if self.is_placed_by_measurement(node, root_node) && slot.is_alive() {
                 constraints_changed |= slot.set_if_changed(Some(constraint));
             }
         }
         if constraints_changed && crate::runtime::has_ready_build_invalidations() {
+            // The next pass no longer knows what changed, and may not reach it either.
+            self.defer_unplaced_layout(
+                &measure_self_nodes,
+                &layout_dirty_nodes.placement_self_nodes,
+                &layout_dirty_nodes.transform_nodes,
+                |tree, id| tree.is_placed_by_measurement(id, root_node),
+            );
             self.constraint_input = Some(ConstraintInput {
                 pointer: pointer_changes,
                 keyboard: keyboard_events,
@@ -3093,19 +3124,12 @@ impl ComponentTree {
         if self.refresh_popup_modality() {
             self.apply_modal_change(root_node);
         }
-        self.defer_unplaced_layout_paths(measure_self_nodes.iter().copied(), false);
-        self.defer_unplaced_layout_paths(
-            layout_dirty_nodes.placement_self_nodes.iter().copied(),
-            true,
+        self.defer_unplaced_layout(
+            &measure_self_nodes,
+            &layout_dirty_nodes.placement_self_nodes,
+            &layout_dirty_nodes.transform_nodes,
+            Self::is_placed_on_screen,
         );
-        for key in &layout_dirty_nodes.transform_nodes {
-            if let Some(id) = self.node_ids_by_instance_key.get(key)
-                && let Some(metadata) = self.metadatas.get_mut(id)
-                && metadata.abs_position.is_none()
-            {
-                metadata.geometry_initialized = false;
-            }
-        }
         record_frame_stage(&mut stage_timer, "geometry");
 
         match mode {

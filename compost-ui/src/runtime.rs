@@ -7,7 +7,7 @@ use std::{
     hash::{BuildHasher, Hash, Hasher},
     marker::PhantomData,
     ptr::NonNull,
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::Arc,
     time::Duration,
 };
@@ -181,6 +181,33 @@ struct SlotEntry {
     alive: bool,
     last_alive_epoch: u64,
     retained: bool,
+    saved_in: Option<Weak<SavedValues>>,
+}
+
+/// The values of saveable state that left the composition, by where they were remembered.
+#[derive(Default)]
+pub(crate) struct SavedValues(RefCell<HashMap<SlotKey, Box<dyn Any>>>);
+
+impl SavedValues {
+    fn put(&self, key: SlotKey, value: Box<dyn Any>) {
+        let replaced = self.0.borrow_mut().insert(key, value);
+        drop(replaced);
+    }
+
+    fn take<T: 'static>(&self, key: &SlotKey) -> Option<T> {
+        let value = self.0.borrow_mut().remove(key)?;
+        value.downcast::<T>().ok().map(|value| *value)
+    }
+}
+
+impl Drop for SlotEntry {
+    fn drop(&mut self) {
+        if let Some(saved) = self.saved_in.take().and_then(|saved| saved.upgrade())
+            && let Some(value) = self.state_value.take()
+        {
+            saved.put(self.key, value);
+        }
+    }
 }
 
 impl SlotEntry {
@@ -3246,6 +3273,7 @@ fn clone_slot_value<T: 'static>(value: &Rc<dyn Any>, slot: SlotHandle) -> Rc<T> 
 fn resolve_state_key<T: 'static>(
     key: SlotKey,
     retained: bool,
+    saved: Option<&Rc<SavedValues>>,
     init: impl FnOnce() -> T,
 ) -> State<T> {
     let ordered = key.owned_owner.is_none();
@@ -3266,7 +3294,9 @@ fn resolve_state_key<T: 'static>(
     }) {
         return state;
     }
-    let value = init();
+    let value = saved
+        .and_then(|saved| saved.take(&key))
+        .unwrap_or_else(init);
     let (state, unused) = with_slot_order(&key, |table, cursor| {
         if let Some(slot) = table.find_slot(&key) {
             let epoch = table.epoch;
@@ -3293,6 +3323,7 @@ fn resolve_state_key<T: 'static>(
             alive: true,
             last_alive_epoch: table.epoch,
             retained,
+            saved_in: saved.map(Rc::downgrade),
         });
         table.index_slot(slot);
         if ordered {
@@ -3327,14 +3358,14 @@ pub(crate) fn modifier_state<T: 'static>(
         slot_hash: hash_components(&[&("modifier-state", path, ordinal)]),
         type_id: TypeId::of::<T>(),
     };
-    resolve_state_key(key, false, init)
+    resolve_state_key(key, false, None, init)
 }
 
 fn resolve_state_slot<K, F, T>(
     key: K,
     init: F,
     retained: bool,
-    _type_name: &'static str,
+    saved: Option<&Rc<SavedValues>>,
 ) -> State<T>
 where
     K: Hash,
@@ -3370,7 +3401,7 @@ where
         type_id: TypeId::of::<T>(),
     };
 
-    resolve_state_key(slot_key, retained, init)
+    resolve_state_key(slot_key, retained, saved, init)
 }
 
 #[cfg(test)]
@@ -3498,7 +3529,7 @@ impl Drop for InstanceKeyGuard {
     }
 }
 
-fn hash_components<H: Hash + ?Sized>(parts: &[&H]) -> u64 {
+pub(crate) fn hash_components<H: Hash + ?Sized>(parts: &[&H]) -> u64 {
     let mut hasher = rustc_hash::FxHasher::default();
     for part in parts {
         part.hash(&mut hasher);
@@ -3587,6 +3618,7 @@ fn functor_cell_at<T: 'static>(
             alive: true,
             last_alive_epoch: epoch,
             retained: false,
+            saved_in: None,
         });
         table.index_slot(slot);
         table.record_new_slot(&slot_key, slot, cursor);
@@ -3845,7 +3877,7 @@ where
     F: FnOnce() -> T,
     T: 'static,
 {
-    resolve_state_slot(key, init, false, "remember_with_key")
+    resolve_state_slot(key, init, false, None)
 }
 
 /// Initializes state during a component build.
@@ -3860,6 +3892,20 @@ where
     remember_with_key((), init)
 }
 
+/// [`remember_with_key`], whose value `saved` keeps when it leaves the composition.
+pub(crate) fn remember_saved_with_key<K, F, T>(
+    key: K,
+    saved: Option<&Rc<SavedValues>>,
+    init: F,
+) -> State<T>
+where
+    K: Hash,
+    F: FnOnce() -> T,
+    T: 'static,
+{
+    resolve_state_slot(key, init, false, saved)
+}
+
 /// Initializes keyed state during a build and keeps it until the component unmounts.
 ///
 /// Unused retained slots survive conditional branches; see [`State`] for access
@@ -3870,7 +3916,7 @@ where
     F: FnOnce() -> T,
     T: 'static,
 {
-    resolve_state_slot(key, init, true, "retain_with_key")
+    resolve_state_slot(key, init, true, None)
 }
 
 /// Initializes state by call order during a build, retaining it until unmount.
@@ -5352,6 +5398,7 @@ mod tests {
             alive: true,
             last_alive_epoch: 0,
             retained: true,
+            saved_in: None,
         });
         let drop_slot = table.entries.insert(SlotEntry {
             key: drop_key,
@@ -5363,6 +5410,7 @@ mod tests {
             alive: true,
             last_alive_epoch: 0,
             retained: false,
+            saved_in: None,
         });
         table.index_slot(keep_slot);
         table.index_slot(drop_slot);
