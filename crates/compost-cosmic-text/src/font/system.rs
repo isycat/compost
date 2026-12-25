@@ -191,6 +191,7 @@ pub struct FontSystem {
     // Match ranks share face metadata across families, styles, and weight requests.
     weight_axes: HashMap<fontdb::ID, Option<[f32; 2]>>,
     face_unicode_ranges: HashMap<fontdb::ID, Arc<[(u32, u32)]>>,
+    face_variations: HashMap<fontdb::ID, Box<[(skrifa::Tag, f32)]>>,
 
     /// Scratch buffer for shaping and laying out.
     pub(crate) shape_buffer: ShapeBuffer,
@@ -395,6 +396,7 @@ impl FontSystem {
             font_matches_cache: HashMap::default(),
             weight_axes: HashMap::default(),
             face_unicode_ranges: HashMap::default(),
+            face_variations: HashMap::default(),
             font_codepoint_support_info_cache: HashMap::default(),
             monospace_fallbacks_buffer: BTreeSet::default(),
             #[cfg(feature = "shape-run-cache")]
@@ -442,10 +444,38 @@ impl FontSystem {
         id
     }
 
+    /// Adds the fonts in `data` under the name `family`, or under their own, with their axes other than the weight set
+    /// as `variations` says.
+    pub fn insert_font_instance(
+        &mut self,
+        data: Arc<dyn AsRef<[u8]> + Send + Sync>,
+        family: Option<&str>,
+        variations: &[([u8; 4], f32)],
+    ) {
+        self.invalidate_face_matches();
+        for id in self.db.load_font_source(fontdb::Source::Binary(data)) {
+            let named = family.and_then(|family| {
+                let mut face = self.db.face(id)?.clone();
+                face.families = [(family.into(), fontdb::Language::English_UnitedStates)].into();
+                Some(face)
+            });
+            let id = named.map_or(id, |face| {
+                self.db.remove_face(id);
+                self.db.push_face_info(face)
+            });
+            if !variations.is_empty() {
+                let set = |&(tag, value): &([u8; 4], f32)| (skrifa::Tag::new(&tag), value);
+                self.face_variations
+                    .insert(id, variations.iter().map(set).collect());
+            }
+        }
+    }
+
     /// Removes a face and its associated Unicode ranges.
     pub fn remove_font_face(&mut self, id: fontdb::ID) {
         self.invalidate_face_matches();
         self.face_unicode_ranges.remove(&id);
+        self.face_variations.remove(&id);
         self.font_cache.retain(|(cached_id, _), _| *cached_id != id);
         self.font_codepoint_support_info_cache.remove(&id);
         self.db.remove_face(id);
@@ -478,7 +508,8 @@ impl FontSystem {
                 unsafe {
                     self.db.make_shared_face_data(id);
                 }
-                if let Some(font) = Font::new(&self.db, id, weight) {
+                let variations = self.face_variations.get(&id).map_or(&[][..], |all| all);
+                if let Some(font) = Font::varied(&self.db, id, weight, variations) {
                     Some(Arc::new(font))
                 } else {
                     log::warn!(

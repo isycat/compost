@@ -1,6 +1,6 @@
 use glyphon::cosmic_text::{
     Fallback, PlatformFallback,
-    skrifa::prelude::{FontRef, GlyphId, MetadataProvider, Size, Tag},
+    skrifa::prelude::{FontRef, GlyphId, LocationRef, MetadataProvider, Size},
 };
 use read_fonts::{
     FontData, FontRead,
@@ -136,10 +136,8 @@ pub(super) fn paragraph_paint_bounds(
             let Ok(reference) = FontRef::from_index(font.data(), face.index) else {
                 continue;
             };
-            let location = reference
-                .axes()
-                .location([(Tag::new(b"wght"), first.font_weight.0 as f32)]);
-            let metrics = reference.glyph_metrics(Size::unscaled(), &location);
+            let metrics =
+                reference.glyph_metrics(Size::unscaled(), LocationRef::new(font.coords()));
             let face_metrics = font.metrics();
             let color = [*b"COLR", *b"CBDT", *b"sbix", *b"SVG "]
                 .iter()

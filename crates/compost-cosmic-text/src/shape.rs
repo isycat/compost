@@ -739,17 +739,17 @@ impl ShapeGlyph {
     /// Get the width of the [`ShapeGlyph`] in pixels, either using the provided font size
     /// or the [`ShapeGlyph::metrics_opt`] override.
     pub fn width(&self, font_size: f32) -> f32 {
-        advancing(self.metrics_opt.map_or(font_size, |x| x.font_size)) * self.x_advance
+        drawn_size(self.metrics_opt.map_or(font_size, |x| x.font_size)) * self.x_advance
     }
 }
 
-/// The size that decides how far glyphs of `font_size` advance.
-#[allow(clippy::missing_const_for_fn)]
-fn advancing(font_size: f32) -> f32 {
-    #[cfg(all(target_os = "linux", feature = "std", feature = "swash"))]
-    return crate::freetype_mask::whole_64ths(font_size);
-    #[cfg(not(all(target_os = "linux", feature = "std", feature = "swash")))]
-    font_size
+/// The size text of `font_size` is drawn and advances at: Linux text engines take whole 64ths of a pixel.
+pub(crate) fn drawn_size(font_size: f32) -> f32 {
+    if cfg!(target_os = "linux") {
+        math::truncf(font_size * 64.0) / 64.0
+    } else {
+        font_size
+    }
 }
 
 fn decoration_metrics(font: &Font) -> (DecorationMetrics, DecorationMetrics, f32) {
@@ -3147,7 +3147,7 @@ impl ShapeLine {
                                 _ => font_size,
                             };
 
-                            let mut x_advance = advancing(glyph_font_size) * glyph.x_advance
+                            let mut x_advance = drawn_size(glyph_font_size) * glyph.x_advance
                                 + if word.blank {
                                     justification_expansion
                                 } else {

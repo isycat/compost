@@ -150,7 +150,12 @@ impl Surface {
     /// An empty one for what is drawn of this inside `clip`. None where nothing of that shows.
     pub(super) fn layer(&self, clip: Rect) -> Option<Self> {
         let limit = overlap(self.limit, outward(clip)?)?;
-        let start = overlap(self.bounds(), limit).unwrap_or([limit[0], limit[1], limit[0] + 1, limit[1] + 1]);
+        let start = overlap(self.bounds(), limit).unwrap_or([
+            limit[0],
+            limit[1],
+            limit[0] + 1,
+            limit[1] + 1,
+        ]);
         let mut layer = Self::new((start[2] - start[0]) as u32, (start[3] - start[1]) as u32)?;
         layer.corner = [start[0], start[1]];
         Some(layer.growing(limit))
@@ -200,7 +205,8 @@ impl Surface {
         if all == now {
             return;
         }
-        let Some(size) = IntSize::from_wh((all[2] - all[0]) as u32, (all[3] - all[1]) as u32) else {
+        let Some(size) = IntSize::from_wh((all[2] - all[0]) as u32, (all[3] - all[1]) as u32)
+        else {
             return;
         };
         if let Some(Content::Raster(before)) = &self.content {
@@ -210,7 +216,8 @@ impl Surface {
             let across = (now[0] - all[0]) as usize * 4;
             let (from, to) = (now[1] - all[1], size.width() as usize * 4);
             let rows = before.data().chunks_exact(before.width() as usize * 4);
-            for (row, onto) in rows.zip(bitmap.data_mut().chunks_exact_mut(to).skip(from as usize)) {
+            for (row, onto) in rows.zip(bitmap.data_mut().chunks_exact_mut(to).skip(from as usize))
+            {
                 onto[across..across + row.len()].copy_from_slice(row);
             }
             self.content = Some(Content::Raster(bitmap));
@@ -363,7 +370,11 @@ fn outward(rect: Rect) -> Option<Bounds> {
         }
         let over = (near[at] - edge).abs();
         let inward = if at < 2 { 1.0 } else { -1.0 };
-        out[at] = (if over > 1.0 - slack { edge + inward } else { edge }) as i32;
+        out[at] = (if over > 1.0 - slack {
+            edge + inward
+        } else {
+            edge
+        }) as i32;
     }
     Some(out)
 }

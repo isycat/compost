@@ -3,7 +3,7 @@
 use harfrust::Shaper;
 use linebender_resource_handle::{Blob, FontData};
 use skrifa::raw::{ReadError, TableProvider as _};
-use skrifa::{metrics::Metrics, prelude::*};
+use skrifa::{instance::NormalizedCoord, metrics::Metrics, prelude::*};
 // re-export skrifa
 pub use skrifa;
 // re-export peniko::Font;
@@ -14,7 +14,7 @@ use core::fmt;
 
 use alloc::sync::Arc;
 #[cfg(not(feature = "std"))]
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 use fontdb::Style;
 use self_cell::self_cell;
 
@@ -57,6 +57,7 @@ pub struct Font {
     swash: (u32, swash::CacheKey),
     harfrust: OwnedFace,
     data: FontData,
+    coords: Box<[NormalizedCoord]>,
     id: fontdb::ID,
     monospace_fallback: Option<FontMonospaceFallback>,
     pub(crate) italic_or_oblique: bool,
@@ -95,6 +96,11 @@ impl Font {
         self.data.data.data()
     }
 
+    /// Where the font stands on each of its axes.
+    pub fn coords(&self) -> &[NormalizedCoord] {
+        &self.coords
+    }
+
     pub fn shaper(&self) -> &harfrust::Shaper<'_> {
         self.harfrust.borrow_dependent()
     }
@@ -125,6 +131,16 @@ impl Font {
 
 impl Font {
     pub fn new(db: &fontdb::Database, id: fontdb::ID, weight: fontdb::Weight) -> Option<Self> {
+        Self::varied(db, id, weight, &[])
+    }
+
+    /// The font at `weight`, with its other axes set as `variations` says.
+    pub fn varied(
+        db: &fontdb::Database,
+        id: fontdb::ID,
+        weight: fontdb::Weight,
+        variations: &[(Tag, f32)],
+    ) -> Option<Self> {
         let info = db.face(id)?;
 
         let data = match &info.source {
@@ -143,9 +159,10 @@ impl Font {
         // `ShaperData`, and once to create the persistent `FontRef` tied to the
         // lifetime of the face data.
         let font_ref = FontRef::from_index((*data).as_ref(), info.index).ok()?;
+        let weight = (Tag::new(b"wght"), f32::from(weight.0));
         let location = font_ref
             .axes()
-            .location([(Tag::new(b"wght"), weight.0 as f32)]);
+            .location(variations.iter().copied().chain([weight]));
         let metrics = font_ref.metrics(Size::unscaled(), &location);
 
         let monospace_fallback = if cfg!(feature = "monospace_fallback") {
@@ -242,6 +259,7 @@ impl Font {
             )
             .ok()?,
             data: FontData::new(Blob::new(data), info.index),
+            coords: location.coords().into(),
             italic_or_oblique: info.style == Style::Italic || info.style == Style::Oblique,
         })
     }

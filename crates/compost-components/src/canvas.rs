@@ -3,8 +3,8 @@
 use std::{cell::RefCell, rc::Rc};
 
 use compost_ui::{
-    CallbackWith, Color, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
-    Px, PxPosition, PxSize, RenderInput, compost, modifier::ModifierCapabilityExt as _,
+    CallbackWith, Color, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier, Px,
+    PxPosition, PxSize, RenderInput, compost, modifier::ModifierCapabilityExt as _,
 };
 use tiny_skia::{FilterQuality, Path, PathBuilder, Pixmap, PixmapPaint, Transform};
 
@@ -15,7 +15,10 @@ mod text;
 
 use crate::{
     painter::Painter,
-    pipelines::{image::command::ImageCommand, text::pipeline::{TextData, color_to_glyphon}},
+    pipelines::{
+        image::command::ImageCommand,
+        text::pipeline::{TextData, color_to_glyphon},
+    },
     spacer::spacer,
 };
 
@@ -120,7 +123,9 @@ impl CanvasPath {
     /// Adds a circle.
     pub fn add_circle(&mut self, center: [f32; 2], radius: f32) -> &mut Self {
         let [x, y] = center;
-        if let Some(bounds) = tiny_skia::Rect::from_ltrb(x - radius, y - radius, x + radius, y + radius) {
+        if let Some(bounds) =
+            tiny_skia::Rect::from_ltrb(x - radius, y - radius, x + radius, y + radius)
+        {
             self.0.push_oval(bounds);
         }
         self
@@ -277,12 +282,7 @@ impl DrawScope {
     }
 
     /// Draws what `content` does only inside a rectangle.
-    pub fn clipped_rect(
-        &self,
-        origin: [f32; 2],
-        size: [f32; 2],
-        content: impl FnOnce(&Self),
-    ) {
+    pub fn clipped_rect(&self, origin: [f32; 2], size: [f32; 2], content: impl FnOnce(&Self)) {
         if size[0] <= 0.0 || size[1] <= 0.0 {
             return;
         }
@@ -325,7 +325,11 @@ impl DrawScope {
     }
 
     fn paint(&self, bitmap: &Pixmap, local: Transform) {
-        self.paint_onto(bitmap, self.transform.pre_concat(local), FilterQuality::Bilinear);
+        self.paint_onto(
+            bitmap,
+            self.transform.pre_concat(local),
+            FilterQuality::Bilinear,
+        );
     }
 
     /// Draws `bitmap` where `transform` puts it on the node.
@@ -624,13 +628,7 @@ impl DrawScope {
 
     /// Draws what `painter` shows into a rectangle, all of it in `tint`. It draws nothing while the painter is still
     /// being read, and is drawn again once it has been.
-    pub fn draw_painter(
-        &self,
-        painter: &Painter,
-        origin: [f32; 2],
-        size: [f32; 2],
-        tint: Color,
-    ) {
+    pub fn draw_painter(&self, painter: &Painter, origin: [f32; 2], size: [f32; 2], tint: Color) {
         match painter.clone().resolve() {
             Some(Painter::Vector(vector)) => {
                 let at = |index: u32| {
@@ -658,10 +656,14 @@ impl DrawScope {
                     return;
                 };
                 let ink = color_to_glyphon(tint);
-                for (pixel, rgba) in bitmap.pixels_mut().iter_mut().zip(raster.data.chunks_exact(4)) {
+                for (pixel, rgba) in bitmap
+                    .pixels_mut()
+                    .iter_mut()
+                    .zip(raster.data.chunks_exact(4))
+                {
                     let alpha = (u16::from(ink.a()) * u16::from(rgba[3]) / 255) as u8;
-                    *pixel =
-                        tiny_skia::ColorU8::from_rgba(ink.r(), ink.g(), ink.b(), alpha).premultiply();
+                    *pixel = tiny_skia::ColorU8::from_rgba(ink.r(), ink.g(), ink.b(), alpha)
+                        .premultiply();
                 }
                 self.draw_image(&CanvasBitmap(Rc::new(bitmap)), origin, size);
             }
@@ -752,9 +754,7 @@ fn push_surface(input: &mut RenderInput<'_>, surface: &mut Surface) {
         filter_quality: crate::image::FilterQuality::Low,
         tint: None,
     });
-    if !within
-        && let Some(op) = fragment.ops_mut().get_mut(index as usize)
-    {
+    if !within && let Some(op) = fragment.ops_mut().get_mut(index as usize) {
         op.position_override = Some(PxPosition::new(Px(corner[0]), Px(corner[1])));
         op.size_override = Some(PxSize::new(
             Px(size.width() as i32),
@@ -894,7 +894,12 @@ mod tests {
                     scope.draw_line([12.0, 0.0], [12.0, 16.0], paint(width));
                 });
             });
-            let row: Vec<u8> = image.data[8 * 64..9 * 64].iter().skip(3).step_by(4).copied().collect();
+            let row: Vec<u8> = image.data[8 * 64..9 * 64]
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .copied()
+                .collect();
             assert_eq!([row[0], row[12]], [row[8]; 2]);
         }
     }
@@ -1109,10 +1114,7 @@ mod tests {
     type Given = Rc<std::cell::Cell<Option<compost_ui::State<i32>>>>;
 
     #[compost]
-    fn told_drawing(
-        #[prop(skip_eq)] given: Given,
-        #[prop(skip_eq)] drawn: Rc<RefCell<Vec<i32>>>,
-    ) {
+    fn told_drawing(#[prop(skip_eq)] given: Given, #[prop(skip_eq)] drawn: Rc<RefCell<Vec<i32>>>) {
         let state = compost_ui::remember(|| 1);
         given.set(Some(state));
         let now = state.get();
@@ -1128,9 +1130,12 @@ mod tests {
         let kept = given.clone();
         let drawn = Rc::new(RefCell::new(Vec::new()));
         let log = drawn.clone();
-        let mut ui = UiTest::new().viewport(40, 40).record_scene().content(move || {
-            told_drawing(kept.clone(), log.clone());
-        });
+        let mut ui = UiTest::new()
+            .viewport(40, 40)
+            .record_scene()
+            .content(move || {
+                told_drawing(kept.clone(), log.clone());
+            });
         ui.frames(2);
         ui.run(|| given.get().expect("a state").set(2));
         ui.frames(2);

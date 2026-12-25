@@ -838,7 +838,15 @@ impl ShapedText {
                 self.measure.last_baseline = top + baseline;
                 top += height;
                 index += 1;
-                Some((height, drawn, if empty { 0.0 } else { height - (ascent + descent) }))
+                Some((
+                    height,
+                    drawn,
+                    if empty {
+                        0.0
+                    } else {
+                        height - (ascent + descent)
+                    },
+                ))
             });
         }
         self.measure.size[1] = top.ceil() as u32;
@@ -1366,9 +1374,14 @@ pub(crate) fn font_features(settings: Option<&str>) -> glyphon::cosmic_text::Fon
     let mut features = glyphon::cosmic_text::FontFeatures::new();
     for setting in settings.unwrap_or_default().split(',') {
         let mut words = setting.split_whitespace();
-        let tag = words.next().and_then(|tag| <&[u8; 4]>::try_from(tag.as_bytes()).ok());
+        let tag = words
+            .next()
+            .and_then(|tag| <&[u8; 4]>::try_from(tag.as_bytes()).ok());
         if let Some(tag) = tag {
-            let value = words.next().and_then(|value| value.parse().ok()).unwrap_or(1);
+            let value = words
+                .next()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(1);
             features.set(glyphon::cosmic_text::FeatureTag::new(tag), value);
         }
     }
@@ -1401,7 +1414,10 @@ mod tests {
             .map(|feature| (feature.tag, feature.value))
             .collect();
         let tag = |tag| glyphon::cosmic_text::FeatureTag::new(tag);
-        assert_eq!(read, [(tag(b"ss01"), 0), (tag(b"tnum"), 1), (tag(b"zero"), 1)]);
+        assert_eq!(
+            read,
+            [(tag(b"ss01"), 0), (tag(b"tnum"), 1), (tag(b"zero"), 1)]
+        );
     }
 
     #[test]

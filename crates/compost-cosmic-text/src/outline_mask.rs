@@ -1,9 +1,10 @@
-//! Glyph masks for Linux: outlines as they are, not fitted to the pixel grid, at the size FreeType takes, which is what
-//! desktop text with subpixel positions looks like there.
+//! Glyph masks from outlines as they are, not fitted to the pixel grid: how Linux desktops draw text with subpixel
+//! positions, and how every system draws a font that brings no instructions for fitting it.
 
 use skrifa::{
-    instance::Size,
+    instance::{LocationRef, Size},
     outline::{DrawSettings, OutlinePen},
+    raw::TableProvider,
     FontRef, GlyphId, MetadataProvider,
 };
 use swash::{
@@ -11,16 +12,11 @@ use swash::{
     zeno::{Command, Fill, Format, Mask, Origin, Vector},
 };
 
-use crate::{CacheKey, CacheKeyFlags, Font};
-
-/// `size` as FreeType takes it, in whole 64ths of a pixel.
-pub(crate) fn whole_64ths(size: f32) -> f32 {
-    (size * 64.0).trunc() / 64.0
-}
+use crate::{shape::drawn_size, CacheKey, CacheKeyFlags, Font};
 
 /// Nothing for what has no plain outline, such as a colour glyph.
 pub(crate) fn image(font: &Font, index: u32, key: CacheKey) -> Option<Image> {
-    let size = whole_64ths(f32::from_bits(key.font_size_bits));
+    let size = drawn_size(f32::from_bits(key.font_size_bits));
     if !size.is_finite()
         || size <= 0.0
         || key
@@ -29,18 +25,19 @@ pub(crate) fn image(font: &Font, index: u32, key: CacheKey) -> Option<Image> {
     {
         return None;
     }
+    let coords = LocationRef::new(font.coords());
     let font = FontRef::from_index(font.data(), index).ok()?;
+    if !cfg!(target_os = "linux") && instructs(&font) {
+        return None;
+    }
     let id = GlyphId::new(u32::from(key.glyph_id));
     if font.color_glyphs().get(id).is_some() || !font.bitmap_strikes().is_empty() {
         return None;
     }
-    let place = font
-        .axes()
-        .location([("wght", f32::from(key.font_weight.0))]);
     let mut pen = Pen(Vec::new());
     font.outline_glyphs()
         .get(id)?
-        .draw(DrawSettings::unhinted(Size::new(size), &place), &mut pen)
+        .draw(DrawSettings::unhinted(Size::new(size), coords), &mut pen)
         .ok()?;
     let mut image = Image::new();
     if pen.0.is_empty() {
@@ -61,6 +58,16 @@ pub(crate) fn image(font: &Font, index: u32, key: CacheKey) -> Option<Image> {
     Some(image)
 }
 
+fn instructs(font: &FontRef<'_>) -> bool {
+    font.cff().is_ok()
+        || font.cff2().is_ok()
+        || font.maxp().is_ok_and(|table| {
+            table
+                .max_size_of_instructions()
+                .is_some_and(|size| size > 0)
+        })
+}
+
 struct Pen(Vec<Command>);
 
 impl OutlinePen for Pen {
@@ -71,8 +78,10 @@ impl OutlinePen for Pen {
         self.0.push(Command::LineTo(Vector::new(x, y)));
     }
     fn quad_to(&mut self, x: f32, y: f32, end_x: f32, end_y: f32) {
-        self.0
-            .push(Command::QuadTo(Vector::new(x, y), Vector::new(end_x, end_y)));
+        self.0.push(Command::QuadTo(
+            Vector::new(x, y),
+            Vector::new(end_x, end_y),
+        ));
     }
     fn curve_to(&mut self, x: f32, y: f32, x2: f32, y2: f32, end_x: f32, end_y: f32) {
         self.0.push(Command::CurveTo(

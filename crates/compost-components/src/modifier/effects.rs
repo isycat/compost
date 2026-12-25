@@ -549,9 +549,11 @@ mod gradient_tests {
                     .children(|| {
                         let whole = Modifier::new().size(Dp(100.0), Dp(100.0));
                         let content = Modifier::new().size(Dp(40.0), Dp(100.0));
-                        boxed().modifier(keep_backdrop(whole.clone())).children(move || {
-                            boxed().modifier(content.clone().background(Color::WHITE));
-                        });
+                        boxed()
+                            .modifier(keep_backdrop(whole.clone()))
+                            .children(move || {
+                                boxed().modifier(content.clone().background(Color::WHITE));
+                            });
                         boxed().modifier(whole.background(Color::BLACK));
                         boxed().modifier(kept_backdrop_blur(
                             Modifier::new().size(Dp(100.0), Dp(50.0)),

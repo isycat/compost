@@ -197,7 +197,13 @@ fn stroke_path(
         ..paint
     };
     let room = ROOM as f32;
-    roomy.stroke_path(path, &paint, stroke, transform.post_translate(room, room), None);
+    roomy.stroke_path(
+        path,
+        &paint,
+        stroke,
+        transform.post_translate(room, room),
+        None,
+    );
     let onto = tiny_skia::PixmapPaint {
         blend_mode: if clears {
             tiny_skia::BlendMode::DestinationOut
@@ -206,7 +212,14 @@ fn stroke_path(
         },
         ..Default::default()
     };
-    surface.draw_pixmap(-ROOM, -ROOM, roomy.as_ref(), &onto, Transform::identity(), None);
+    surface.draw_pixmap(
+        -ROOM,
+        -ROOM,
+        roomy.as_ref(),
+        &onto,
+        Transform::identity(),
+        None,
+    );
 }
 
 struct Entry {

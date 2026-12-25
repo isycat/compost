@@ -104,7 +104,8 @@ impl compost_ui::LayoutPolicy for FlowLayout {
                     let natural = self
                         .axis
                         .constraint(AxisConstraint::exact(main), AxisConstraint::NONE);
-                    self.axis.cross(child.probe_intrinsic(input, &natural)?.size())
+                    self.axis
+                        .cross(child.probe_intrinsic(input, &natural)?.size())
                 } else {
                     Px::ZERO
                 };
