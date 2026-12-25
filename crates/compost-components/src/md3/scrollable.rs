@@ -1003,11 +1003,11 @@ impl BuildModifierNode for ScrollBuild {
             context.launch(run_scroll_frames(controller, DEFAULT_SCROLL_SMOOTHING));
         }
         let nested_scroll_connection = context.nested_scroll_parent();
+        let bring = context
+            .callback_with(move |bounds| bring_into_view(controller, bounds, vertical, horizontal));
         let brings = NestedScrollConnection::new()
             .with_parent(nested_scroll_connection.clone())
-            .with_bring_into_view_handler(compost_ui::CallbackWith::new(move |bounds| {
-                bring_into_view(controller, bounds, vertical, horizontal)
-            }));
+            .with_bring_into_view_handler(bring);
         let modifier = apply_scrollable_viewport_input_modifier(ScrollableViewportInputArgs {
             base: Modifier::new().nested_scroll(brings),
             controller,

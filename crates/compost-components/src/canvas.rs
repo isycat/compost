@@ -812,7 +812,6 @@ pub fn canvas(on_draw: CallbackWith<DrawScope>, modifier: Option<Modifier>) {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
 
-
     use std::sync::Arc;
 
     use compost_foundation::modifier::ModifierExt as _;
@@ -916,7 +915,11 @@ mod tests {
     fn a_straight_line_or_rectangle_covers_what_it_covers_of_each_pixel() {
         RuntimeSession::new().run(|| {
             let line = rasterize(8, |scope| {
-                scope.draw_line([3.4, 0.0], [3.4, 8.0], CanvasPaint::stroke(Color::WHITE, 2.0));
+                scope.draw_line(
+                    [3.4, 0.0],
+                    [3.4, 8.0],
+                    CanvasPaint::stroke(Color::WHITE, 2.0),
+                );
             });
             let rect = rasterize(8, |scope| {
                 (scope.translated(0.4, 0.0)).draw_rect([2.0, 0.0], [2.0, 8.0], Color::WHITE);
@@ -924,7 +927,10 @@ mod tests {
             for drawn in [line, rect] {
                 let row: Vec<_> = (1..6).map(|x| drawn.data[(4 * 8 + x) * 4 + 3]).collect();
                 for (alpha, covered) in row.iter().zip([0.0, 0.6, 1.0, 0.4, 0.0]) {
-                    assert!((f32::from(*alpha) / 255.0 - covered).abs() < 0.02, "{row:?}");
+                    assert!(
+                        (f32::from(*alpha) / 255.0 - covered).abs() < 0.02,
+                        "{row:?}"
+                    );
                 }
             }
         });
@@ -947,7 +953,11 @@ mod tests {
                 .step_by(4)
                 .copied()
                 .collect();
-            assert!([row[0], row[12]].iter().all(|edge| edge.abs_diff(row[8]) <= 1));
+            assert!(
+                [row[0], row[12]]
+                    .iter()
+                    .all(|edge| edge.abs_diff(row[8]) <= 1)
+            );
         }
     }
 

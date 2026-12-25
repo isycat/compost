@@ -175,6 +175,7 @@ pub(crate) enum CompostRuntimeApi {
     Layout,
     Group,
     Popup,
+    Animation,
     CallbackNew,
     CallbackWithNew,
     RenderSlotNew,

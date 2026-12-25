@@ -300,33 +300,35 @@ fn flex_alignment_updates_positions_sizes_and_structure() {
     }
 }
 
+#[compost]
+fn only_mark() {
+    boxed().modifier(
+        Modifier::new()
+            .size(Dp(30.0), Dp(10.0))
+            .semantics(SemanticsArgs {
+                test_tag: Some("only".into()),
+                ..SemanticsArgs::clear()
+            }),
+    );
+}
+
 #[test]
 fn one_child_with_space_between_stands_at_the_start() {
     use crate::flow_row::flow_row;
 
-    let mark = || {
-        boxed().modifier(
-            Modifier::new()
-                .size(Dp(30.0), Dp(10.0))
-                .semantics(SemanticsArgs {
-                    test_tag: Some("only".into()),
-                    ..SemanticsArgs::clear()
-                }),
-        );
-    };
     let across = || Modifier::new().width(Dp(100.0));
     let mut rows = UiTest::new().viewport(120, 80).content(move || {
         row()
             .modifier(across())
             .main_axis_alignment(MainAxisAlignment::SpaceBetween)
-            .children(mark);
+            .children(only_mark);
     });
     rows.frame().node("only").position(0, 0);
     let mut lines = UiTest::new().viewport(120, 80).content(move || {
         flow_row()
             .modifier(across())
             .main_axis_alignment(MainAxisAlignment::SpaceBetween)
-            .children(mark);
+            .children(only_mark);
     });
     lines.frame().node("only").position(0, 0);
 }

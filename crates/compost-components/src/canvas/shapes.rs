@@ -174,9 +174,8 @@ pub(super) fn fill_rect(
     transform: Transform,
 ) {
     let placed = (!transform.has_skew()).then(|| rect.transform(transform));
-    let (rect, transform) = (placed.flatten()).map_or((rect, transform), |placed| {
-        (placed, Transform::identity())
-    });
+    let (rect, transform) =
+        (placed.flatten()).map_or((rect, transform), |placed| (placed, Transform::identity()));
     surface.fill_rect(rect, paint, transform, None);
 }
 

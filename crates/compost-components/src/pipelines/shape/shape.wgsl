@@ -397,14 +397,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     if in.render_mode == MODE_GRADIENT_BAND {
         let t = dot(in.local_pos + vec2f(0.5), in.ripple_params.xy) + in.ripple_params.z;
         let limits = in.ripple_color.xy;
-        if t < limits.x || t >= limits.y { discard; }
+        let inside = clamp(0.5 * in.size + 0.5 - abs(in.local_pos * in.size), vec2f(0.0), vec2f(1.0));
+        let coverage = inside.x * inside.y;
+        if t < limits.x || t >= limits.y || coverage <= EPS_DISCARD { discard; }
         let fraction = clamp((t - limits.x) / (limits.y - limits.x), 0.0, 1.0);
         let a = round(vec2f(in.primary_color.a, in.border_color.a) * 255.0) / 255.0;
         let first = vec4f(compost_encode_srgb(in.primary_color.rgb) * a.x, a.x);
         let last = vec4f(compost_encode_srgb(in.border_color.rgb) * a.y, a.y);
         let color = mix(first, last, fraction);
-        if compost_srgb_blend { return color; }
-        return vec4f(compost_decode_srgb(color.rgb / max(color.a, 0.000001)) * color.a, color.a);
+        if compost_srgb_blend { return color * coverage; }
+        return coverage * vec4f(compost_decode_srgb(color.rgb / max(color.a, 0.000001)) * color.a, color.a);
     }
     var instance = in;
     let clipped_fill = instance.render_mode == MODE_CLIPPED_FILL;

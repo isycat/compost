@@ -68,6 +68,7 @@ pub(crate) fn runtime_api_label(api: CompostRuntimeApi) -> &'static str {
         CompostRuntimeApi::Layout => "layout",
         CompostRuntimeApi::Group => "group",
         CompostRuntimeApi::Popup => "popup",
+        CompostRuntimeApi::Animation => "animation",
         CompostRuntimeApi::CallbackNew => "Callback::new",
         CompostRuntimeApi::CallbackWithNew => "CallbackWith::new",
         CompostRuntimeApi::RenderSlotNew => "RenderSlot::new",

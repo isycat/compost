@@ -270,11 +270,13 @@ pub fn basic_text_field(
     if drawn.with(|(_, before)| *before != transformation) {
         drawn.with_mut(|drawn| *drawn = (drawn.0 + 1, transformation.clone()));
     }
-    let display_transform = transformation.0.is_some().then(|| {
-        key(drawn.with(|(version, _)| *version), || {
+    let display_transform = if transformation.0.is_some() {
+        Some(key(drawn.with(|(version, _)| *version), || {
             CallbackWith::new(move |text: String| transformation.filter(&text))
-        })
-    });
+        }))
+    } else {
+        None
+    };
     let mut modifier = modifier.unwrap_or_default();
     if let Some(source) = interaction_source {
         modifier = modifier

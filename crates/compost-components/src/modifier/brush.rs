@@ -123,6 +123,50 @@ mod tests {
 
     #[test]
     #[ignore = "Requires a native GPU adapter for gradient compositing"]
+    fn a_gradient_paints_its_node_and_no_pixel_beside_it() {
+        for samples in [1, 4] {
+            let mut view = UiTest::new()
+                .viewport(32, 32)
+                .samples(samples)
+                .rendered(CompostComponents)
+                .content(|| {
+                    let steps = Brush::linear_gradient(
+                        [0.0, 0.0],
+                        [0.0, 10.0],
+                        [
+                            (0.0, Color::WHITE),
+                            (0.5, Color::WHITE),
+                            (0.5, Color::RED),
+                            (1.0, Color::RED),
+                        ],
+                    );
+                    column()
+                        .modifier(Modifier::new().fill_max_size().background(Color::BLACK))
+                        .children(move || {
+                            spacer().modifier(
+                                Modifier::new()
+                                    .offset(Dp(8.0), Dp(8.0))
+                                    .size(Dp(12.0), Dp(10.0))
+                                    .background(steps.clone()),
+                            );
+                        });
+                });
+            view.frames(2);
+            let pixels = view.read_pixels();
+            for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+                let (x, y) = (index % 32, index / 32);
+                let inside = (8..20).contains(&x) && (8..18).contains(&y);
+                assert_eq!(
+                    pixel[0],
+                    if inside { 255 } else { 0 },
+                    "{x},{y} at {samples} samples"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "Requires a native GPU adapter for gradient compositing"]
     fn gradient_stops_preserve_steps_and_interpolate_premultiplied_color() {
         let hue = Color::from_srgba8(204, 204, 102, 255);
         let mut view = UiTest::new()
