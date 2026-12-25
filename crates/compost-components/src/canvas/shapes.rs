@@ -1,7 +1,7 @@
 use std::{cell::RefCell, collections::VecDeque, time::Duration};
 
 use compost_ui::{RuntimeSession, time::Instant};
-use tiny_skia::{FillRule, IntSize, Path, Pixmap, Rect, Transform};
+use tiny_skia::{FillRule, IntSize, Path, PathSegment, Pixmap, Rect, Transform};
 
 use crate::{image::ImageData, pipelines::path_mask::small_path_coverage};
 
@@ -132,7 +132,9 @@ impl Shape {
                 if style.clear {
                     paint.blend_mode = tiny_skia::BlendMode::Clear;
                 }
-                if let Some(width) = style.stroke {
+                if let Some(line) = straight_line(path, style) {
+                    fill_rect(surface, line, &paint, *transform);
+                } else if let Some(width) = style.stroke {
                     stroke_path(
                         surface,
                         path,
@@ -162,6 +164,48 @@ impl Shape {
             }
         }
     }
+}
+
+/// Fills `rect`, by exactly what it covers of each pixel where its sides stay level and upright.
+pub(super) fn fill_rect(
+    surface: &mut Pixmap,
+    rect: Rect,
+    paint: &tiny_skia::Paint<'_>,
+    transform: Transform,
+) {
+    let placed = (!transform.has_skew()).then(|| rect.transform(transform));
+    let (rect, transform) = (placed.flatten()).map_or((rect, transform), |placed| {
+        (placed, Transform::identity())
+    });
+    surface.fill_rect(rect, paint, transform, None);
+}
+
+/// What a level or upright line with plain ends covers, which the rasterizer would put on quarters of a pixel.
+fn straight_line(path: &Path, style: &CanvasPaint) -> Option<Rect> {
+    let width = (style.stroke).filter(|width| *width > 0.0)?;
+    if style.round || style.clear || style.dash.is_some() {
+        return None;
+    }
+    let mut segments = path.segments();
+    let (Some(PathSegment::MoveTo(from)), Some(PathSegment::LineTo(to)), None) =
+        (segments.next(), segments.next(), segments.next())
+    else {
+        return None;
+    };
+    let half = width / 2.0;
+    let [out_x, out_y] = if from.x == to.x {
+        [half, 0.0]
+    } else if from.y == to.y {
+        [0.0, half]
+    } else {
+        return None;
+    };
+    Rect::from_ltrb(
+        from.x.min(to.x) - out_x,
+        from.y.min(to.y) - out_y,
+        from.x.max(to.x) + out_x,
+        from.y.max(to.y) + out_y,
+    )
 }
 
 /// Strokes `path`. The rasterizer puts what a line of up to a pixel covers beyond the left and top edges onto the first

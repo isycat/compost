@@ -59,7 +59,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let instance_pos = in.rect.xy;
     let instance_size = in.rect.zw;
     // A whole pixel around the shape keeps the quad's own edge out of partly covered pixels.
-    let aa_pad = select(1.0, 0.0, render_mode == MODE_SCALED_FILL || render_mode == MODE_FRACTIONAL_RECT);
+    let aa_pad = select(1.0, 0.0, render_mode == MODE_FRACTIONAL_RECT);
     let gaussian_pad = select(aa_pad, 3.0 * border_width, render_mode == MODE_SHADOW);
     let pad = select(gaussian_pad, border_width, render_mode == MODE_ELEVATION_SHADOW);
 

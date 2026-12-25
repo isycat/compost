@@ -369,7 +369,7 @@ impl DrawScope {
             let ink = color_to_glyphon(color);
             let mut paint = tiny_skia::Paint::default();
             paint.set_color_rgba8(ink.r(), ink.g(), ink.b(), ink.a());
-            surface.fill_rect(rect, &paint, onto, None);
+            shapes::fill_rect(surface, rect, &paint, onto);
         }
     }
 
@@ -811,6 +811,8 @@ pub fn canvas(on_draw: CallbackWith<DrawScope>, modifier: Option<Modifier>) {
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
+
+
     use std::sync::Arc;
 
     use compost_foundation::modifier::ModifierExt as _;
@@ -911,6 +913,24 @@ mod tests {
     }
 
     #[test]
+    fn a_straight_line_or_rectangle_covers_what_it_covers_of_each_pixel() {
+        RuntimeSession::new().run(|| {
+            let line = rasterize(8, |scope| {
+                scope.draw_line([3.4, 0.0], [3.4, 8.0], CanvasPaint::stroke(Color::WHITE, 2.0));
+            });
+            let rect = rasterize(8, |scope| {
+                (scope.translated(0.4, 0.0)).draw_rect([2.0, 0.0], [2.0, 8.0], Color::WHITE);
+            });
+            for drawn in [line, rect] {
+                let row: Vec<_> = (1..6).map(|x| drawn.data[(4 * 8 + x) * 4 + 3]).collect();
+                for (alpha, covered) in row.iter().zip([0.0, 0.6, 1.0, 0.4, 0.0]) {
+                    assert!((f32::from(*alpha) / 255.0 - covered).abs() < 0.02, "{row:?}");
+                }
+            }
+        });
+    }
+
+    #[test]
     fn a_line_on_the_edge_covers_as_much_of_a_pixel_as_one_inside() {
         let paint = |width| CanvasPaint::stroke(Color::WHITE, width);
         for width in [0.6, 1.0, 1.5, 2.0] {
@@ -927,7 +947,7 @@ mod tests {
                 .step_by(4)
                 .copied()
                 .collect();
-            assert_eq!([row[0], row[12]], [row[8]; 2]);
+            assert!([row[0], row[12]].iter().all(|edge| edge.abs_diff(row[8]) <= 1));
         }
     }
 

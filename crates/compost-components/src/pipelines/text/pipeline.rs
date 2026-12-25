@@ -14,6 +14,7 @@ use compost_ui::{
 use glyphon::fontdb;
 use lru::LruCache;
 use parking_lot::{ArcRwLockReadGuard, ArcRwLockWriteGuard, Mutex, RawRwLock, RwLock};
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::{
     command::{TextCommand, TextConstraint},
@@ -86,11 +87,12 @@ pub(crate) struct TextLineLimit {
 }
 
 impl TextLineLimit {
-    fn apply(self, buffer: &mut glyphon::Buffer, constraint: &TextConstraint) {
+    fn apply(self, buffer: &mut glyphon::Buffer, constraint: &TextConstraint, one_letter: bool) {
         use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit};
 
-        let single_line = constraint.single_line;
-        let ellipsis = self.ellipsis.unwrap_or(single_line);
+        // There is nothing to cut from a single letter: it stands out of what room it has.
+        let single_line = constraint.single_line && !one_letter;
+        let ellipsis = self.ellipsis.unwrap_or(single_line) && !one_letter;
         let line_height = buffer.metrics().line_height;
         // The shaper's own height limit takes a line to be as tall as its font.
         let lines = match (self.max_lines, constraint.max_height) {
@@ -119,6 +121,10 @@ impl TextLineLimit {
         });
         buffer.set_size(constraint.max_width, max_height);
     }
+}
+
+fn is_one_letter(text: &str) -> bool {
+    text.graphemes(true).nth(1).is_none()
 }
 
 /// How many whole lines stand within `height`, one at the least.
@@ -858,7 +864,8 @@ impl ShapedText {
         line_limit: TextLineLimit,
         fonts: &mut glyphon::FontSystem,
     ) {
-        line_limit.apply(&mut self.buffer, constraint);
+        let one_letter = self.buffer.lines.len() == 1 && is_one_letter(self.buffer.lines[0].text());
+        line_limit.apply(&mut self.buffer, constraint, one_letter);
         self.reshape(fonts);
     }
 }
@@ -904,6 +911,10 @@ impl TextMeasureInfo {
         }) || cut_short(buffer)
         {
             width = buffer.size().0.unwrap_or(width);
+        }
+        // A letter wider than the lines are allowed to be sticks out of them, and is still drawn whole.
+        if buffer.wrap() != glyphon::Wrap::None {
+            width = buffer.size().0.map_or(width, |most| width.min(most));
         }
         Self {
             size: [
@@ -1199,7 +1210,9 @@ impl TextData {
 
     pub(crate) fn set_paragraph_viewport(&mut self, size: compost_ui::ComputedData) {
         let [width, height] = self.layout.measure.size;
-        let overflow = width > size.width.positive() || height > size.height.positive();
+        let overflow = width > size.width.positive()
+            || height > size.height.positive()
+            || cut_short(&self.layout.buffer);
         let bounds = if overflow {
             glyphon::TextBounds {
                 left: 0,
@@ -1270,7 +1283,7 @@ impl TextData {
         } = format;
         let mut text_buffer =
             glyphon::Buffer::new_empty(glyphon::Metrics::new(font_size, line_height));
-        line_limit.apply(&mut text_buffer, constraint);
+        line_limit.apply(&mut text_buffer, constraint, is_one_letter(text));
         let single_line = (constraint.single_line && text.contains(['\r', '\n']))
             .then(|| text.replace(['\r', '\n'], " "));
         let attrs = glyphon::Attrs::new()
