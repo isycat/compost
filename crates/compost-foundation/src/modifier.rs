@@ -24,7 +24,7 @@ use layout::{
 };
 use visual::{
     AlphaGradientModifierNode, AlphaModifierNode, BlurModifierNode, ClipModifierNode,
-    LayerModifierNode, ShapeClipModifierNode,
+    GraphicsLayerNode, LayerModifierNode, ShapeClipModifierNode,
 };
 
 pub use interaction::{
@@ -33,10 +33,11 @@ pub use interaction::{
 };
 pub use keys::KeyEvent;
 pub use layout::{
-    AlignmentParentData, MatchParentSize, MinimumInteractiveComponentEnforcement, Padding,
+    AlignmentParentData, LayoutId, MatchParentSize, MinimumInteractiveComponentEnforcement, Padding,
     WeightParentData,
 };
 pub use semantics::SemanticsArgs;
+pub use visual::GraphicsLayer;
 
 /// Shared modifier extensions that are not tied to a specific design system.
 pub trait ModifierExt {
@@ -88,6 +89,15 @@ pub trait ModifierExt {
     ///
     /// `degrees` must be finite.
     fn rotate(self, degrees: f32) -> Modifier;
+
+    /// Draws the node as `layer` says, as laid out otherwise. What `layer` reads may change
+    /// without anything being built or laid out again. The pointer, focus, and accessibility
+    /// bounds follow what is drawn.
+    fn graphics_layer(self, layer: impl Fn() -> GraphicsLayer + 'static) -> Modifier;
+
+    /// Names the node for the layout around it, which finds it by
+    /// `child.parent_data::<LayoutId>(scope)`.
+    fn layout_id(self, id: impl Into<std::sync::Arc<str>>) -> Modifier;
 
     /// Hears each key while the node or anything within it has the keyboard, after what
     /// is within it. `handler` answers whether it had a use for the key, which nothing
@@ -299,6 +309,14 @@ impl ModifierExt for Modifier {
             return self;
         }
         self.push_placement(LayerModifierNode::Rotate(degrees))
+    }
+
+    fn graphics_layer(self, layer: impl Fn() -> GraphicsLayer + 'static) -> Modifier {
+        self.push_placement(GraphicsLayerNode(layer))
+    }
+
+    fn layout_id(self, id: impl Into<std::sync::Arc<str>>) -> Modifier {
+        self.push_parent_value(LayoutId(id.into()))
     }
 
     fn on_key_event(self, handler: impl Fn(&KeyEvent) -> bool + 'static) -> Modifier {

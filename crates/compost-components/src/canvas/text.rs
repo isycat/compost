@@ -7,7 +7,8 @@ use glyphon::{
 };
 use smallvec::SmallVec;
 use tiny_skia::{
-    ColorU8, FillRule, FilterQuality, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Transform,
+    ColorU8, FillRule, FilterQuality, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap,
+    PixmapPaint, Stroke, Transform,
 };
 
 use crate::md3::theme::TextStyle;
@@ -20,9 +21,15 @@ use crate::pipelines::text::{
 };
 
 /// Retains recently measured canvas paragraphs for reuse across paints.
-#[derive(Default)]
 pub struct TextMeasurer {
     cache: RefCell<MeasurementCache>,
+    kept: usize,
+}
+
+impl Default for TextMeasurer {
+    fn default() -> Self {
+        Self::keeping(8)
+    }
 }
 
 #[derive(Default)]
@@ -32,22 +39,43 @@ struct MeasurementCache {
 }
 
 impl TextMeasurer {
+    /// Keeps the last `paragraphs` measured ones, rather than the 8 of [`default`](Self::default).
+    pub fn keeping(paragraphs: usize) -> Self {
+        Self {
+            cache: RefCell::default(),
+            kept: paragraphs.max(1),
+        }
+    }
+
     /// Shapes text at the active density and reuses measurements while its fonts are current.
     pub fn measure(&self, text: &str, size: Dp, weight: u16) -> Rc<MeasuredText> {
         self.measure_format(
             text,
             size,
             TextFormat::new(size, size, weight, Dp::ZERO, None),
+            None,
         )
     }
 
     /// Shapes text in a style at the active density, using its fonts' natural line heights, and reuses measurements
     /// while the fonts are current.
     pub fn measure_style(&self, text: &str, style: TextStyle) -> Rc<MeasuredText> {
-        self.measure_format(text, style.font_size, natural_format(style))
+        self.measure_format(text, style.font_size, natural_format(style), None)
     }
 
-    fn measure_format(&self, text: &str, size: Dp, format: TextFormat) -> Rc<MeasuredText> {
+    /// [`measure_style`](Self::measure_style) on one line, which ends in an ellipsis where it is wider than
+    /// `max_width` pixels.
+    pub fn measure_line(&self, text: &str, style: TextStyle, max_width: f32) -> Rc<MeasuredText> {
+        self.measure_format(text, style.font_size, natural_format(style), Some(max_width))
+    }
+
+    fn measure_format(
+        &self,
+        text: &str,
+        size: Dp,
+        format: TextFormat,
+        max_width: Option<f32>,
+    ) -> Rc<MeasuredText> {
         let session = RuntimeSession::current().expect("canvas text requires an active UI session");
         let fonts = (session.identity(), font_revision());
         let mut cache = self.cache.borrow_mut();
@@ -58,17 +86,17 @@ impl TextMeasurer {
         let entry = if let Some(position) = cache
             .paragraphs
             .iter()
-            .position(|entry| entry.data.matches_text(text, format))
+            .position(|entry| entry.max_width == max_width && entry.data.matches_text(text, format))
         {
             cache
                 .paragraphs
                 .remove(position)
                 .expect("matched paragraph")
         } else {
-            if cache.paragraphs.len() == 8 {
+            if cache.paragraphs.len() == self.kept {
                 cache.paragraphs.pop_back();
             }
-            Rc::new(MeasuredText::with_format(text, size, format))
+            Rc::new(MeasuredText::with_format(text, size, format, max_width))
         };
         cache.paragraphs.push_front(Rc::clone(&entry));
         entry
@@ -88,6 +116,7 @@ pub struct MeasuredText {
     pub(super) data: TextData,
     pub(super) paint_baselines: SmallVec<[f32; 2]>,
     metrics: TextMeasureInfo,
+    max_width: Option<f32>,
 }
 
 impl MeasuredText {
@@ -106,20 +135,25 @@ impl MeasuredText {
             text,
             size,
             TextFormat::new(size, size, weight, Dp::ZERO, None),
+            None,
         )
     }
 
     /// Shapes an unconstrained paragraph in a style, using its fonts' natural line heights.
     pub fn with_style(text: &str, style: TextStyle) -> Self {
-        Self::with_format(text, style.font_size, natural_format(style))
+        Self::with_format(text, style.font_size, natural_format(style), None)
     }
 
-    fn with_format(text: &str, size: Dp, format: TextFormat) -> Self {
+    fn with_format(text: &str, size: Dp, format: TextFormat, max_width: Option<f32>) -> Self {
         let data = TextData::shape(
             text.to_owned(),
             Color::WHITE,
             format,
-            TextConstraint::default(),
+            TextConstraint {
+                max_width,
+                max_height: None,
+                single_line: max_width.is_some(),
+            },
         );
         let mut metrics = data.measure_info();
         let buffer = data.selection_layout();
@@ -167,6 +201,7 @@ impl MeasuredText {
             data,
             paint_baselines,
             metrics,
+            max_width,
         }
     }
 
@@ -187,13 +222,39 @@ impl MeasuredText {
         let transformed = transform.has_scale() || transform.has_skew();
         let buffer = self.data.selection_layout();
         for (run, baseline) in buffer.layout_runs().zip(&self.paint_baselines) {
+            if !transformed {
+                // Letters keep their sharpness anywhere: the baseline lies on a whole pixel, and each glyph is drawn
+                // at the nearest quarter of one across.
+                let origin = (transform.tx, (transform.ty + baseline).round());
+                for glyph in run.glyphs {
+                    let physical = glyph.physical(origin, 1.0);
+                    let Some(image) = cache.get_image(&mut fonts, physical.cache_key) else {
+                        continue;
+                    };
+                    let Some(bitmap) = glyph_bitmap(image, ink, coverage.for_color(ink)) else {
+                        continue;
+                    };
+                    surface.draw_pixmap(
+                        physical.x + image.placement.left,
+                        physical.y - image.placement.top,
+                        bitmap.as_ref(),
+                        &PixmapPaint {
+                            opacity: f32::from(ink.a()) / 255.0,
+                            ..Default::default()
+                        },
+                        Transform::identity(),
+                        None,
+                    );
+                }
+                continue;
+            }
             for glyph in run.glyphs {
                 let physical = glyph.physical((0.0, *baseline), 1.0);
                 let key = physical.cache_key;
                 let x = glyph.x + glyph.font_size * glyph.x_offset;
                 let y = physical.y as f32;
                 let position = transform.pre_translate(x, y);
-                if transformed && let Some(path) = glyph_outline(&mut fonts, &mut cache, key) {
+                if let Some(path) = glyph_outline(&mut fonts, &mut cache, key) {
                     surface.fill_path(&path, &paint, FillRule::Winding, position, None);
                     continue;
                 }
@@ -219,6 +280,31 @@ impl MeasuredText {
                     position,
                     None,
                 );
+            }
+        }
+    }
+}
+
+/// Strokes the letters of a paragraph whose top left corner is `reach` pixels into `surface`.
+pub(super) fn stroke(data: &TextData, surface: &mut Pixmap, reach: f32, width: f32, ink: Color) {
+    let mut fonts = shaping_fonts();
+    let mut cache = SwashCache::new();
+    let ink = color_to_glyphon(ink);
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(ink.r(), ink.g(), ink.b(), ink.a());
+    let line = Stroke {
+        width,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..Default::default()
+    };
+    for run in data.selection_layout().layout_runs() {
+        for glyph in run.glyphs {
+            let physical = glyph.physical((0.0, run.line_y.round()), 1.0);
+            let x = glyph.x + glyph.font_size * glyph.x_offset;
+            if let Some(path) = glyph_outline(&mut fonts, &mut cache, physical.cache_key) {
+                let at = Transform::from_translate(reach + x, reach + physical.y as f32);
+                surface.stroke_path(&path, &paint, &line, at, None);
             }
         }
     }

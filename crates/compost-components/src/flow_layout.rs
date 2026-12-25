@@ -99,7 +99,16 @@ impl compost_ui::LayoutPolicy for FlowLayout {
             let size = if max_main.is_some() && weight.unwrap_or(0.0) > 0.0 {
                 // It takes its share once the lines are made, so what it needs at the least decides
                 // which one it stands in.
-                self.axis.size(self.least_main(child, input)?, Px::ZERO)
+                let main = self.least_main(child, input)?;
+                let cross = if cross_constraint.max.is_some() {
+                    let natural = self
+                        .axis
+                        .constraint(AxisConstraint::exact(main), AxisConstraint::NONE);
+                    self.axis.cross(child.probe_intrinsic(input, &natural)?.size())
+                } else {
+                    Px::ZERO
+                };
+                self.axis.size(main, cross)
             } else {
                 child.measure(input, &child_constraint)?.size()
             };
@@ -109,8 +118,8 @@ impl compost_ui::LayoutPolicy for FlowLayout {
         let lines = build_lines(
             self.axis,
             &sizes,
-            max_main,
-            self.item_spacing,
+            [max_main, cross_constraint.max],
+            [self.item_spacing, self.line_spacing],
             self.max_items_per_line,
             self.max_lines,
         );
@@ -169,11 +178,13 @@ struct LineMetric {
     cross: Px,
 }
 
+/// Which items stand in each line. The first that the room across has no place for ends the
+/// lines: it and those after it are left out.
 fn build_lines(
     axis: FlowAxis,
     sizes: &[ComputedData],
-    max_main: Option<Px>,
-    item_spacing: Px,
+    [max_main, max_cross]: [Option<Px>; 2],
+    [item_spacing, line_spacing]: [Px; 2],
     max_items_per_line: usize,
     max_lines: usize,
 ) -> SmallVec<[Range<usize>; 4]> {
@@ -183,24 +194,35 @@ fn build_lines(
     let mut lines: SmallVec<[Range<usize>; 4]> = SmallVec::new();
     let mut line_start = 0;
     let mut main = Px::ZERO;
+    let mut cross = Px::ZERO;
+    let mut left = max_cross;
     for (index, &size) in sizes.iter().enumerate() {
         let child_main = axis.main(size);
+        let fits = |left: Option<Px>| left.is_none_or(|left| axis.cross(size) <= left);
         let line_len = index - line_start;
         let wraps = line_len > 0
             && (line_len >= max_items_per_line
                 || max_main.is_some_and(|limit| main + item_spacing + child_main > limit));
         if wraps {
             lines.push(line_start..index);
-            if lines.len() >= max_lines {
+            left = left.map(|left| left - cross - line_spacing);
+            if lines.len() >= max_lines || !fits(left) {
                 return lines;
             }
             line_start = index;
             main = child_main;
+            cross = Px::ZERO;
+        } else if !fits(left) {
+            if line_len > 0 {
+                lines.push(line_start..index);
+            }
+            return lines;
         } else if line_len == 0 {
             main = child_main;
         } else {
             main += item_spacing + child_main;
         }
+        cross = cross.max(axis.cross(size));
     }
     if line_start < sizes.len() && lines.len() < max_lines {
         lines.push(line_start..sizes.len());

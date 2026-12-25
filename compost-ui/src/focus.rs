@@ -1723,11 +1723,7 @@ impl FocusOwner {
         let mut current = Some(start);
         while let Some(id) = current {
             let node = self.nodes.get(&id)?;
-            if matches!(
-                node.kind,
-                FocusRegistrationKind::Scope | FocusRegistrationKind::Group
-            ) && let Some(policy) = node.traversal_policy
-            {
+            if let Some(policy) = node.traversal_policy {
                 return Some((id, policy));
             }
             current = (id != ROOT_SCOPE_ID).then_some(node.last_parent);
@@ -2327,10 +2323,6 @@ impl FocusOwner {
     fn is_single_tab_stop_group(&self, id: FocusHandleId) -> bool {
         self.nodes.get(&id).is_some_and(|node| {
             node.is_attached()
-                && matches!(
-                    node.kind,
-                    FocusRegistrationKind::Group | FocusRegistrationKind::Scope
-                )
                 && node
                     .traversal_policy
                     .is_some_and(|policy| policy.single_tab_stop)

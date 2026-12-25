@@ -608,7 +608,10 @@ fn build_node(
         }
 
         // Set focusable
-        if accessibility_node.focusable {
+        let takes_focus = (tree.get(node_id))
+            .and_then(|node| node.get().interaction().focus_registration)
+            .is_none_or(|registration| registration.properties.can_focus);
+        if accessibility_node.focusable && takes_focus {
             node.add_action(accesskit::Action::Focus);
         }
 

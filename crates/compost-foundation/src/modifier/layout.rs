@@ -379,6 +379,10 @@ pub struct AlignmentParentData {
     pub alignment: Alignment,
 }
 
+/// The name a node has for the layout around it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LayoutId(pub std::sync::Arc<str>);
+
 /// Requests the final dimensions of the enclosing box during child measurement.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct MatchParentSize;

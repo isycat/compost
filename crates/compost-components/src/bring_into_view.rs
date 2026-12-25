@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn it_scrolls_only_as_far_as_the_node_asks() {
-        let mut ui = UiTest::new();
+        let ui = UiTest::new();
         let wanted = ui.state(0_usize);
         let seen: Rc<Cell<Option<ScrollState>>> = Rc::default();
         let tells = seen.clone();

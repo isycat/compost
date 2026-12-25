@@ -1,7 +1,7 @@
 use std::{cell::RefCell, collections::VecDeque, time::Duration};
 
 use compost_ui::{RuntimeSession, time::Instant};
-use tiny_skia::{FillRule, IntSize, Path, Pixmap, Transform};
+use tiny_skia::{FillRule, IntSize, Path, Pixmap, Rect, Transform};
 
 use crate::{image::ImageData, pipelines::path_mask::small_path_coverage};
 
@@ -27,6 +27,79 @@ impl Shape {
         match self {
             Self::Path { path, .. } => path.points().len() <= 128,
             Self::Circle { .. } => true,
+        }
+    }
+
+    pub(super) fn moved(self, by: [i32; 2]) -> Self {
+        let [x, y] = by.map(|by| by as f32);
+        match self {
+            Self::Path {
+                path,
+                transform,
+                style,
+            } => Self::Path {
+                path,
+                transform: transform.post_translate(-x, -y),
+                style,
+            },
+            Self::Circle {
+                center,
+                radius,
+                paint,
+                clip_normal,
+            } => Self::Circle {
+                center: [center[0] - x, center[1] - y],
+                radius,
+                paint,
+                clip_normal,
+            },
+        }
+    }
+
+    /// What it covers of the node's pixels, as near as matters where `now` already has room.
+    pub(super) fn covers(&self, now: [i32; 4]) -> Option<Rect> {
+        match self {
+            Self::Circle {
+                center,
+                radius,
+                paint,
+                ..
+            } => {
+                let out = radius + paint.stroke.unwrap_or(0.0) / 2.0;
+                Rect::from_ltrb(
+                    center[0] - out,
+                    center[1] - out,
+                    center[0] + out,
+                    center[1] + out,
+                )
+            }
+            Self::Path {
+                path,
+                transform,
+                style,
+            } => {
+                let bounds = path.bounds();
+                let Some(width) = style.stroke.filter(|_| !style.clear) else {
+                    return bounds.transform(*transform);
+                };
+                // A sharp corner sticks out up to four times as far as the line's edge does.
+                let reach = width * if style.round { 0.5 } else { 2.0 };
+                let around = bounds.outset(reach, reach)?.transform(*transform)?;
+                let [left, top, right, bottom] = now.map(|edge| edge as f32);
+                let inside = around.left() >= left
+                    && around.top() >= top
+                    && around.right() <= right
+                    && around.bottom() <= bottom;
+                if inside || style.round {
+                    return Some(around);
+                }
+                let line = tiny_skia::Stroke {
+                    width,
+                    ..Default::default()
+                };
+                (path.stroke(&line, 1.0))
+                    .map_or(Some(around), |edge| edge.bounds().transform(*transform))
+            }
         }
     }
 

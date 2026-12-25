@@ -14,10 +14,18 @@ use super::{
     shapes::{self, Shape},
 };
 
+/// What a canvas is drawn on. It begins as large as its node, and grows for what is drawn past the node's bounds, as far
+/// as `limit`.
 pub(super) struct Surface {
     size: IntSize,
+    /// Where its corner lies from the corner of the node.
+    corner: [i32; 2],
+    limit: Bounds,
     content: Option<Content>,
 }
+
+/// Left, top, right and bottom, in whole pixels.
+type Bounds = [i32; 4];
 
 enum Content {
     Empty,
@@ -36,6 +44,28 @@ impl Drawing {
         match self {
             Self::Gradient(gradient) => gradient.draw(bitmap),
             Self::Text(text, transform, ink) => text.draw(bitmap, *transform, *ink),
+        }
+    }
+
+    fn moved(self, by: [i32; 2]) -> Self {
+        let by = |at: Transform| at.post_translate(-by[0] as f32, -by[1] as f32);
+        match self {
+            Self::Gradient(gradient) => Self::Gradient(Gradient {
+                transform: by(gradient.transform),
+                ..gradient
+            }),
+            Self::Text(text, transform, ink) => Self::Text(text, by(transform), ink),
+        }
+    }
+
+    /// What it covers of the node's pixels.
+    fn covers(&self) -> Option<Rect> {
+        match self {
+            Self::Gradient(gradient) => gradient.rect.transform(gradient.transform),
+            Self::Text(text, transform, _) => {
+                let [wide, tall] = text.metrics().size.map(|side| side as f32);
+                Rect::from_xywh(0.0, 0.0, wide, tall)?.transform(*transform)
+            }
         }
     }
 
@@ -105,8 +135,103 @@ impl Surface {
         rgba_bytes(size)?;
         Some(Self {
             size,
+            corner: [0, 0],
+            limit: [0, 0, width as i32, height as i32],
             content: Some(Content::Empty),
         })
+    }
+
+    /// Lets it grow for what is drawn outside the node, as far as these bounds.
+    pub(super) fn growing(mut self, limit: Bounds) -> Self {
+        self.limit = limit;
+        self
+    }
+
+    /// An empty one for what is drawn of this inside `clip`. None where nothing of that shows.
+    pub(super) fn layer(&self, clip: Rect) -> Option<Self> {
+        let limit = overlap(self.limit, outward(clip)?)?;
+        let start = overlap(self.bounds(), limit).unwrap_or([limit[0], limit[1], limit[0] + 1, limit[1] + 1]);
+        let mut layer = Self::new((start[2] - start[0]) as u32, (start[3] - start[1]) as u32)?;
+        layer.corner = [start[0], start[1]];
+        Some(layer.growing(limit))
+    }
+
+    fn bounds(&self) -> Bounds {
+        let [left, top] = self.corner;
+        [
+            left,
+            top,
+            left + self.size.width() as i32,
+            top + self.size.height() as i32,
+        ]
+    }
+
+    /// Puts its corner this far from the corner of the node.
+    pub(super) fn lies(&mut self, corner: [i32; 2]) {
+        self.corner = corner;
+    }
+
+    /// Where its corner lies from the corner of the node.
+    pub(super) fn corner(&self) -> [i32; 2] {
+        self.corner
+    }
+
+    /// `transform`, onto the pixels of [`raster`](Self::raster).
+    pub(super) fn onto(&self, transform: Transform) -> Transform {
+        let [left, top] = self.corner;
+        transform.post_translate(-left as f32, -top as f32)
+    }
+
+    /// Makes room for what is drawn over `rect` of the node's pixels.
+    pub(super) fn cover(&mut self, rect: Option<Rect>) {
+        let Some(wanted) = rect
+            .and_then(outward)
+            .and_then(|rect| overlap(rect, self.limit))
+        else {
+            return;
+        };
+        let now = self.bounds();
+        let all = [
+            now[0].min(wanted[0]),
+            now[1].min(wanted[1]),
+            now[2].max(wanted[2]),
+            now[3].max(wanted[3]),
+        ];
+        if all == now {
+            return;
+        }
+        let Some(size) = IntSize::from_wh((all[2] - all[0]) as u32, (all[3] - all[1]) as u32) else {
+            return;
+        };
+        if let Some(Content::Raster(before)) = &self.content {
+            let Some(mut bitmap) = Pixmap::new(size.width(), size.height()) else {
+                return;
+            };
+            let across = (now[0] - all[0]) as usize * 4;
+            let (from, to) = (now[1] - all[1], size.width() as usize * 4);
+            let rows = before.data().chunks_exact(before.width() as usize * 4);
+            for (row, onto) in rows.zip(bitmap.data_mut().chunks_exact_mut(to).skip(from as usize)) {
+                onto[across..across + row.len()].copy_from_slice(row);
+            }
+            self.content = Some(Content::Raster(bitmap));
+        }
+        self.size = size;
+        self.corner = [all[0], all[1]];
+    }
+
+    /// Makes room for a drawing that waited to be one, and moves it there.
+    fn settle(&mut self) {
+        let covers = match &self.content {
+            Some(Content::Drawing(drawing)) => drawing.covers(),
+            _ => return,
+        };
+        self.cover(covers);
+        let corner = self.corner;
+        if corner != [0, 0]
+            && let Some(Content::Drawing(drawing)) = self.content.take()
+        {
+            self.content = Some(Content::Drawing(drawing.moved(corner)));
+        }
     }
 
     pub(super) fn size(&self) -> IntSize {
@@ -115,13 +240,15 @@ impl Surface {
 
     pub(super) fn raster(&mut self) -> Option<&mut Pixmap> {
         if !matches!(self.content, Some(Content::Raster(_))) {
+            self.settle();
+            let corner = self.corner;
             let content = self.content.take()?;
             let mut bitmap = Pixmap::new(self.size.width(), self.size.height())?;
             match content {
                 Content::Drawing(drawing) => drawing.draw(&mut bitmap),
                 Content::Shapes(shapes) => {
                     for shape in shapes {
-                        shape.draw(&mut bitmap);
+                        shape.moved(corner).draw(&mut bitmap);
                     }
                 }
                 Content::Empty => {}
@@ -136,6 +263,7 @@ impl Surface {
     }
 
     pub(super) fn draw_shape(&mut self, shape: Shape) {
+        self.cover(shape.covers(self.bounds()));
         if self.size.width() <= 128 && self.size.height() <= 128 && shape.is_small() {
             match self.content.as_mut() {
                 Some(content @ Content::Empty) => {
@@ -149,28 +277,39 @@ impl Surface {
                 _ => {}
             }
         }
+        let corner = self.corner;
         if let Some(bitmap) = self.raster() {
-            shape.draw(bitmap);
+            shape.moved(corner).draw(bitmap);
         }
     }
 
     pub(super) fn draw_gradient(&mut self, gradient: Gradient) {
         if matches!(self.content, Some(Content::Empty)) {
             self.content = Some(Content::Drawing(Drawing::Gradient(gradient)));
-        } else if let Some(bitmap) = self.raster() {
-            gradient.draw(bitmap);
+        } else {
+            let drawing = Drawing::Gradient(gradient);
+            self.cover(drawing.covers());
+            self.draw_now(drawing);
         }
     }
 
     pub(super) fn draw_text(&mut self, text: &MeasuredText, transform: Transform, ink: Color) {
+        let drawing = Drawing::Text(text.clone(), transform, ink);
         if matches!(self.content, Some(Content::Empty)) && text.short_line() {
-            self.content = Some(Content::Drawing(Drawing::Text(
-                text.clone(),
-                transform,
-                ink,
-            )));
-        } else if let Some(bitmap) = self.raster() {
-            text.draw(bitmap, transform, ink);
+            self.content = Some(Content::Drawing(drawing));
+        } else {
+            self.cover(drawing.covers());
+            self.draw_now(drawing);
+        }
+    }
+
+    fn draw_now(&mut self, drawing: Drawing) {
+        // What waits is drawn first, which may make more room.
+        if self.raster().is_some() {
+            let drawing = drawing.moved(self.corner);
+            if let Some(bitmap) = self.raster() {
+                drawing.draw(bitmap);
+            }
         }
     }
 
@@ -182,8 +321,13 @@ impl Surface {
     }
 
     pub(super) fn finish(&mut self) -> Option<ImageData> {
+        self.settle();
+        let corner = self.corner;
         match self.content.take()? {
-            Content::Shapes(shapes) => shapes::image(self.size, shapes),
+            Content::Shapes(shapes) => {
+                let shapes = shapes.into_iter().map(|shape| shape.moved(corner));
+                shapes::image(self.size, shapes.collect())
+            }
             Content::Raster(bitmap) => Some(ImageData::from_canvas(bitmap)),
             Content::Empty => {
                 Pixmap::new(self.size.width(), self.size.height()).map(ImageData::from_canvas)
@@ -200,6 +344,38 @@ impl Surface {
             }
         }
     }
+}
+
+fn outward(rect: Rect) -> Option<Bounds> {
+    let edges = [
+        rect.left().floor(),
+        rect.top().floor(),
+        rect.right().ceil(),
+        rect.bottom().ceil(),
+    ];
+    // A hair over the edge of a pixel shows nothing there.
+    let slack = 0.02;
+    let near = [rect.left(), rect.top(), rect.right(), rect.bottom()];
+    let mut out = [0; 4];
+    for (at, edge) in edges.into_iter().enumerate() {
+        if !edge.is_finite() {
+            return None;
+        }
+        let over = (near[at] - edge).abs();
+        let inward = if at < 2 { 1.0 } else { -1.0 };
+        out[at] = (if over > 1.0 - slack { edge + inward } else { edge }) as i32;
+    }
+    Some(out)
+}
+
+fn overlap(one: Bounds, other: Bounds) -> Option<Bounds> {
+    let both = [
+        one[0].max(other[0]),
+        one[1].max(other[1]),
+        one[2].min(other[2]),
+        one[3].min(other[3]),
+    ];
+    (both[0] < both[2] && both[1] < both[3]).then_some(both)
 }
 
 const CACHE_BYTES: usize = 8 * 1024 * 1024;
