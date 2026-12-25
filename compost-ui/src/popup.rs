@@ -252,6 +252,16 @@ impl PopupNode {
 
     /// Expands the popup content.
     pub fn child(self, child: impl Into<RenderSlot>) {
-        child.into().render();
+        let depth = popup_depth() + 1;
+        crate::context::provide_context(PopupDepth(depth), || child.into().render());
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct PopupDepth(usize);
+
+/// How many popups the calling component lies in, 0 in the window itself. A popup's content is
+/// drawn above whatever lies in fewer.
+pub fn popup_depth() -> usize {
+    crate::context::use_context::<PopupDepth>().map_or(0, |depth| depth.get().0)
 }

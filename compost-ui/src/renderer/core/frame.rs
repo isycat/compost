@@ -63,6 +63,7 @@ struct RenderPassParams<'a, 'commands> {
     queue: &'a wgpu::Queue,
     config: &'a wgpu::SurfaceConfiguration,
     target_size: PxSize,
+    resolves: bool,
     clip_stack: &'a mut ClipBounds,
 }
 
@@ -1038,6 +1039,8 @@ impl RenderCore {
         let mut kept_scene = None;
         let mut kept_origin = PxPosition::ZERO;
         let mut scene_written = !full_redraw;
+        let mut scene_unresolved = false;
+        let composites_by_blending = state.graphics.scene_blend_space() == SceneBlendSpace::Srgb;
         let mut clip_stack = ClipBounds::default();
         let mut masks = Vec::<alpha_mask::MaskLayer>::new();
         let mut parent_clip_stacks = Vec::new();
@@ -1050,8 +1053,26 @@ impl RenderCore {
         while let Some(pass) = passes.next() {
             let timing = tracing::enabled!(tracing::Level::DEBUG).then(Instant::now);
             let kept_from = layers_origin(&masks) - kept_origin;
+            if reads_target(&pass) {
+                let (targets, unresolved) = match masks.last_mut() {
+                    Some(layer) => (&layer.targets, &mut layer.unresolved),
+                    None => (state.targets, &mut scene_unresolved),
+                };
+                if std::mem::take(unresolved) {
+                    resolve_target(&mut encoder, targets);
+                }
+            }
+            // What follows loads the same multisampled target, and nothing reads it earlier. A layer
+            // may turn out to leave it alone, which is why it is marked.
+            let next_draws = matches!(
+                passes.peek(),
+                Some(RenderPassRef::Draw { draws, reads_scene: false }) if !draws.is_empty()
+            );
+            let defer_resolve = next_draws
+                || composites_by_blending
+                    && matches!(passes.peek(), Some(RenderPassRef::AlphaMaskPush(..)));
             match pass {
-                RenderPassRef::AlphaMaskPush(geometry, stops) => {
+                RenderPassRef::AlphaMaskPush(geometry, stops, region) => {
                     filtered_scene = None;
                     blur_candidate = None;
                     single_blur_draw = masks.is_empty()
@@ -1068,8 +1089,9 @@ impl RenderCore {
                         viewport_size,
                         geometry,
                         stops,
+                        region,
                     );
-                    if stops == crate::render::AlphaMask::Transformed {
+                    if layer.has_own_space() {
                         let mut shapes = Vec::new();
                         state.pipelines.clipper.exchange_stack(&mut shapes);
                         parent_clip_stacks.push((std::mem::take(&mut clip_stack), shapes));
@@ -1082,32 +1104,29 @@ impl RenderCore {
                         debug_assert!(false, "unbalanced masked layer");
                         continue;
                     };
-                    if layer.transformed() {
+                    if layer.has_own_space() {
                         let (clips, mut shapes) =
                             parent_clip_stacks.pop().expect("rotated layer clips");
                         clip_stack = clips;
                         state.pipelines.clipper.exchange_stack(&mut shapes);
                     }
-                    let (targets, written, viewport_size, parent_damage) = match masks.last_mut() {
-                        Some(parent) => (
-                            &parent.targets,
-                            &mut parent.written,
-                            parent.viewport_size,
-                            PxRect::from_position_size(PxPosition::ZERO, parent.viewport_size),
-                        ),
-                        None => (
-                            state.targets,
-                            &mut scene_written,
-                            state.target_size(),
-                            damage,
-                        ),
-                    };
-                    // A non-sampling draw loads the same MSAA attachment and resolves
-                    // it at the end of its pass. No earlier reader needs these pixels.
-                    let defer_resolve = matches!(
-                        passes.peek(),
-                        Some(RenderPassRef::Draw { draws, reads_scene: false }) if !draws.is_empty()
-                    );
+                    let (targets, written, unresolved, viewport_size, parent_damage) =
+                        match masks.last_mut() {
+                            Some(parent) => (
+                                &parent.targets,
+                                &mut parent.written,
+                                &mut parent.unresolved,
+                                parent.viewport_size,
+                                PxRect::from_position_size(PxPosition::ZERO, parent.viewport_size),
+                            ),
+                            None => (
+                                state.targets,
+                                &mut scene_written,
+                                &mut scene_unresolved,
+                                state.target_size(),
+                                damage,
+                            ),
+                        };
                     if layer.written
                         && layer.composite(
                             state.graphics,
@@ -1126,6 +1145,7 @@ impl RenderCore {
                         )
                     {
                         *written = true;
+                        *unresolved = defer_resolve && targets.msaa_view.is_some();
                     }
                 }
                 RenderPassRef::KeepScene => {
@@ -1197,6 +1217,8 @@ impl RenderCore {
                                 &mut encoder,
                                 &mut filtered_scene,
                                 &mut layer.written,
+                                &mut layer.unresolved,
+                                defer_resolve,
                                 pass,
                                 &mut clip_stack,
                                 bounds,
@@ -1209,6 +1231,8 @@ impl RenderCore {
                         &mut encoder,
                         &mut filtered_scene,
                         &mut scene_written,
+                        &mut scene_unresolved,
+                        defer_resolve,
                         pass,
                         &mut clip_stack,
                         damage,
@@ -1241,6 +1265,9 @@ impl RenderCore {
         drop(filtered_scene);
         if !scene_written {
             clear_scene_targets(&mut encoder, state.targets);
+        }
+        if scene_unresolved {
+            resolve_target(&mut encoder, state.targets);
         }
 
         state.blit.present(
@@ -1422,6 +1449,8 @@ impl RenderCore {
         encoder: &mut wgpu::CommandEncoder,
         filtered_scene: &mut Option<FilteredScene>,
         scene_written: &mut bool,
+        unresolved: &mut bool,
+        defer_resolve: bool,
         pass: RenderPassRef<'_, '_>,
         clip_stack: &mut ClipBounds,
         damage: PxRect,
@@ -1486,9 +1515,11 @@ impl RenderCore {
                     queue: state.queue,
                     config: state.config,
                     target_size,
+                    resolves: !defer_resolve,
                     clip_stack,
                 });
                 *scene_written = true;
+                *unresolved = defer_resolve && state.targets.msaa_view.is_some();
                 *filtered_scene = None;
             }
         }
@@ -1809,6 +1840,39 @@ fn rects_overlap(a: PxRect, b: PxRect) -> bool {
     !(a_right <= b_left || b_right <= a_left || a_bottom <= b_top || b_bottom <= a_top)
 }
 
+/// Whether a pass samples or copies the target it stands in, or ends it.
+fn reads_target(pass: &RenderPassRef<'_, '_>) -> bool {
+    matches!(
+        pass,
+        RenderPassRef::Compute(_)
+            | RenderPassRef::KeepScene
+            | RenderPassRef::AlphaMaskPop
+            | RenderPassRef::Draw {
+                reads_scene: true,
+                ..
+            }
+    )
+}
+
+fn resolve_target(encoder: &mut wgpu::CommandEncoder, targets: &FrameTargets) {
+    let Some(view) = &targets.msaa_view else {
+        return;
+    };
+    let _resolve = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("Resolve scene"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            resolve_target: Some(&targets.offscreen),
+            depth_slice: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    });
+}
+
 fn clear_scene_targets(encoder: &mut wgpu::CommandEncoder, targets: &FrameTargets) {
     let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("Clear scene"),
@@ -1842,11 +1906,12 @@ fn render_current_pass(params: RenderPassParams<'_, '_>) {
         queue,
         config,
         target_size,
+        resolves,
         clip_stack,
     } = params;
 
     let (view, resolve_target) = match msaa_view {
-        Some(msaa_view) => (msaa_view, Some(write_target)),
+        Some(msaa_view) => (msaa_view, resolves.then_some(write_target)),
         None => (write_target, None),
     };
     let load_ops = if clear_target {

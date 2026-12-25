@@ -417,6 +417,89 @@ mod tests {
         assert_eq!(pixel(16, 16), [0, 0, 255, 255]);
     }
 
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn faded_groups_look_the_same_wherever_they_stand_and_whatever_they_are_nested_in() {
+        #[compost]
+        fn faded() {
+            boxed()
+                .modifier(
+                    Modifier::new()
+                        .size(Dp(41.0), Dp(33.0))
+                        .alpha(0.5)
+                        .clip_shape(Shape::rounded_rectangle(Dp(12.0)))
+                        .background(Color::BLUE),
+                )
+                .children(|| {
+                    boxed().modifier(
+                        Modifier::new()
+                            .size(Dp(20.0), Dp(20.0))
+                            .offset(Dp(10.0), Dp(6.0))
+                            .alpha(0.5)
+                            .clip_shape(Shape::Ellipse)
+                            .background(Color::RED),
+                    );
+                    boxed().modifier(
+                        Modifier::new()
+                            .size(Dp(9.5), Dp(8.5))
+                            .offset(Dp(30.0), Dp(20.0))
+                            .draw_behind(|scope: crate::canvas::DrawScope| {
+                                let size = [scope.width - 0.5, scope.height - 0.5];
+                                scope.draw_round_rect([0.25; 2], size, 2.0, Color::GREEN);
+                            }),
+                    );
+                    crate::md3::text::text("Ag").color(Color::BLACK);
+                });
+        }
+        #[compost]
+        fn placed(x: i32, y: i32, alpha: f32) {
+            boxed()
+                .modifier(
+                    Modifier::new()
+                        .offset(Dp(f64::from(x)), Dp(f64::from(y)))
+                        .size(Dp(60.0), Dp(50.0))
+                        .alpha(alpha),
+                )
+                .children(|| faded());
+        }
+        let mut ui = UiTest::new()
+            .viewport(200, 160)
+            .samples(4)
+            .rendered(crate::CompostComponents)
+            .content(|| {
+                boxed()
+                    .modifier(Modifier::new().fill_max_size().background(Color::WHITE))
+                    .children(|| {
+                        placed(3, 5, 1.0);
+                        placed(130, 90, 1.0);
+                        placed(70, 40, 0.5);
+                        placed(3, 90, 0.5);
+                        placed(190, 40, 0.5);
+                    });
+            });
+        ui.frames(2);
+        let pixels = ui.read_pixels();
+        let part = |x: usize, y: usize| -> Vec<&[u8]> {
+            (y..y + 50)
+                .map(|row| &pixels[(row * 200 + x) * 4..][..60 * 4])
+                .collect()
+        };
+        let at = |x: usize, y: usize| &pixels[(y * 200 + x) * 4..][..3];
+        assert!(part(3, 5) == part(130, 90));
+        assert!(part(70, 40) == part(3, 90));
+        assert!((126..=129).contains(&at(40, 30)[0]) && (190..=193).contains(&at(107, 65)[0]));
+        assert!(
+            at(37, 29)[1] > at(37, 29)[2],
+            "what a canvas draws is there"
+        );
+        assert_eq!(at(3, 5), [255, 255, 255], "the corner is cut");
+        assert_eq!(
+            at(199, 65)[0],
+            at(79, 65)[0],
+            "cut by the window, it stays where it is"
+        );
+    }
+
     fn check_shape_clipping(samples: u32) {
         use compost_ui::{MOUSE_POINTER_ID, PressKeyEventType, PxPosition};
 

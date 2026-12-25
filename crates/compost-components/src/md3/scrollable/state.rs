@@ -81,6 +81,12 @@ impl ScrollState {
         self.value() < self.max_value() - 0.5
     }
 
+    /// Whether it is still on its way: gliding somewhere, or carried on after a finger let go.
+    pub fn is_scroll_in_progress(self) -> bool {
+        self.0
+            .with(ScrollableController::has_pending_animation_frame)
+    }
+
     fn position(self, value: f32) -> PxPosition {
         let at = -value.clamp(0.0, self.max_value());
         if self.along(|_, vertical| vertical) {

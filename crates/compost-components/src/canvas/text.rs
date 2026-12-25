@@ -1,9 +1,14 @@
-use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    rc::Rc,
+};
 
 use compost_ui::{Color, Dp, RuntimeSession, RuntimeSessionId};
 use glyphon::{
     CacheKey, Command, FontSystem, SwashCache, SwashContent, SwashImage, TextMaskTable,
-    cosmic_text::{CacheKeyFlags, Mask, Origin},
+    cosmic_text::{CacheKeyFlags, LayoutGlyph, Mask, Origin},
 };
 use smallvec::SmallVec;
 use tiny_skia::{
@@ -16,9 +21,10 @@ use crate::pipelines::text::{
     command::TextConstraint,
     font_metrics::LineFaces,
     pipeline::{
-        TextData, TextFormat, TextMeasureInfo, color_to_glyphon, font_revision, shaping_fonts,
-        shared_leading,
+        TextData, TextFormat, TextLineLimit, TextMeasureInfo, color_to_glyphon, font_revision,
+        shaping_fonts, shared_leading,
     },
+    spans::{self, TextSpan},
 };
 
 /// Retains recently measured canvas paragraphs for reuse across paints.
@@ -36,7 +42,8 @@ impl Default for TextMeasurer {
 #[derive(Default)]
 struct MeasurementCache {
     fonts: Option<(RuntimeSessionId, u32)>,
-    paragraphs: VecDeque<Rc<MeasuredText>>,
+    /// Each under a hash of its text, the last used first.
+    paragraphs: VecDeque<(u64, Rc<MeasuredText>)>,
 }
 
 impl TextMeasurer {
@@ -56,6 +63,7 @@ impl TextMeasurer {
             TextFormat::new(size, size, weight, Dp::ZERO, None),
             None,
             None,
+            &[],
         )
     }
 
@@ -68,6 +76,7 @@ impl TextMeasurer {
             natural_format(style),
             style.line_height,
             None,
+            &[],
         )
     }
 
@@ -80,6 +89,28 @@ impl TextMeasurer {
             natural_format(style),
             style.line_height,
             Some(max_width),
+            &[],
+        )
+    }
+
+    /// Shapes one line whose `spans` have styles of their own, which ends in an ellipsis where it is wider than
+    /// `max_width` pixels. Letters without a color of their own take the ink they are drawn in; backgrounds and
+    /// underlines are not drawn.
+    pub fn measure_spans(
+        &self,
+        text: &str,
+        spans: &[TextSpan],
+        style: TextStyle,
+        max_width: Option<f32>,
+    ) -> Rc<MeasuredText> {
+        self.measure_format(
+            text,
+            style.font_size,
+            natural_format(style),
+            style.line_height,
+            // Without a width the line has as much room as it wants.
+            Some(max_width.unwrap_or(f32::INFINITY)),
+            spans,
         )
     }
 
@@ -90,6 +121,7 @@ impl TextMeasurer {
         format: TextFormat,
         line_height: Option<Dp>,
         max_width: Option<f32>,
+        spans: &[TextSpan],
     ) -> Rc<MeasuredText> {
         let session = RuntimeSession::current().expect("canvas text requires an active UI session");
         let fonts = (session.identity(), font_revision());
@@ -98,15 +130,23 @@ impl TextMeasurer {
             cache.paragraphs.clear();
             cache.fonts = Some(fonts);
         }
-        let entry = if let Some(position) = cache.paragraphs.iter().position(|entry| {
-            entry.max_width == max_width
+        let hash = {
+            let mut hasher = DefaultHasher::new();
+            text.hash(&mut hasher);
+            hasher.finish()
+        };
+        let entry = if let Some(position) = cache.paragraphs.iter().position(|(of, entry)| {
+            *of == hash
+                && entry.max_width == max_width
                 && entry.line_height == line_height
                 && entry.data.matches_text(text, format)
+                && **entry.data.spans() == *spans
         }) {
             cache
                 .paragraphs
                 .remove(position)
                 .expect("matched paragraph")
+                .1
         } else {
             if cache.paragraphs.len() == self.kept {
                 cache.paragraphs.pop_back();
@@ -117,9 +157,10 @@ impl TextMeasurer {
                 format,
                 line_height,
                 max_width,
+                spans,
             ))
         };
-        cache.paragraphs.push_front(Rc::clone(&entry));
+        cache.paragraphs.push_front((hash, Rc::clone(&entry)));
         entry
     }
 }
@@ -159,6 +200,7 @@ impl MeasuredText {
             TextFormat::new(size, size, weight, Dp::ZERO, None),
             None,
             None,
+            &[],
         )
     }
 
@@ -170,6 +212,7 @@ impl MeasuredText {
             natural_format(style),
             style.line_height,
             None,
+            &[],
         )
     }
 
@@ -179,16 +222,20 @@ impl MeasuredText {
         format: TextFormat,
         line_height: Option<Dp>,
         max_width: Option<f32>,
+        spans: &[TextSpan],
     ) -> Self {
-        let data = TextData::shape(
-            text.to_owned(),
+        spans::prepare(text, format.family(), spans);
+        let data = TextData::shape_spans(
+            text.into(),
+            spans.into(),
             Color::WHITE,
             format,
             TextConstraint {
-                max_width,
+                max_width: max_width.filter(|width| width.is_finite()),
                 max_height: None,
                 single_line: max_width.is_some(),
             },
+            TextLineLimit::default(),
         );
         let mut metrics = data.measure_info();
         let line_room = line_height.map(|line| line.to_pixels_f32());
@@ -258,7 +305,8 @@ impl MeasuredText {
         let session = RuntimeSession::current().expect("canvas text requires an active UI session");
         let coverage = session.resource::<TextMaskTable>();
         let mut cache = SwashCache::new();
-        let ink = color_to_glyphon(ink);
+        let paragraph_ink = color_to_glyphon(ink);
+        let ink_of = |glyph: &LayoutGlyph| glyph.color_opt.unwrap_or(paragraph_ink);
         let transformed = transform.has_scale() || transform.has_skew();
         let buffer = self.data.selection_layout();
         for (run, baseline) in buffer.layout_runs().zip(&self.paint_baselines) {
@@ -267,6 +315,7 @@ impl MeasuredText {
                 // at the nearest quarter of one across.
                 let origin = (transform.tx, (transform.ty + baseline).round());
                 for glyph in run.glyphs {
+                    let ink = ink_of(glyph);
                     let physical = glyph.physical(origin, 1.0);
                     let Some(image) = cache.get_image(&mut fonts, physical.cache_key) else {
                         continue;
@@ -289,6 +338,7 @@ impl MeasuredText {
                 continue;
             }
             for glyph in run.glyphs {
+                let ink = ink_of(glyph);
                 let physical = glyph.physical((0.0, *baseline), 1.0);
                 let key = physical.cache_key;
                 let x = glyph.x + glyph.font_size * glyph.x_offset;

@@ -812,5 +812,8 @@ fn a_scaled_layer_is_pressed_where_it_is_drawn() {
         test.pointer_release(MOUSE_POINTER_ID, at, PressKeyEventType::Left);
         test.frame();
     }
-    assert_eq!(*presses.borrow(), [Some(PxPosition::from_f32_xy(15.0, 15.0))]);
+    assert_eq!(
+        *presses.borrow(),
+        [Some(PxPosition::from_f32_xy(15.0, 15.0))]
+    );
 }

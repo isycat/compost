@@ -163,9 +163,9 @@ pub(super) fn commands(
     };
     let buffer = text.data.selection_layout();
     if !buffer.layout_runs().all(|run| {
-        run.glyphs
-            .iter()
-            .all(|g| (162.0..=maximum_size).contains(&(g.font_size * max_scale)))
+        run.glyphs.iter().all(|g| {
+            g.color_opt.is_none() && (162.0..=maximum_size).contains(&(g.font_size * max_scale))
+        })
     }) {
         return None;
     }

@@ -13,6 +13,10 @@ pub(super) struct MaskLayer {
     pub(super) targets: FrameTargets,
     pub(super) viewport_size: PxSize,
     pub(super) written: bool,
+    /// The multisampled target holds more than was resolved from it.
+    pub(super) unresolved: bool,
+    /// What it holds of the layer it stands in, where that is not all.
+    region: Option<PxRect>,
     geometry: DrawGeometry,
     mask: crate::render::AlphaMask,
     filtered: Option<Arc<layer_blur::FilteredLayer>>,
@@ -28,26 +32,32 @@ impl MaskLayer {
         parent_viewport_size: PxSize,
         geometry: DrawGeometry,
         mask: crate::render::AlphaMask,
+        region: Option<PxRect>,
     ) -> Self {
         let frame = parent.offscreen.texture();
         let transformed = mask == crate::render::AlphaMask::Transformed;
+        let region = if transformed {
+            let size = geometry.local_size;
+            Some(PxRect::from_position_size(
+                PxPosition::ZERO,
+                PxSize::new(size.width.max(Px(1)), size.height.max(Px(1))),
+            ))
+        } else {
+            region
+        };
         let descriptor = ScratchTextureDescriptor {
-            width: if transformed {
-                geometry.local_size.width.positive().max(1)
-            } else {
-                frame.width()
-            },
-            height: if transformed {
-                geometry.local_size.height.positive().max(1)
-            } else {
-                frame.height()
-            },
+            width: region.map_or(frame.width(), |region| region.width.positive()),
+            height: region.map_or(frame.height(), |region| region.height.positive()),
             format: frame.format(),
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             sample_count: 1,
-            fit: ScratchFit::Exact,
+            fit: if transformed || region.is_none() {
+                ScratchFit::Exact
+            } else {
+                ScratchFit::Approx
+            },
         };
         let color = graphics.scratch_texture(descriptor);
         let multisampled = parent.msaa_view.as_ref().map(|_| {
@@ -57,7 +67,8 @@ impl MaskLayer {
                 ..descriptor
             })
         });
-        let stencil = transformed.then(|| {
+        // Attachments of one pass have the same size.
+        let stencil = (color.texture().size() != frame.size()).then(|| {
             graphics.scratch_texture(ScratchTextureDescriptor {
                 format: wgpu::TextureFormat::Stencil8,
                 sample_count: parent.sample_count,
@@ -66,11 +77,9 @@ impl MaskLayer {
             })
         });
         Self {
-            viewport_size: if transformed {
-                geometry.local_size
-            } else {
-                parent_viewport_size
-            },
+            viewport_size: region.map_or(parent_viewport_size, |region| {
+                PxSize::new(region.width, region.height)
+            }),
             targets: FrameTargets {
                 offscreen: (*color).clone(),
                 offscreen_copy: None,
@@ -80,6 +89,8 @@ impl MaskLayer {
                 sample_count: parent.sample_count,
             },
             written: false,
+            unresolved: false,
+            region: region.filter(|_| !transformed),
             geometry,
             mask,
             filtered: None,
@@ -93,12 +104,19 @@ impl MaskLayer {
         self.mask == crate::render::AlphaMask::Transformed
     }
 
+    /// Whether its content has an origin of its own, so that clips around it say nothing in it.
+    pub(super) fn has_own_space(&self) -> bool {
+        self.transformed() || self.region.is_some()
+    }
+
     /// Where this layer's own corner is in what it stands in.
     pub(super) fn origin(&self) -> PxPosition {
         if self.transformed() {
             self.geometry.window_origin()
         } else {
-            PxPosition::ZERO
+            self.region.map_or(PxPosition::ZERO, |region| {
+                PxPosition::new(region.x, region.y)
+            })
         }
     }
 
@@ -257,12 +275,12 @@ impl MaskLayer {
             if filtered.is_some() {
                 region.x.to_f32()
             } else {
-                0.0
+                self.region.map_or(0.0, |region| region.x.to_f32())
             },
             if filtered.is_some() {
                 region.y.to_f32()
             } else {
-                0.0
+                self.region.map_or(0.0, |region| region.y.to_f32())
             },
             if filtered.is_some()
                 || graphics.scene_blend_space() == crate::render::SceneBlendSpace::Srgb

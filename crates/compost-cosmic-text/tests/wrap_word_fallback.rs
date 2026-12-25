@@ -29,3 +29,26 @@ fn wrap_word_fallback() {
         buffer.size().0.unwrap_or(0.0)
     );
 }
+
+#[test]
+fn a_letter_wider_than_the_line_stays_on_it() {
+    let mut font_system =
+        FontSystem::new_with_locale_and_db("en-US".into(), fontdb::Database::new());
+    let font = std::fs::read("fonts/Inter-Regular.ttf").unwrap();
+    font_system.db_mut().load_font_data(font);
+    let mut buffer = Buffer::new(&mut font_system, Metrics::new(14.0, 20.0));
+    let mut buffer = buffer.borrow_with(&mut font_system);
+
+    buffer.set_wrap(Wrap::WordOrGlyph);
+    buffer.set_size(Some(4.0), None);
+    for text in ["SM", "שם"] {
+        buffer.set_text(
+            text,
+            &Attrs::new().family(cosmic_text::Family::Name("Inter")),
+            Shaping::Advanced,
+            None,
+        );
+        let lines: Vec<_> = buffer.layout_runs().map(|run| run.glyphs.len()).collect();
+        assert_eq!(lines, [1, 1], "each letter of {text} has a line of its own");
+    }
+}

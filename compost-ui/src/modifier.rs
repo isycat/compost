@@ -873,7 +873,8 @@ pub trait FocusModifierExt {
     /// Applies a traversal policy to the focus group, scope or target of this node.
     fn focus_traversal_policy(self, policy: FocusTraversalPolicy) -> Modifier;
 
-    /// Registers a callback that runs when the subtree focus state changes.
+    /// Registers a callback that runs when the subtree focus state changes. Without a focus target, scope or group of its
+    /// own, a node has the state of the nearest one below it.
     fn on_focus_changed<F>(self, handler: F) -> Modifier
     where
         F: Into<CallbackWith<FocusState>>;

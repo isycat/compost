@@ -295,6 +295,14 @@ impl LocalToWindow {
         other.inverse().compose(self)
     }
 
+    /// The same mapping into a space whose origin stands at `origin` of this one's.
+    pub(crate) fn seen_from(self, origin: PxPosition) -> Self {
+        Self {
+            translation: self.translation - origin,
+            ..self
+        }
+    }
+
     pub(crate) fn inverse(self) -> Self {
         Self {
             scale: self.scale.recip(),
@@ -317,7 +325,8 @@ pub struct LayoutCoordinates {
     pub parent: Option<ParentCoordinates>,
 }
 
-/// [`LayoutCoordinates`] of the node another one is laid out in.
+/// [`LayoutCoordinates`] of the node another one is laid out in, as its children see it: within its
+/// padding, and moved along with what it scrolls.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ParentCoordinates {
     /// Unscaled physical layout dimensions.
@@ -337,7 +346,8 @@ impl LayoutCoordinates {
         ))
     }
 
-    /// Returns the coordinates of the node this one is laid out in.
+    /// Returns the coordinates that the node this one is laid out in gives its children: within its
+    /// padding, and moved along with what it scrolls.
     pub fn parent_layout_coordinates(self) -> Option<Self> {
         self.parent.map(|parent| Self {
             local_size: parent.local_size,

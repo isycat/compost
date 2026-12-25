@@ -597,16 +597,16 @@ impl FrameScene {
                             .as_ref()
                             .map_or(&fragment, |(_, resolved)| resolved);
                         let bounds = fragment_bounds(resolved, geometry, viewport_rect);
-                        let visible = geometry.local_size.width.0 > 0
-                            && geometry.local_size.height.0 > 0
-                            && if viewport_fragment.is_some() {
-                                bounds.is_some_and(|bounds| !bounds.is_orthogonal(&viewport_rect))
-                            } else {
-                                !geometry
+                        // A shadow, a line round it or a letter shows beyond a node that is out of
+                        // sight or has no size of its own.
+                        let visible = bounds.is_some()
+                            || viewport_fragment.is_none()
+                                && geometry.local_size.width.0 > 0
+                                && geometry.local_size.height.0 > 0
+                                && !geometry
                                     .window_bounds()
                                     .outward()
-                                    .is_orthogonal(&viewport_rect)
-                            };
+                                    .is_orthogonal(&viewport_rect);
                         if let Some(draw) = &branch.draw
                             && draw.fragment.shares_ops(&fragment)
                             && draw

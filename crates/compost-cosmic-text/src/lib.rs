@@ -148,6 +148,9 @@ mod windows_smoothing;
 mod windows_mask;
 
 #[cfg(feature = "swash")]
+mod bitmap_strike;
+
+#[cfg(feature = "swash")]
 mod outline_mask;
 
 #[cfg(all(windows, feature = "std", feature = "swash"))]

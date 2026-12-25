@@ -4467,8 +4467,8 @@ mod tests {
             session.frames(3);
             assert_eq!(
                 probe.size.get().unwrap().width,
-                Px::ZERO,
-                "intrinsic sizing must use transformed display text"
+                Px(1),
+                "intrinsic sizing must use transformed display text, here only the caret"
             );
         }
 

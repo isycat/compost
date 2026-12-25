@@ -103,7 +103,8 @@ pub use state::{LazyGridState, remember_lazy_grid_state};
 pub struct LazyGridController {
     cache: LazyGridCache,
     spacing: Px,
-    pending_item: Option<usize>,
+    /// An item to show first, and how much of it to scroll away.
+    pending: Option<(usize, Px)>,
 }
 
 impl Default for LazyGridController {
@@ -118,7 +119,7 @@ impl LazyGridController {
         Self {
             cache: LazyGridCache::default(),
             spacing: Px::ZERO,
-            pending_item: None,
+            pending: None,
         }
     }
 
@@ -768,13 +769,13 @@ fn lazy_grid_view(
     }
 
     let pending = controller.with(|c| {
-        c.pending_item
+        c.pending
             .filter(|_| c.cache.first_measured.is_some() && total_count > 0)
     });
-    if let Some(index) = pending {
-        controller.with_mut(|c| c.pending_item = None);
+    if let Some((index, offset)) = pending {
+        controller.with_mut(|c| c.pending = None);
         if index < total_count {
-            let main = controller.with(|c| c.line_offset(index / slots_per_line.max(1)));
+            let main = controller.with(|c| c.line_offset(index / slots_per_line.max(1))) + offset;
             let end = child_size_main_end(axis, child_size, visible_size);
             let position = axis.scroll_position(main.min(end).max(Px::ZERO));
             scroll_controller.with_mut(|c| c.set_scroll_position(position));
@@ -1748,6 +1749,9 @@ mod tests {
         ui.run(|| state.scroll_to_item(0));
         ui.frames(4);
         assert_eq!(first(state), (0, 0.0, 30.0));
+        ui.run(|| state.scroll_to_item_offset(12, 5.0));
+        ui.frames(4);
+        assert_eq!(first(state), (12, -5.0, 30.0));
         ui.run(|| state.animate_scroll_to_item(79));
         ui.frames(200);
         assert_eq!(

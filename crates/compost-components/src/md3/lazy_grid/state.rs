@@ -70,9 +70,31 @@ impl LazyGridState {
         ScrollState::from(self).offered_size()
     }
 
+    /// How far apart the lines lie, in pixels.
+    pub fn line_spacing(self) -> f32 {
+        self.grid.with(|grid| grid.spacing.to_f32())
+    }
+
+    /// How many items there are.
+    pub fn total_items_count(self) -> usize {
+        self.grid.with(|grid| grid.cache.total_items)
+    }
+
+    /// How many items lie side by side on a line.
+    pub fn items_per_line(self) -> usize {
+        self.grid.with(|grid| grid.cache.slots_per_line.max(1))
+    }
+
+    /// Scrolls so that what lies `offset` pixels into the line of item `index` is the first that shows, at once.
+    pub fn scroll_to_item_offset(self, index: usize, offset: f32) {
+        self.grid
+            .with_mut(|grid| grid.pending = Some((index, Px::from_f32(offset))));
+    }
+
     /// Scrolls so that the line of item `index` is the first that shows, at once.
     pub fn scroll_to_item(self, index: usize) {
-        self.grid.with_mut(|grid| grid.pending_item = Some(index));
+        self.grid
+            .with_mut(|grid| grid.pending = Some((index, Px::ZERO)));
     }
 
     /// Glides until the line of item `index` is the first that shows.

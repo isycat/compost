@@ -343,3 +343,33 @@ fn paint_state_updates_pixels() {
         },
     );
 }
+
+#[test]
+#[ignore = "Requires a native GPU adapter for text rendering"]
+fn a_letter_is_drawn_whole_where_it_has_less_room_than_it_needs() {
+    let ink = |word: &'static str, one_line: bool, room: f64| {
+        let mut view = UiTest::new()
+            .viewport(48, 48)
+            .rendered(crate::CompostComponents)
+            .content(move || {
+                boxed()
+                    .modifier(Modifier::new().width(Dp(room)).height(Dp(40.0)))
+                    .children(move || {
+                        text(word)
+                            .size(Dp(13.0))
+                            .color(Color::WHITE)
+                            .single_line(one_line);
+                    });
+            });
+        view.frames(2);
+        view.read_pixels()
+    };
+    let whole = ink("S", false, 40.0);
+    assert!(whole.iter().any(|byte| *byte > 200));
+    for one_line in [false, true] {
+        for room in [3.0, 0.0] {
+            assert!(ink("S", one_line, room) == whole, "a letter in {room} dp");
+        }
+    }
+    assert!(ink("Search", true, 0.0) == ink("", true, 0.0));
+}

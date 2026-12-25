@@ -51,6 +51,13 @@ pub struct TextShadow {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextContent(Arc<str>);
 
+impl TextContent {
+    /// The string itself.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 impl<T: Into<String>> From<T> for TextContent {
     fn from(value: T) -> Self {
         Self(value.into().into())
@@ -180,6 +187,7 @@ pub fn text(
 
     // A draw-only rebuild can reuse measurement and its glyph buffer.
     let shaped = remember(|| Arc::new(Mutex::new(None))).get();
+    let probed = remember(|| Arc::new(Mutex::new(None))).get();
     let paint_revision = remember(|| 0u64);
     let (modifier, selection) = if let Some(context) = use_context::<SelectionContext>() {
         let context = context.get();
@@ -243,6 +251,7 @@ pub fn text(
         line_height_trim: line_height_trim.unwrap_or_default(),
         text_align,
         shaped: shaped.clone(),
+        probed,
         paint_revision,
     })
     .draw(TextDraw {
@@ -302,9 +311,12 @@ struct TextLayout {
     line_height_trim: TextLineHeightTrim,
     text_align: Option<TextAlign>,
     shaped: Arc<Mutex<Option<CachedText>>>,
+    /// The layout behind the last intrinsic answer, which is never drawn.
+    probed: Arc<Mutex<Option<CachedText>>>,
     paint_revision: compost_ui::State<u64>,
 }
 
+#[derive(Clone)]
 pub(super) struct CachedText {
     fonts: u64,
     intrinsic_width: Option<f32>,
@@ -320,12 +332,31 @@ impl PartialEq for TextLayout {
 }
 
 impl TextLayout {
-    fn measure_text(&self, mut constraint: TextConstraint, min_width: Px) -> TextMeasureInfo {
-        let fonts = crate::fonts::prepare(&self.text, self.style.font_family);
+    fn measure_text(
+        &self,
+        mut constraint: TextConstraint,
+        min_width: Px,
+        intrinsic: bool,
+    ) -> TextMeasureInfo {
+        let fonts = spans::prepare(&self.text, self.style.font_family, &self.spans);
         let format = TextFormat::from(self.style)
             .with_line_height_trim(self.line_height_trim)
             .with_alignment(self.text_align);
-        let mut cache = self.shaped.lock();
+        let (slot, other) = if intrinsic {
+            (&self.probed, &self.shaped)
+        } else {
+            (&self.shaped, &self.probed)
+        };
+        let mut cache = slot.lock();
+        let mut adopted = false;
+        if cache
+            .as_ref()
+            .is_none_or(|cached| !cached.data.matches_text(&self.text, format))
+            && let Some(cached) = &*other.lock()
+        {
+            *cache = Some(cached.clone());
+            adopted = true;
+        }
         let mut intrinsic_width = cache
             .as_ref()
             .filter(|cached| {
@@ -397,7 +428,7 @@ impl TextLayout {
             .data
             .measure_info();
         drop(cache);
-        if changed {
+        if (changed || adopted) && !intrinsic {
             // A new face can produce different glyphs at identical node bounds.
             self.paint_revision
                 .with_mut(|revision| *revision = revision.wrapping_add(1));
@@ -432,10 +463,11 @@ impl compost_ui::LayoutPolicy for TextLayout {
                 single_line: self.single_line,
             },
             input.parent_constraint().width().min,
+            input.is_intrinsic(),
         );
         let mut width = Px::from(info.size[0]);
         if input.is_min_intrinsic_width()
-            && let Some(cached) = &*self.shaped.lock()
+            && let Some(cached) = &*self.probed.lock()
         {
             width = Px::from_f32(cached.data.widest_unbroken());
         }
@@ -660,9 +692,10 @@ mod tests {
                 line_height_trim: TextLineHeightTrim::None,
                 text_align: None,
                 shaped: shaped.clone(),
+                probed: Arc::default(),
                 paint_revision,
             };
-            let measured = layout.measure_text(TextConstraint::default(), Px::ZERO);
+            let measured = layout.measure_text(TextConstraint::default(), Px::ZERO, false);
             assert!(measured.size[0] > 0);
             let draw = TextDraw {
                 stroke: None,
@@ -676,6 +709,39 @@ mod tests {
             let glyphs = command.data.selection_layout();
             assert!(glyphs.layout_runs().any(|line| !line.glyphs.is_empty()));
             assert_eq!(command.data.measure_info(), measured);
+        });
+    }
+
+    #[test]
+    fn asking_how_wide_a_text_would_be_leaves_its_drawn_lines_alone() {
+        let ui = UiTest::new();
+        let paint_revision = ui.state(0);
+        ui.run(|| {
+            let shaped = Arc::default();
+            let layout = TextLayout {
+                text: Arc::from("words that take more than one line"),
+                spans: Arc::from([]),
+                single_line: false,
+                line_limit: TextLineLimit::default(),
+                style: TextStyle::default(),
+                line_height_trim: TextLineHeightTrim::None,
+                text_align: None,
+                shaped: Arc::clone(&shaped),
+                probed: Arc::default(),
+                paint_revision,
+            };
+            let narrow = TextConstraint {
+                max_width: Some(80.0),
+                ..TextConstraint::default()
+            };
+            let placed = layout.measure_text(narrow, Px::ZERO, false);
+            let wide = layout.measure_text(TextConstraint::default(), Px::ZERO, true);
+            assert!(wide.size[0] > placed.size[0] && wide.size[1] < placed.size[1]);
+            let drawn = shaped
+                .lock()
+                .as_ref()
+                .map(|text: &CachedText| text.data.measure_info());
+            assert_eq!(drawn, Some(placed));
         });
     }
 

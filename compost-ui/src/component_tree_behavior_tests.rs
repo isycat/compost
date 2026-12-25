@@ -646,3 +646,67 @@ fn an_overriding_cursor_icon_stands_in_for_those_within_it() {
         CursorIcon::NsResize
     );
 }
+
+type SeenFocus = crate::testing::TestProbe<Vec<(usize, focus::FocusState)>>;
+
+#[compost]
+fn focus_leaf(target: FocusRequester) {
+    crate::layout::layout(Overlap).modifier(Modifier::new().focus_requester(target).focus_target());
+}
+
+#[compost]
+fn watched_group(at: usize, targets: Vec<FocusRequester>, seen: SeenFocus) {
+    crate::layout::layout(Overlap)
+        .modifier(
+            Modifier::new().on_focus_changed(move |now: focus::FocusState| {
+                seen.with_mut(|seen| seen.push((at, now)));
+            }),
+        )
+        .child(move || {
+            for (at, &target) in targets.iter().enumerate() {
+                crate::key(at, || {
+                    focus_leaf(target);
+                });
+            }
+        });
+}
+
+#[compost]
+fn watched_groups(groups: Vec<Vec<FocusRequester>>, seen: SeenFocus) {
+    crate::layout::layout(Overlap).child(move || {
+        for (at, group) in groups.iter().enumerate() {
+            crate::key(at, || {
+                watched_group(at, group.clone(), seen.clone());
+            });
+        }
+    });
+}
+
+#[test]
+fn a_node_that_only_watches_focus_hears_of_the_focus_below_it() {
+    use focus::FocusState::{Active, Inactive};
+
+    let mut targets = Vec::new();
+    let seen = SeenFocus::default();
+    let mut ui = UiTest::new();
+    ui.run(|| targets.extend((0..3).map(|_| FocusRequester::new())));
+    let groups = [vec![targets[0], targets[1]], vec![targets[2]]];
+    let watching = seen.clone();
+    let mut ui = ui.viewport(100, 100).content(move || {
+        watched_groups(groups.to_vec(), watching.clone());
+    });
+    ui.frames(2);
+    let mut told = |does: &dyn Fn()| {
+        ui.run(does);
+        ui.frames(2);
+        seen.take()
+    };
+    assert_eq!(told(&|| targets[0].request_focus()), [(0, Active)]);
+    // From one to the other within the same group nothing changes for it.
+    assert_eq!(told(&|| targets[1].request_focus()), []);
+    assert_eq!(
+        told(&|| targets[2].request_focus()),
+        [(0, Inactive), (1, Active)]
+    );
+    assert_eq!(told(&|| focus::clear_focus(false)), [(1, Inactive)]);
+}

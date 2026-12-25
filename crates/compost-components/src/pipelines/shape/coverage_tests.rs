@@ -902,6 +902,56 @@ fn assert_white(pixels: &[u8], width: u32, x: usize, y: usize, samples: u32) {
 
 #[test]
 #[ignore = "requires a native GPU adapter supporting one and four samples"]
+fn a_line_between_pixels_keeps_its_share_of_each_pixel() {
+    let corner = compost_foundation::shape_def::RoundedCorner::manual(Dp(2.0), 2.0);
+    for samples in [1, 4] {
+        let mut view = UiTest::new()
+            .viewport(32, 32)
+            .samples(samples)
+            .rendered(crate::CompostComponents)
+            .content(move || {
+                boxed()
+                    .alignment(Alignment::TopStart)
+                    .modifier(Modifier::new().fill_max_size().background(Color::BLACK))
+                    .children(move || {
+                        scaled_box(0.625).child(move || {
+                            boxed().modifier(
+                                Modifier::new()
+                                    .offset(Dp(16.0), Dp(16.0))
+                                    .size(Dp(24.0), Dp(24.0))
+                                    .outline(
+                                        crate::modifier::Outline {
+                                            color: Color::WHITE,
+                                            width: Dp(1.0),
+                                            gap: Dp::ZERO,
+                                            behind: false,
+                                            keep_corners: false,
+                                        },
+                                        Shape::RoundedRectangle {
+                                            top_left: corner,
+                                            top_right: corner,
+                                            bottom_right: corner,
+                                            bottom_left: corner,
+                                        },
+                                    ),
+                            );
+                        });
+                    });
+            });
+        view.frames(2);
+        let pixels = view.read_pixels();
+        let line = pixel(&pixels, 32, 9, 16)[0];
+        assert!(
+            line.abs_diff(159) <= 1,
+            "0.625 of the pixel is covered at MSAA{samples}: {line}"
+        );
+        assert_eq!(pixel(&pixels, 32, 8, 16)[0], 0);
+        assert_eq!(pixel(&pixels, 32, 10, 16)[0], 0);
+    }
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter supporting one and four samples"]
 fn native_borders_keep_fully_covered_pixels_opaque_at_integer_and_fractional_clipped_geometry() {
     for sample_count in [1, 4] {
         let mut renderer = UiTest::new()

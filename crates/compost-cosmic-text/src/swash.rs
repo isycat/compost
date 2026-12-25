@@ -75,7 +75,7 @@ fn swash_image(
     };
 
     // Select our source order
-    Render::new(&[
+    let image = Render::new(&[
         // Color outline with the first palette
         Source::ColorOutline(0),
         // Color bitmap with best fit selection mode
@@ -96,7 +96,13 @@ fn swash_image(
         None
     })
     // Render the image
-    .render(&mut scaler, cache_key.glyph_id)
+    .render(&mut scaler, cache_key.glyph_id)?;
+    if matches!(image.source, Source::ColorBitmap(_)) {
+        let size = f32::from_bits(cache_key.font_size_bits);
+        let exact = crate::bitmap_strike::image(font.as_swash(), context, cache_key.glyph_id, size);
+        return exact.or(Some(image));
+    }
+    Some(image)
 }
 
 fn swash_outline_commands(

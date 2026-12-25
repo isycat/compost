@@ -74,6 +74,12 @@ impl ScratchPool {
         let frame = self.frame;
         self.free
             .retain(|entry| frame.wrapping_sub(entry.last_used) <= RETAINED_FRAMES);
+        self.trim(CACHE_BYTES);
+    }
+
+    /// Whether the previous frame used it, so that the next one most likely needs it too.
+    fn recurs(&self, entry: &Entry) -> bool {
+        self.frame.wrapping_sub(entry.last_used) <= 1
     }
 
     fn trim(&mut self, budget: u64) {
@@ -83,9 +89,12 @@ impl ScratchPool {
                 .free
                 .iter()
                 .enumerate()
+                .filter(|(_, entry)| !self.recurs(entry))
                 .max_by_key(|(_, entry)| self.frame.wrapping_sub(entry.last_used))
-                .map(|(index, _)| index)
-                .expect("nonempty scratch cache exceeds budget");
+                .map(|(index, _)| index);
+            let Some(oldest) = oldest else {
+                return;
+            };
             bytes -= self.free.swap_remove(oldest).key.bytes();
         }
     }
@@ -111,8 +120,8 @@ fn approx_dimension(value: u32) -> u32 {
 /// A pooled texture. Work recorded after it is dropped may reuse it, so keep
 /// it until all work that uses its contents is recorded.
 ///
-/// Returned textures share a 64 MiB idle-cache budget. Active leases are never
-/// evicted; oversized textures are released rather than cached when dropped.
+/// Returned textures share a 64 MiB idle-cache budget, applied as a frame begins.
+/// Active leases and textures that the previous frame used are never evicted.
 pub struct ScratchTexture {
     entry: Option<Entry>,
     pool: Arc<Mutex<ScratchPool>>,
@@ -149,7 +158,6 @@ impl Drop for ScratchTexture {
             let mut pool = self.pool.lock();
             entry.last_used = pool.frame;
             pool.free.push(entry);
-            pool.trim(CACHE_BYTES);
         }
     }
 }
@@ -266,6 +274,12 @@ mod tests {
         });
         assert_eq!(identity, *reused.texture(), "nearby sizes share a bucket");
         drop(reused);
+        graphics.scratch.lock().trim(0);
+        let kept = graphics.scratch_texture(descriptor);
+        assert_eq!(identity, *kept.texture(), "what this frame used recurs");
+        drop(kept);
+        graphics.begin_frame();
+        graphics.begin_frame();
         graphics.scratch.lock().trim(0);
         let replacement = graphics.scratch_texture(descriptor);
         assert_ne!(

@@ -5,7 +5,10 @@
 //! Collect short-form input when the full text field decoration is not needed.
 mod basic;
 
-pub use basic::{TextFieldLayout, TextTransformation, VisualTransformation, basic_text_field};
+pub use basic::{
+    PasswordTransformation, TextFieldLayout, TextTransformation, VisualTransformation,
+    basic_text_field,
+};
 
 use compost_foundation::modifier::{
     InteractionState, InteractionVisualState, ModifierExt as _, Padding,
@@ -293,6 +296,8 @@ pub(crate) struct TextInputProps {
     pub show_scrollbar: bool,
     /// Whether a press outside the field leaves it.
     pub leave_on_press_outside: bool,
+    /// Whether submitting takes the focus from the field.
+    pub leave_on_submit: bool,
     /// Optional transform applied to text changes before on_change.
     pub input_transform: Option<CallbackWith<String, String>>,
     /// Optional transform applied only for display.
@@ -341,6 +346,7 @@ impl Default for TextInputProps {
             single_line: false,
             show_scrollbar: false,
             leave_on_press_outside: true,
+            leave_on_submit: true,
             input_transform: None,
             display_transform: None,
             controller: None,
@@ -415,6 +421,12 @@ impl TextInputBuilder {
 ///   on overflow: horizontal for single-line input, vertical otherwise.
 /// - `leave_on_press_outside` — whether a press outside the field takes the focus
 ///   from it, as it does by default.
+/// - `leave_on_submit` — whether submitting takes the focus from the field, as it
+///   does by default.
+/// - `secure` — whether the text is a secret: it is left out of the accessibility
+///   tree, and input methods are told it is a password. How it is drawn is up to
+///   `display_transform`.
+/// - `ime_purpose` — what is typed, for an input method to go by.
 ///
 /// ## Examples
 /// ```rust
@@ -462,6 +474,9 @@ pub fn text_input(
     single_line: Option<bool>,
     show_scrollbar: Option<bool>,
     leave_on_press_outside: Option<bool>,
+    leave_on_submit: Option<bool>,
+    secure: Option<bool>,
+    ime_purpose: Option<winit::window::ImePurpose>,
     input_transform: Option<CallbackWith<String, String>>,
     display_transform: Option<DisplayTransform>,
     controller: Option<State<TextInputController>>,
@@ -511,8 +526,8 @@ pub fn text_input(
         presentation_state,
         read_only,
         is_error,
-        is_secure: false,
-        ime_purpose: None,
+        is_secure: secure.unwrap_or(false),
+        ime_purpose,
         dropdown_anchor: None,
         decoration_coordinates: coordinates,
         modifier,
@@ -545,6 +560,7 @@ pub fn text_input(
         single_line,
         show_scrollbar: show_scrollbar.unwrap_or(false),
         leave_on_press_outside: leave_on_press_outside.unwrap_or(true),
+        leave_on_submit: leave_on_submit.unwrap_or(true),
         input_transform,
         display_transform,
         controller,
@@ -1250,7 +1266,9 @@ fn handle_text_input_keyboard(
                 }
                 SingleLineKeyBehavior::Submit => {
                     if !key_event.repeat && controller.with(|c| c.composition().is_none()) {
-                        controller.with(|c| *c.focus_handler()).clear_focus();
+                        if args.leave_on_submit {
+                            controller.with(|c| *c.focus_handler()).clear_focus();
+                        }
                         args.on_submit.call();
                     }
                 }
@@ -1454,7 +1472,9 @@ fn handle_text_input_ime(
                 observing_value_change(*controller, args.on_value_change, || {
                     controller.with_mut(|c| c.clear_composition());
                 });
-                controller.with(|c| *c.focus_handler()).clear_focus();
+                if args.leave_on_submit {
+                    controller.with(|c| *c.focus_handler()).clear_focus();
+                }
                 args.on_submit.call();
                 break;
             }
