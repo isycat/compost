@@ -1786,14 +1786,14 @@ impl ComponentTree {
                     clip: metadata.event_clip_bounds,
                     parent: geometry_parent(&self.tree, node_id).and_then(|parent| {
                         let parent = self.metadatas.get(&parent)?;
-                        let size = parent.computed_data?;
+                        let bounds = parent.draw_layout.content_bounds()?;
                         let transform = parent
                             .local_to_window
                             .or_else(|| crate::LocalToWindow::new(1.0, parent.abs_position?))?;
                         Some(crate::ParentCoordinates {
-                            local_size: PxSize::new(size.width, size.height),
-                            local_to_window: transform,
-                            clip: parent.event_clip_bounds,
+                            local_size: bounds.size.into(),
+                            local_to_window: transform.with_local_origin(bounds.position),
+                            clip: metadata.event_clip_bounds,
                         })
                     }),
                 },
