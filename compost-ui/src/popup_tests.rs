@@ -833,3 +833,61 @@ fn sibling_popups_stack_by_modality_then_opening_order() {
     press(&mut ui, 10, 10);
     assert_eq!(probe.log.take(), vec!["first"]);
 }
+
+#[compost]
+fn focus_spot(requester: FocusRequester) {
+    layout(Fixed(20, 20)).modifier(Modifier::new().focus_requester(requester).focus_target());
+}
+
+#[compost]
+fn keeping_group(within: [FocusRequester; 2]) {
+    layout(Column(true))
+        .modifier(
+            Modifier::new()
+                .focus_properties(crate::FocusProperties::new().keeps_focus(true))
+                .focus_group(None),
+        )
+        .child(move || {
+            for requester in within {
+                crate::key(requester, || {
+                    focus_spot(requester);
+                });
+            }
+        });
+}
+
+#[compost]
+fn beside_a_keeping_group(
+    within: [FocusRequester; 2],
+    beside: FocusRequester,
+    over: FocusRequester,
+) {
+    layout(Column(true)).child(move || {
+        keeping_group(within);
+        focus_spot(beside);
+        popup(Below).child(move || {
+            focus_spot(over);
+        });
+    });
+}
+
+#[test]
+fn a_group_that_keeps_the_focus_gives_it_up_to_a_popup_alone() {
+    let ui = UiTest::new();
+    let [first, second, beside, over] = ui.run(|| std::array::from_fn(|_| FocusRequester::new()));
+    let mut ui = ui
+        .viewport(200, 200)
+        .content(move || beside_a_keeping_group([first, second], beside, over));
+    ui.frames(3);
+    let mut focused_after = |asks: FocusRequester| {
+        ui.run(|| asks.request_focus());
+        ui.frames(2);
+        ui.run(|| asks.is_focused())
+    };
+    assert!(focused_after(beside));
+    assert!(focused_after(first));
+    assert!(!focused_after(beside));
+    assert!(focused_after(second));
+    assert!(focused_after(over));
+    assert!(focused_after(beside));
+}

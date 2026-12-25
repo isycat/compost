@@ -369,6 +369,8 @@ pub struct FocusProperties {
     pub enter: Option<FocusRequester>,
     /// Explicit target when exiting a focus region.
     pub exit: Option<FocusRequester>,
+    /// Whether a focus region refuses requests from outside it while it has the focus.
+    pub keeps_focus: bool,
 }
 
 impl FocusProperties {
@@ -456,6 +458,13 @@ impl FocusProperties {
         self.exit = Some(requester);
         self
     }
+
+    /// Sets whether a group refuses requests that would move the focus out of it, as a dialog does those of what it
+    /// covers. A popup over it still takes the focus, and letting go of it goes by [`exit`](Self::exit).
+    pub fn keeps_focus(mut self, keeps_focus: bool) -> Self {
+        self.keeps_focus = keeps_focus;
+        self
+    }
 }
 
 impl Default for FocusProperties {
@@ -474,6 +483,7 @@ impl Default for FocusProperties {
             right: None,
             enter: None,
             exit: None,
+            keeps_focus: false,
         }
     }
 }
@@ -884,6 +894,8 @@ struct FocusAttachment {
     scope_parent: FocusHandleId,
     /// Set while a modal popup that does not contain this handle is shown.
     blocked: bool,
+    /// The nearest popup this handle is shown in.
+    popup: Option<NodeId>,
 }
 
 impl FocusAttachment {
@@ -902,6 +914,7 @@ impl FocusAttachment {
             parent: ROOT_SCOPE_ID,
             scope_parent: ROOT_SCOPE_ID,
             blocked: false,
+            popup: None,
         }
     }
 }
@@ -1453,6 +1466,9 @@ impl FocusOwner {
                 parent,
                 scope_parent: scope,
                 blocked: crate::component_tree::blocked_by_modal(tree, self.modal_root, node_id),
+                popup: node_id
+                    .ancestors(tree)
+                    .find(|id| tree[*id].get().popup.is_some()),
             });
             self.handles_by_component.insert(node_id, registration.id);
             let mut order = layer_order(tree, node_id);
@@ -1967,6 +1983,9 @@ impl FocusOwner {
         if self.captured.is_some() && self.captured != Some(target) {
             return false;
         }
+        if self.is_kept_from(target) {
+            return false;
+        }
         self.discard_pending_focus_requests();
         let changed = self.active != Some(target) || self.captured.is_some_and(|id| id != target);
         self.active = Some(target);
@@ -1982,6 +2001,23 @@ impl FocusOwner {
             self.pending_reveal = Some(target);
         }
         changed
+    }
+
+    /// Whether a group around the active target keeps the focus from `target`.
+    fn is_kept_from(&self, target: FocusHandleId) -> bool {
+        let popup = |id: FocusHandleId| self.nodes.get(&id)?.attachment.map(|at| at.popup);
+        let mut around = self.active;
+        while let Some(id) = around.filter(|id| *id != ROOT_SCOPE_ID) {
+            let Some(node) = self.nodes.get(&id) else {
+                return false;
+            };
+            if node.props.keeps_focus && popup(id) == popup(target) && !self.is_ancestor(id, target)
+            {
+                return true;
+            }
+            around = node.attachment.map(|at| at.parent);
+        }
+        false
     }
 
     fn clear_active_for(&mut self, id: FocusHandleId) -> bool {
