@@ -631,20 +631,25 @@ mod tests {
         boxed().modifier(size.call(10.0));
     }
 
+    #[compost]
+    fn sized_times(times: compost_ui::State<f64>) {
+        let times = times.get();
+        sized_by(move |size: f64| {
+            Modifier::new()
+                .width(Dp(size * times))
+                .semantics(SemanticsArgs {
+                    test_tag: Some("sized".into()),
+                    ..SemanticsArgs::default()
+                })
+        });
+    }
+
     #[test]
     fn what_asks_a_callback_as_it_is_built_is_built_again_when_the_callback_changes() {
         let ui = UiTest::new().viewport(100, 100);
         let times = ui.state(1.0);
         let mut ui = ui.content(move || {
-            let times = times.get();
-            sized_by(move |size: f64| {
-                Modifier::new()
-                    .width(Dp(size * times))
-                    .semantics(SemanticsArgs {
-                        test_tag: Some("sized".into()),
-                        ..SemanticsArgs::default()
-                    })
-            });
+            sized_times(times);
         });
         ui.frame().node("sized").width(10);
         ui.run(|| times.set(3.0));
