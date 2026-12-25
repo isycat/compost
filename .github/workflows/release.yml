@@ -5,8 +5,39 @@ on:
     tags:
       - "*-v*.*.*"
 
+concurrency:
+  group: release-${{ github.ref_name }}
+
+permissions:
+  contents: read
+
 jobs:
+  publish:
+    name: Publish to crates.io
+    # ubuntu-slim ends a job after 15 minutes.
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a commit of main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Release tags must name a commit of main" >&2
+            exit 1
+          fi
+      - uses: ./.github/actions/setup-compost
+        with:
+          tools: rust-script
+      - name: Publish the tagged package
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.ISYCAT_CRATES_TOKEN }}
+        run: rust-script scripts/release-package.rs --publish-tag "$GITHUB_REF_NAME"
+
   create-release:
+    needs: publish
     runs-on: ubuntu-slim
     permissions:
       contents: write
@@ -31,10 +62,8 @@ jobs:
           PACKAGE_NAME: ${{ steps.extract_info.outputs.package_name }}
           VERSION: ${{ steps.extract_info.outputs.version }}
         run: |
-          CHANGELOG_PATH="$PACKAGE_NAME/CHANGELOG.md"
-          if [ ! -f "$CHANGELOG_PATH" ]; then
-            CHANGELOG_PATH="crates/$CHANGELOG_PATH"
-          fi
+          MANIFEST=$(git grep -l "^name = \"$PACKAGE_NAME\"" -- '*Cargo.toml' | head -n 1)
+          CHANGELOG_PATH="$(dirname "$MANIFEST")/CHANGELOG.md"
 
           # Extract content between the new version's header and the next header.
           # The sed command finds the line with the version, and prints everything until the next line that starts with '## '.

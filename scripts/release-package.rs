@@ -18,13 +18,16 @@ use std::{
     collections::BTreeMap,
     fs,
     io::Write,
+    path::PathBuf,
     process::{Command, Stdio},
+    thread,
+    time::Duration,
 };
 
 use anyhow::{Context, Result, bail, ensure};
 use cargo_metadata::{Metadata, MetadataCommand};
 use clap::Parser;
-use semver::Version;
+use semver::{Version, VersionReq};
 use serde_json::{Value, json};
 use toml_edit::{DocumentMut, Item, Table, value};
 
@@ -40,10 +43,14 @@ struct Cli {
     /// for a release pull request.
     #[arg(long, conflicts_with = "execute")]
     prepare: bool,
-    /// Publish the prepared release from an up-to-date `main`, then push its
-    /// tags.
+    /// Verify the prepared release from an up-to-date `main`, then push the
+    /// tags that publish it.
     #[arg(long)]
     execute: bool,
+    /// Publish the package a pushed release tag names. The release workflow
+    /// runs this.
+    #[arg(long, conflicts_with_all = ["check", "prepare", "execute", "major"])]
+    publish_tag: Option<String>,
 }
 
 #[derive(Clone)]
@@ -380,16 +387,143 @@ fn comparison(repository: &str, name: &str, release: &Release) -> Option<String>
     })
 }
 
-fn publish(releases: &BTreeMap<String, Release>, dry_run: bool) -> Result<()> {
+/// Checks that the packages can be published, without publishing them.
+fn dry_run<'a>(names: impl Iterator<Item = &'a String>) -> Result<()> {
     let mut command = Command::new("cargo");
-    command.arg("publish");
-    if dry_run {
-        command.args(["--dry-run", "--allow-dirty"]);
-    }
-    for name in releases.keys() {
+    command.args(["publish", "--dry-run", "--allow-dirty"]);
+    for name in names {
         command.args(["--package", name]);
     }
     run(&mut command)
+}
+
+/// Splits a release tag into the package and version it names.
+fn parse_tag(tag: &str) -> Result<(&str, Version)> {
+    let (name, version) = tag
+        .rsplit_once("-v")
+        .with_context(|| format!("{tag} is not a release tag"))?;
+    Ok((name, Version::parse(version)?))
+}
+
+/// Path of a package in the crates.io index.
+fn index_path(name: &str) -> String {
+    let name = name.to_lowercase();
+    match name.len() {
+        1 | 2 => format!("{}/{name}", name.len()),
+        3 => format!("3/{}/{name}", &name[..1]),
+        _ => format!("{}/{}/{name}", &name[..2], &name[2..4]),
+    }
+}
+
+/// Versions of a package on crates.io, none if it was never published.
+fn published(name: &str) -> Result<Vec<Version>> {
+    let answer = output(Command::new("curl").args([
+        "--silent",
+        "--show-error",
+        "--retry",
+        "5",
+        "--write-out",
+        "\n%{http_code}",
+        &format!("https://index.crates.io/{}", index_path(name)),
+    ]))?;
+    let (entries, status) = answer
+        .trim_end()
+        .rsplit_once('\n')
+        .context("Missing status of the crates.io index")?;
+    match status {
+        "200" => entries
+            .lines()
+            .map(|line| {
+                let entry = serde_json::from_str::<Value>(line)?;
+                let version = entry["vers"].as_str().context("Missing version")?;
+                Ok(Version::parse(version)?)
+            })
+            .collect(),
+        "404" => Ok(Vec::new()),
+        _ => bail!("The crates.io index answered {status} for {name}"),
+    }
+}
+
+/// Finds the manifest of a package in this repository, forks outside the
+/// workspace included.
+fn manifest(name: &str) -> Result<PathBuf> {
+    for path in output(Command::new("git").args(["ls-files", "*Cargo.toml"]))?.lines() {
+        let doc = fs::read_to_string(path)?.parse::<DocumentMut>();
+        if doc.is_ok_and(|doc| {
+            doc.get("package")
+                .and_then(|package| package.get("name"))
+                .and_then(Item::as_str)
+                == Some(name)
+        }) {
+            return Ok(path.into());
+        }
+    }
+    bail!("No package is called {name}")
+}
+
+/// Waits until crates.io has every version of this repository's packages that
+/// `package` depends on, as their tags may still be publishing.
+fn wait_for_dependencies(package: &cargo_metadata::Package) -> Result<()> {
+    let mut missing = package
+        .dependencies
+        .iter()
+        .filter(|dependency| dependency.path.is_some() && dependency.req != VersionReq::STAR)
+        .collect::<Vec<_>>();
+    for _ in 0..120 {
+        let mut waiting = Vec::new();
+        for dependency in missing {
+            if !published(&dependency.name)?
+                .iter()
+                .any(|version| dependency.req.matches(version))
+            {
+                waiting.push(dependency);
+            }
+        }
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        for dependency in &waiting {
+            println!("Waiting for {} {}", dependency.name, dependency.req);
+        }
+        missing = waiting;
+        thread::sleep(Duration::from_secs(30));
+    }
+    bail!("crates.io still lacks what this package depends on")
+}
+
+fn publish_tag(tag: &str) -> Result<()> {
+    let (name, version) = parse_tag(tag)?;
+    let manifest = manifest(name)?;
+    let metadata = MetadataCommand::new()
+        .manifest_path(&manifest)
+        .no_deps()
+        .exec()?;
+    let package = metadata
+        .packages
+        .iter()
+        .find(|package| package.name.as_str() == name)
+        .context("Missing package metadata")?;
+    ensure!(
+        package.version == version,
+        "{tag} does not name version {} of the package",
+        package.version
+    );
+    if published(name)?.contains(&version) {
+        println!("{name} {version} is already on crates.io.");
+        return Ok(());
+    }
+    wait_for_dependencies(package)?;
+    let publish = || {
+        let mut command = Command::new("cargo");
+        command.arg("publish").arg("--manifest-path").arg(&manifest);
+        command
+    };
+    // Dependencies' build scripts run while the package is verified, so they
+    // must not see the token.
+    run(publish()
+        .arg("--dry-run")
+        .env_remove("CARGO_REGISTRY_TOKEN"))?;
+    run(publish().arg("--no-verify"))
 }
 
 fn rendered_label(value: &Value) -> bool {
@@ -705,6 +839,9 @@ fn main() -> Result<()> {
     if cli.check {
         return verify(&metadata);
     }
+    if let Some(tag) = &cli.publish_tag {
+        return publish_tag(tag);
+    }
     let releases = plan(&metadata, &cli.major)?;
     let repository = std::env::var("COMPOST_REPOSITORY_URL").ok();
     for (name, release) in &releases {
@@ -756,21 +893,52 @@ fn main() -> Result<()> {
     if !cli.execute {
         return Ok(());
     }
-    publish(&releases, true)?;
-    publish(&releases, false)?;
-    let mut push = Command::new("git");
-    push.args(["push", "--atomic", "origin"]);
+    let mut tags = Vec::new();
     for (name, release) in &releases {
-        let tag = format!("{name}-v{}", release.version);
-        run(Command::new("git").args(["tag", &tag]))?;
-        push.arg(tag);
+        if !published(name)?.contains(&release.version) {
+            tags.push((name, format!("{name}-v{}", release.version)));
+        }
     }
-    run(&mut push)
+    if tags.is_empty() {
+        return Ok(());
+    }
+    dry_run(tags.iter().map(|(name, _)| *name))?;
+    for (_, tag) in &tags {
+        run(Command::new("git").args(["tag", tag]))?;
+    }
+    // GitHub starts no workflow when more than three tags are pushed at once.
+    for (_, tag) in &tags {
+        run(Command::new("git").args(["push", "origin", tag]))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_name_a_package_and_its_version() {
+        let (name, version) = parse_tag("compost-ui-v1.2.3-rc.1").unwrap();
+        assert_eq!(
+            (name, version.to_string().as_str()),
+            ("compost-ui", "1.2.3-rc.1")
+        );
+        assert!(parse_tag("v1.2.3").is_err());
+        assert!(parse_tag("compost-ui-v1").is_err());
+    }
+
+    #[test]
+    fn packages_are_found_where_the_index_keeps_them() {
+        for (name, path) in [
+            ("a", "1/a"),
+            ("ab", "2/ab"),
+            ("abc", "3/a/abc"),
+            ("Compost-UI", "co/mp/compost-ui"),
+        ] {
+            assert_eq!(index_path(name), path);
+        }
+    }
 
     #[test]
     fn unpacked_candidates_rebuild_changed_apis_with_a_warm_cargo_cache() -> Result<()> {
