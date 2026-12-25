@@ -24,7 +24,8 @@ use crate::{
     clipboard::{self, ClipboardInput, ClipboardResponse, QueuedClipboardAction},
     cursor::{CursorEventContent, MOUSE_POINTER_ID, PointerChange},
     focus::{
-        FocusDirection, FocusHandleId, FocusOwner, PendingFocusCallbackInvocation, bind_focus_owner,
+        FocusDirection, FocusHandleId, FocusOwner, FocusState, PendingFocusCallbackInvocation,
+        bind_focus_owner,
     },
     keyboard_state::QueuedInput,
     layout::{LayoutPolicyHandle, LayoutResult, RenderInput},
@@ -599,6 +600,8 @@ pub struct ComponentTree {
     pending_focused_input: VecDeque<QueuedFocusedInput>,
     constraint_input: Option<ConstraintInput>,
     last_global_rects: HashMap<u64, GlobalPositionSnapshot>,
+    /// What the nodes that only watch focus were last told, by instance key.
+    watched_focus: HashMap<u64, FocusState>,
     observer_viewport: Option<PxSize>,
     position_observer_nodes: HashSet<NodeId>,
     window_observer_nodes: HashSet<NodeId>,
@@ -838,6 +841,7 @@ impl ComponentTree {
             pending_focused_input: VecDeque::new(),
             constraint_input: None,
             last_global_rects: HashMap::default(),
+            watched_focus: HashMap::default(),
             observer_viewport: None,
             position_observer_nodes: HashSet::default(),
             window_observer_nodes: HashSet::default(),
@@ -884,6 +888,7 @@ impl ComponentTree {
         self.calls.clear();
         self.node_ids_by_instance_key.clear();
         self.last_global_rects.clear();
+        self.watched_focus.clear();
         self.observer_viewport = None;
         self.position_observer_nodes.clear();
         self.window_observer_nodes.clear();
@@ -1114,6 +1119,7 @@ impl ComponentTree {
         }
         for key in removed_instance_keys.iter() {
             self.last_global_rects.remove(key);
+            self.watched_focus.remove(key);
             self.node_ids_by_instance_key.remove(key);
         }
         self.removed_focus_owners
@@ -1864,6 +1870,9 @@ impl ComponentTree {
         &mut self,
     ) -> Vec<PendingFocusCallbackInvocation> {
         let notifications = self.focus_owner.take_pending_notifications();
+        let Some(direction) = notifications.last().map(|last| last.direction) else {
+            return Vec::new();
+        };
         let mut invocations = Vec::new();
 
         for notification in notifications {
@@ -1894,8 +1903,56 @@ impl ComponentTree {
                 ));
             }
         }
+        self.tell_focus_watchers(direction, &mut invocations);
 
         invocations
+    }
+
+    /// Tells the nodes with a focus callback but no focus registration, which have the state of the focus node nearest
+    /// below them.
+    fn tell_focus_watchers(
+        &mut self,
+        direction: Option<FocusDirection>,
+        invocations: &mut Vec<PendingFocusCallbackInvocation>,
+    ) {
+        let mut watched = Vec::new();
+        let mut state = FocusState::Inactive;
+        let mut next = self.focus_owner.active_component_node_id();
+        while let Some(node_ref) = next.and_then(|id| self.tree.get(id)) {
+            let node = node_ref.get();
+            let interaction = node.interaction();
+            if let Some(registration) = interaction.focus_registration {
+                state = self.focus_owner.state_of(registration.id);
+            } else if !interaction.focus_changed_handlers.is_empty()
+                || !interaction.focus_event_handlers.is_empty()
+            {
+                watched.push((node.instance_key, state));
+            }
+            // What a popup shows is not part of what opened it.
+            next = node_ref.parent().filter(|_| node.popup.is_none());
+        }
+
+        let previous =
+            std::mem::replace(&mut self.watched_focus, watched.iter().copied().collect());
+        let left = (previous.keys())
+            .filter(|key| !self.watched_focus.contains_key(key))
+            .map(|&key| (key, FocusState::Inactive));
+        for (key, state) in left.chain(watched) {
+            let Some(node_ref) =
+                (self.node_ids_by_instance_key.get(&key)).and_then(|&id| self.tree.get(id))
+            else {
+                continue;
+            };
+            let interaction = node_ref.get().interaction();
+            let changed =
+                (previous.get(&key) != Some(&state)).then_some(&interaction.focus_changed_handlers);
+            let handlers = changed.into_iter().flatten();
+            invocations.extend(
+                handlers
+                    .chain(&interaction.focus_event_handlers)
+                    .map(|&handler| PendingFocusCallbackInvocation::new(handler, state, direction)),
+            );
+        }
     }
 
     #[cfg(feature = "profiling")]
