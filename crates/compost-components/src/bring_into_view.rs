@@ -7,7 +7,9 @@ use std::{
 
 use compost_ui::{
     BuildModifierNode, LayoutCoordinates, Modifier, ModifierBuildContext,
-    modifier::{FocusModifierExt as _, ModifierCapabilityExt as _}, nested_scroll::NestedScrollConnection, with_frame_time,
+    modifier::{FocusModifierExt as _, ModifierCapabilityExt as _},
+    nested_scroll::NestedScrollConnection,
+    with_frame_time,
 };
 
 #[derive(Default)]
@@ -106,8 +108,7 @@ mod tests {
                     .children(move || {
                         row().children(move || {
                             for at in 0..5 {
-                                let requester =
-                                    remember(BringIntoViewRequester::new).get();
+                                let requester = remember(BringIntoViewRequester::new).get();
                                 let front = wanted.get() == at;
                                 let asks = requester.clone();
                                 launch(front, async move {
@@ -130,6 +131,9 @@ mod tests {
             ui.frames(90);
             ui.run(|| seen.get().expect("drawn").value())
         };
-        assert_eq!([at(0), at(2), at(1), at(4), at(0)], [0.0, 80.0, 60.0, 200.0, 0.0]);
+        assert_eq!(
+            [at(0), at(2), at(1), at(4), at(0)],
+            [0.0, 80.0, 60.0, 200.0, 0.0]
+        );
     }
 }

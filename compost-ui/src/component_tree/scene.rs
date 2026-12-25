@@ -11,8 +11,8 @@ use crate::{
 };
 
 use super::{
-    ComponentNodeMetaData, ComponentNodeMetaDatas, ComponentNodeTree, NodeRole,
-    geometry_parent, node::stacked_children, node_map::DenseNodeMap, record_frame_stage,
+    ComponentNodeMetaData, ComponentNodeMetaDatas, ComponentNodeTree, NodeRole, geometry_parent,
+    node::stacked_children, node_map::DenseNodeMap, record_frame_stage,
 };
 
 #[derive(PartialEq)]
@@ -544,15 +544,14 @@ impl FrameScene {
             }
             branch.parent = parent;
             if change.structure {
-                branch.children.rebuild(
-                    stacked_children(node_id, tree).into_iter(),
-                    |child| {
+                branch
+                    .children
+                    .rebuild(stacked_children(node_id, tree).into_iter(), |child| {
                         if let Some(branch) = self.branches.get_mut(child) {
                             branch.parent = Some(node_id);
                         }
                         self.output(child)
-                    },
-                );
+                    });
             }
             let was_transparent = branch.transparent_child().is_some();
             if change.own {
@@ -850,12 +849,9 @@ fn fragment_bounds(
                 Command::Compute(_) => geometry.window_bounds().outward(),
                 Command::PlatformView(_) => geometry.window_bounds().outward(),
                 Command::KeepScene => geometry.window_bounds().outward(),
-                Command::AlphaMaskPush(crate::render::AlphaMask::Blur { sigma_px }) => {
-                    use crate::renderer::core::layer_blur::{blur_bounds, device_sigma};
-                    let sigma = device_sigma(*sigma_px, geometry.local_to_window.scale());
-                    blur_bounds(geometry.window_bounds(), sigma).outward()
+                Command::AlphaMaskPush(mask) => {
+                    crate::render_graph::layer_output_bounds(*mask, geometry)
                 }
-                Command::AlphaMaskPush(_) => geometry.window_bounds().outward(),
                 _ => return None,
             };
             bounds.intersection(&viewport)
@@ -1660,7 +1656,8 @@ mod tests {
             assert_eq!(drawing(&moved), [(0, zero), (1, zero), (2, translated)]);
 
             for (z, order) in [(1.0, [2, 1]), (0.0, [1, 2]), (-1.0, [1, 2]), (0.5, [2, 1])] {
-                tree.tree[first].get_mut().modifier = crate::modifier::ModifierCapabilityExt::push_parent_value(
+                tree.tree[first].get_mut().modifier =
+                    crate::modifier::ModifierCapabilityExt::push_parent_value(
                         crate::Modifier::new(),
                         crate::modifier::ZIndex(z),
                     );

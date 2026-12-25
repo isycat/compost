@@ -94,6 +94,7 @@ mod render_pass;
 mod render_scene;
 pub mod renderer;
 mod runtime;
+mod saveable;
 pub mod scroll;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -154,6 +155,10 @@ pub use crate::{
     runtime::{
         Model, ModelInit, ModelStore, ModelStoreScope, State, key, launch, launch_once, remember,
         remember_with_key, retain, retain_with_key,
+    },
+    saveable::{
+        SaveableStateHolder, remember_saveable, remember_saveable_state_holder,
+        remember_saveable_with_key,
     },
 };
 

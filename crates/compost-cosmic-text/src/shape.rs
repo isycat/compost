@@ -739,7 +739,16 @@ impl ShapeGlyph {
     /// Get the width of the [`ShapeGlyph`] in pixels, either using the provided font size
     /// or the [`ShapeGlyph::metrics_opt`] override.
     pub fn width(&self, font_size: f32) -> f32 {
-        self.metrics_opt.map_or(font_size, |x| x.font_size) * self.x_advance
+        drawn_size(self.metrics_opt.map_or(font_size, |x| x.font_size)) * self.x_advance
+    }
+}
+
+/// The size text of `font_size` is drawn and advances at: Linux text engines take whole 64ths of a pixel.
+pub(crate) fn drawn_size(font_size: f32) -> f32 {
+    if cfg!(target_os = "linux") {
+        math::truncf(font_size * 64.0) / 64.0
+    } else {
+        font_size
     }
 }
 
@@ -3138,7 +3147,7 @@ impl ShapeLine {
                                 _ => font_size,
                             };
 
-                            let mut x_advance = glyph_font_size * glyph.x_advance
+                            let mut x_advance = drawn_size(glyph_font_size) * glyph.x_advance
                                 + if word.blank {
                                     justification_expansion
                                 } else {
@@ -3277,6 +3286,7 @@ impl ShapeLine {
                 max_ascent,
                 max_descent,
                 line_height_opt,
+                selection_top: 0.0,
                 glyphs,
                 decorations,
             });
@@ -3289,6 +3299,7 @@ impl ShapeLine {
                 max_ascent: 0.0,
                 max_descent: 0.0,
                 line_height_opt: self.metrics_opt.map(|x| x.line_height),
+                selection_top: 0.0,
                 glyphs: Vec::default(),
                 decorations: Vec::new(),
             });

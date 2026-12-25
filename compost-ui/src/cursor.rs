@@ -629,6 +629,22 @@ pub enum ScrollDeltaUnit {
 mod queue_tests {
     use super::*;
     use crate::Px;
+
+    #[test]
+    fn a_wheel_line_and_a_hundred_dp_are_one_step() {
+        let _runtime_session = crate::RuntimeSession::new();
+        let _runtime_scope = _runtime_session.enter();
+        crate::dp::set_scale_factor(2.0);
+        let scroll = |x, y, unit| ScrollEventContent {
+            delta_x: x,
+            delta_y: y,
+            unit,
+            source: ScrollEventSource::Wheel,
+        };
+        assert_eq!(scroll(1.0, -2.0, ScrollDeltaUnit::Line).steps(), (1.0, -2.0));
+        assert_eq!(scroll(200.0, -100.0, ScrollDeltaUnit::Pixel).steps(), (1.0, -0.5));
+    }
+
     #[test]
     fn long_frame_preserves_touch_boundaries_and_displacement() {
         let _runtime_session = crate::RuntimeSession::new();

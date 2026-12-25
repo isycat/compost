@@ -2654,6 +2654,7 @@ mod tests {
                 y: Px(5),
                 width: Px(7),
                 height: Px(13),
+                ..RectDef::default()
             }),
         );
 

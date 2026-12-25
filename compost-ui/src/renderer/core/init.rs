@@ -630,11 +630,9 @@ impl RenderCore {
         let blit_pipeline_rgba = create_blit_pipeline(
             "Blit Pipeline Rgba8",
             wgpu::TextureFormat::Rgba8Unorm,
-            if scene_blend_space == SceneBlendSpace::Srgb {
-                "fs_encoded_to_linear"
-            } else {
-                "fs_main"
-            },
+            // A filter gets the scene as it is encoded: Compose blurs encoded color too, and
+            // eight bits of linear color would leave steps where it is dark.
+            "fs_main",
         );
         let clear_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Damage Clear Pipeline"),

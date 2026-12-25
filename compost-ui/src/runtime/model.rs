@@ -105,7 +105,7 @@ pub(crate) fn create_model_state<T: 'static>(value: T) -> State<T> {
         slot_hash: NEXT_STATE.fetch_add(1, Ordering::Relaxed),
         type_id: TypeId::of::<T>(),
     };
-    resolve_state_key(key, true, || value)
+    resolve_state_key(key, true, None, || value)
 }
 
 /// Declares a model type and creates its value.

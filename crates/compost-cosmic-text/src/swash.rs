@@ -13,7 +13,7 @@ use swash::zeno::{Format, Vector};
 use crate::{CacheKey, CacheKeyFlags, Color, FontSystem, HashMap};
 
 pub use swash::scale::image::{Content as SwashContent, Image as SwashImage};
-pub use swash::zeno::{Angle, Command, Placement, Transform};
+pub use swash::zeno::{Angle, Command, Mask, Origin, Placement, Transform};
 
 fn swash_image(
     font_system: &mut FontSystem,
@@ -28,13 +28,20 @@ fn swash_image(
     #[cfg(all(feature = "std", any(target_family = "wasm", test)))]
     if font_system.windows_masks.is_some() {
         let index = font_system.db().face(font.id())?.index;
-        if let Some(image) = font_system.windows_masks.as_mut()?.image(&font, index, cache_key) {
+        if let Some(image) = font_system
+            .windows_masks
+            .as_mut()?
+            .image(&font, index, cache_key)
+        {
             return Some(image);
         }
     }
 
     #[cfg(all(windows, feature = "std"))]
-    if !cache_key.flags.intersects(CacheKeyFlags::FAKE_ITALIC | CacheKeyFlags::PIXEL_FONT) {
+    if !cache_key
+        .flags
+        .intersects(CacheKeyFlags::FAKE_ITALIC | CacheKeyFlags::PIXEL_FONT)
+    {
         let face = font.directwrite.get_or_init(|| {
             crate::directwrite::Face::new(font_system.db().face(font.id())?, font.data())
         });
@@ -43,23 +50,18 @@ fn swash_image(
         }
     }
 
-    let variable_width = font
-        .as_swash()
-        .variations()
-        .find_by_tag(swash::Tag::from_be_bytes(*b"wght"));
+    let index = font_system.db().face(font.id())?.index;
+    if let Some(image) = crate::outline_mask::image(&font, index, cache_key) {
+        return Some(image);
+    }
 
     // Build the scaler
     let mut scaler = context
         .builder(font.as_swash())
         .size(f32::from_bits(cache_key.font_size_bits))
-        .hint(!cache_key.flags.contains(CacheKeyFlags::DISABLE_HINTING));
-    if let Some(variation) = variable_width {
-        scaler = scaler.normalized_coords(font.as_swash().variations().normalized_coords([(
-            swash::Tag::from_be_bytes(*b"wght"),
-            f32::from(cache_key.font_weight.0).clamp(variation.min_value(), variation.max_value()),
-        )]));
-    }
-    let mut scaler = scaler.build();
+        .hint(!cache_key.flags.contains(CacheKeyFlags::DISABLE_HINTING))
+        .normalized_coords(font.coords().iter().map(|coord| coord.to_bits()))
+        .build();
 
     // Compute the fractional offset-- you'll likely want to quantize this
     // in a real renderer
@@ -109,23 +111,13 @@ fn swash_outline_commands(
         return None;
     };
 
-    let variable_width = font
-        .as_swash()
-        .variations()
-        .find_by_tag(swash::Tag::from_be_bytes(*b"wght"));
-
     // Build the scaler
     let mut scaler = context
         .builder(font.as_swash())
         .size(f32::from_bits(cache_key.font_size_bits))
-        .hint(!cache_key.flags.contains(CacheKeyFlags::DISABLE_HINTING));
-    if let Some(variation) = variable_width {
-        scaler = scaler.normalized_coords(font.as_swash().variations().normalized_coords([(
-            swash::Tag::from_be_bytes(*b"wght"),
-            f32::from(cache_key.font_weight.0).clamp(variation.min_value(), variation.max_value()),
-        )]));
-    }
-    let mut scaler = scaler.build();
+        .hint(!cache_key.flags.contains(CacheKeyFlags::DISABLE_HINTING))
+        .normalized_coords(font.coords().iter().map(|coord| coord.to_bits()))
+        .build();
 
     // Scale the outline
     let mut outline = scaler

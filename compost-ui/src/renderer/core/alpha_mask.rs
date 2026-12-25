@@ -103,6 +103,18 @@ impl MaskLayer {
     }
 
     fn filter_bounds(&self) -> (crate::FloatRect, f32) {
+        if self.mask == crate::render::AlphaMask::Kept {
+            let [width, height] = [self.viewport_size.width, self.viewport_size.height];
+            return (
+                crate::FloatRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: width.to_f32(),
+                    height: height.to_f32(),
+                },
+                0.0,
+            );
+        }
         let bounds = self.geometry.window_bounds();
         if let crate::render::AlphaMask::Blur { sigma_px } = self.mask {
             let sigma = layer_blur::device_sigma(sigma_px, self.geometry.local_to_window.scale());
@@ -192,9 +204,9 @@ impl MaskLayer {
             }
             crate::render::AlphaMask::Vertical(stops) => (stops, 1.0),
             crate::render::AlphaMask::Uniform(opacity) => ([0.0, 1.0], opacity),
-            crate::render::AlphaMask::Blur { .. } | crate::render::AlphaMask::Transformed => {
-                ([0.0, 1.0], 1.0)
-            }
+            crate::render::AlphaMask::Blur { .. }
+            | crate::render::AlphaMask::Kept
+            | crate::render::AlphaMask::Transformed => ([0.0, 1.0], 1.0),
         };
         let filtered = self.filtered.clone().or_else(|| {
             (sigma > 0.0).then(|| {

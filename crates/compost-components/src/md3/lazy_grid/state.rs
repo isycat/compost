@@ -1,6 +1,6 @@
 //! What a component reads and moves of a lazy grid.
 
-use compost_ui::{Px, State, remember};
+use compost_ui::{Px, State, remember_saveable};
 
 use super::LazyGridController;
 use crate::md3::{
@@ -17,11 +17,12 @@ pub struct LazyGridState {
     pub(super) viewport: State<ScrollableController>,
 }
 
-/// Keeps a [`LazyGridState`] that starts at the first item.
+/// Keeps a [`LazyGridState`] that starts at the first item, or where it was left in a page
+/// that shows again (see [`SaveableStateHolder`](compost_ui::SaveableStateHolder)).
 pub fn remember_lazy_grid_state() -> LazyGridState {
     LazyGridState {
-        grid: remember(LazyGridController::new),
-        viewport: remember(ScrollableController::new),
+        grid: remember_saveable(LazyGridController::new),
+        viewport: remember_saveable(ScrollableController::new),
     }
 }
 
@@ -64,9 +65,9 @@ impl LazyGridState {
         })
     }
 
-    /// Where what shows ends, in the pixels of [`VisibleItem::offset`].
+    /// Where the room for items ends, in the pixels of [`VisibleItem::offset`]. A few items may end before it.
     pub fn viewport_end_offset(self) -> f32 {
-        ScrollState::from(self).viewport_size()
+        ScrollState::from(self).offered_size()
     }
 
     /// Scrolls so that the line of item `index` is the first that shows, at once.

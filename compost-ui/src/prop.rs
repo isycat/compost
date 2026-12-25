@@ -85,6 +85,8 @@ impl Default for Callback {
 ///
 /// The handle remains stable across recomposition. Capture [`State`](crate::State) handles
 /// and read their values when the callback runs to observe ongoing changes.
+/// A component that calls it while it is built, as for a modifier, is built
+/// again when the closure is replaced.
 pub struct CallbackWith<T, R = ()> {
     repr: CallbackWithRepr<T, R>,
 }

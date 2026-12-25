@@ -1455,7 +1455,7 @@ impl RenderCore {
                     }
                     Some(match filtered_scene.as_ref() {
                         Some(FilteredScene { texture, rect }) => {
-                            (&**texture, *rect, crate::render::SceneBlendSpace::Linear)
+                            (&**texture, *rect, state.graphics.scene_blend_space())
                         }
                         None => {
                             let blend_space = state.graphics.scene_blend_space();

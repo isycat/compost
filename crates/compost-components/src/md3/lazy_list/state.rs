@@ -1,6 +1,6 @@
 //! What a component reads and moves of a lazy list.
 
-use compost_ui::{Dp, State, remember};
+use compost_ui::{Dp, State, remember_saveable};
 
 use super::LazyListController;
 use crate::md3::scrollable::{ScrollState, ScrollableController};
@@ -26,11 +26,12 @@ pub struct LazyListState {
     pub(super) viewport: State<ScrollableController>,
 }
 
-/// Keeps a [`LazyListState`] that starts at the first item.
+/// Keeps a [`LazyListState`] that starts at the first item, or where it was left in a page
+/// that shows again (see [`SaveableStateHolder`](compost_ui::SaveableStateHolder)).
 pub fn remember_lazy_list_state() -> LazyListState {
     LazyListState {
-        list: remember(LazyListController::new),
-        viewport: remember(ScrollableController::new),
+        list: remember_saveable(LazyListController::new),
+        viewport: remember_saveable(ScrollableController::new),
     }
 }
 
@@ -76,9 +77,9 @@ impl LazyListState {
         })
     }
 
-    /// Where what shows ends, in the pixels of [`VisibleItem::offset`].
+    /// Where the room for items ends, in the pixels of [`VisibleItem::offset`]. A few items may end before it.
     pub fn viewport_end_offset(self) -> f32 {
-        ScrollState::from(self).viewport_size()
+        ScrollState::from(self).offered_size()
     }
 
     /// The first item of which some shows, or 0 where there is none.

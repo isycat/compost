@@ -166,6 +166,8 @@ pub struct ScrollableController {
     child_size: ComputedData,
     /// The visible area size
     visible_size: ComputedData,
+    /// How large the visible area may grow, or how large it is where nothing holds it.
+    offered_size: ComputedData,
     /// Optional override for the child size used to clamp scroll extents.
     override_child_size: Option<ComputedData>,
     /// Last frame time for delta time calculation
@@ -211,6 +213,7 @@ impl ScrollableController {
             wheel_motion: [None; 2],
             child_size: ComputedData::ZERO,
             visible_size: ComputedData::ZERO,
+            offered_size: ComputedData::ZERO,
             override_child_size: None,
             last_frame: None,
             scrollbar_state_v: scrollbar::ScrollBarInteractionState::default(),
@@ -281,6 +284,11 @@ impl ScrollableController {
     /// Returns the currently visible viewport size of the scrollable container.
     pub fn visible_size(&self) -> ComputedData {
         self.visible_size
+    }
+
+    /// How much room the container was offered, which short content may leave in part unused.
+    pub(crate) fn offered_size(&self) -> ComputedData {
+        self.offered_size
     }
 
     /// Returns how far the current content can scroll along each axis.
@@ -419,6 +427,7 @@ impl ScrollableController {
         };
         self.child_size = scale_size(self.child_size);
         self.visible_size = scale_size(self.visible_size);
+        self.offered_size = scale_size(self.offered_size);
         self.override_child_size = self.override_child_size.map(scale_size);
         if let Some(inertia) = &mut self.active_inertia {
             inertia.position_x *= ratio as f32;
@@ -915,7 +924,14 @@ impl LayoutModifier for ScrollLayoutModifierNode {
         if input.layout_input.is_intrinsic() {
             return Ok(LayoutResult::new(computed_data));
         }
+        let offered = ComputedData {
+            width: parent.width().max.unwrap_or(width),
+            height: parent.height().max.unwrap_or(height),
+        };
         let current_child_position = input.placement(|| {
+            if self.controller.with(|c| c.offered_size != offered) {
+                self.controller.with_mut(|c| c.offered_size = offered);
+            }
             let next_child_size = self
                 .controller
                 .with(|c| c.override_child_size.unwrap_or(child_measurement));

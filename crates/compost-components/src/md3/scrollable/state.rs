@@ -1,6 +1,6 @@
 //! What a component reads and moves of something that scrolls.
 
-use compost_ui::{PxPosition, State, remember};
+use compost_ui::{PxPosition, State, remember_saveable};
 
 use super::ScrollableController;
 
@@ -10,9 +10,10 @@ use super::ScrollableController;
 #[derive(Clone, Copy, PartialEq)]
 pub struct ScrollState(State<ScrollableController>);
 
-/// Keeps a [`ScrollState`] that starts at the top.
+/// Keeps a [`ScrollState`] that starts at the top, or where it was left in a page
+/// that shows again (see [`SaveableStateHolder`](compost_ui::SaveableStateHolder)).
 pub fn remember_scroll_state() -> ScrollState {
-    ScrollState(remember(ScrollableController::new))
+    ScrollState(remember_saveable(ScrollableController::new))
 }
 
 impl ScrollState {
@@ -58,6 +59,14 @@ impl ScrollState {
     pub fn viewport_size(self) -> f32 {
         self.along(|now, vertical| {
             let size = now.visible_size();
+            (if vertical { size.height } else { size.width }).to_f32()
+        })
+    }
+
+    /// How much of the content there is room for, in pixels, though there may be less of it.
+    pub(crate) fn offered_size(self) -> f32 {
+        self.along(|now, vertical| {
+            let size = now.offered_size();
             (if vertical { size.height } else { size.width }).to_f32()
         })
     }

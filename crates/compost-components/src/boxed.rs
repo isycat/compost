@@ -568,4 +568,91 @@ mod tests {
             .node("boxed_forwarded")
             .rect(40, 35, 20, 10);
     }
+
+    /// Shows one of its children.
+    #[derive(Clone, Copy, PartialEq)]
+    struct Only(usize);
+
+    impl compost_ui::LayoutPolicy for Only {
+        fn measure(&self, scope: &mut MeasureScope<'_>) -> Result<LayoutResult, MeasurementError> {
+            let given = *scope.parent_constraint().as_ref();
+            let child = scope.children()[self.0];
+            let size = child.measure(scope, &given)?.size();
+            let mut result = LayoutResult::new(size);
+            result.place_child(child, compost_ui::PxPosition::ZERO);
+            Ok(result)
+        }
+    }
+
+    #[compost]
+    fn hidden_and_shown(at: compost_ui::State<(usize, usize)>) {
+        let (shown, page) = at.get();
+        layout(Only(shown)).child(move || {
+            boxed().children(move || {
+                compost_ui::key(page, || {
+                    crate::spacer::spacer()
+                        .modifier(Modifier::new().size(Dp(10.0 + page as f64), Dp(5.0)));
+                });
+            });
+            boxed().children(move || {
+                if shown == 1 {
+                    super::box_with_constraints(|_| {
+                        crate::spacer::spacer().modifier(Modifier::new().size(Dp(30.0), Dp(5.0)));
+                    });
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn what_changed_while_hidden_is_measured_when_shown_again() {
+        let ui = UiTest::new().viewport(100, 100);
+        let at = ui.state((0, 0));
+        let mut ui = ui.content(move || {
+            boxed()
+                .modifier(Modifier::new().semantics(SemanticsArgs {
+                    test_tag: Some("shown".into()),
+                    ..SemanticsArgs::default()
+                }))
+                .children(move || {
+                    hidden_and_shown(at);
+                });
+        });
+        ui.frame().node("shown").width(10);
+        // The hidden child changes in a frame that is laid out twice, for the constraints
+        // the other one asks for.
+        ui.run(|| at.set((1, 5)));
+        ui.frame().node("shown").width(30);
+        ui.run(|| at.set((0, 5)));
+        ui.frame().node("shown").width(15);
+    }
+    #[compost]
+    fn sized_by(size: compost_ui::CallbackWith<f64, Modifier>) {
+        boxed().modifier(size.call(10.0));
+    }
+
+    #[compost]
+    fn sized_times(times: compost_ui::State<f64>) {
+        let times = times.get();
+        sized_by(move |size: f64| {
+            Modifier::new()
+                .width(Dp(size * times))
+                .semantics(SemanticsArgs {
+                    test_tag: Some("sized".into()),
+                    ..SemanticsArgs::default()
+                })
+        });
+    }
+
+    #[test]
+    fn what_asks_a_callback_as_it_is_built_is_built_again_when_the_callback_changes() {
+        let ui = UiTest::new().viewport(100, 100);
+        let times = ui.state(1.0);
+        let mut ui = ui.content(move || {
+            sized_times(times);
+        });
+        ui.frame().node("sized").width(10);
+        ui.run(|| times.set(3.0));
+        ui.frame().node("sized").width(30);
+    }
 }

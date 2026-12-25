@@ -3,8 +3,8 @@
 use std::{cell::RefCell, rc::Rc};
 
 use compost_ui::{
-    CallbackWith, Color, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
-    Px, PxPosition, PxSize, RenderInput, compost, modifier::ModifierCapabilityExt as _,
+    CallbackWith, Color, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier, Px,
+    PxPosition, PxSize, RenderInput, compost, modifier::ModifierCapabilityExt as _,
 };
 use tiny_skia::{FilterQuality, Path, PathBuilder, Pixmap, PixmapPaint, Transform};
 
@@ -15,7 +15,10 @@ mod text;
 
 use crate::{
     painter::Painter,
-    pipelines::{image::command::ImageCommand, text::pipeline::{TextData, color_to_glyphon}},
+    pipelines::{
+        image::command::ImageCommand,
+        text::pipeline::{TextData, color_to_glyphon},
+    },
     spacer::spacer,
 };
 
@@ -120,7 +123,9 @@ impl CanvasPath {
     /// Adds a circle.
     pub fn add_circle(&mut self, center: [f32; 2], radius: f32) -> &mut Self {
         let [x, y] = center;
-        if let Some(bounds) = tiny_skia::Rect::from_ltrb(x - radius, y - radius, x + radius, y + radius) {
+        if let Some(bounds) =
+            tiny_skia::Rect::from_ltrb(x - radius, y - radius, x + radius, y + radius)
+        {
             self.0.push_oval(bounds);
         }
         self
@@ -277,12 +282,7 @@ impl DrawScope {
     }
 
     /// Draws what `content` does only inside a rectangle.
-    pub fn clipped_rect(
-        &self,
-        origin: [f32; 2],
-        size: [f32; 2],
-        content: impl FnOnce(&Self),
-    ) {
+    pub fn clipped_rect(&self, origin: [f32; 2], size: [f32; 2], content: impl FnOnce(&Self)) {
         if size[0] <= 0.0 || size[1] <= 0.0 {
             return;
         }
@@ -325,7 +325,11 @@ impl DrawScope {
     }
 
     fn paint(&self, bitmap: &Pixmap, local: Transform) {
-        self.paint_onto(bitmap, self.transform.pre_concat(local), FilterQuality::Bilinear);
+        self.paint_onto(
+            bitmap,
+            self.transform.pre_concat(local),
+            FilterQuality::Bilinear,
+        );
     }
 
     /// Draws `bitmap` where `transform` puts it on the node.
@@ -624,13 +628,7 @@ impl DrawScope {
 
     /// Draws what `painter` shows into a rectangle, all of it in `tint`. It draws nothing while the painter is still
     /// being read, and is drawn again once it has been.
-    pub fn draw_painter(
-        &self,
-        painter: &Painter,
-        origin: [f32; 2],
-        size: [f32; 2],
-        tint: Color,
-    ) {
+    pub fn draw_painter(&self, painter: &Painter, origin: [f32; 2], size: [f32; 2], tint: Color) {
         match painter.clone().resolve() {
             Some(Painter::Vector(vector)) => {
                 let at = |index: u32| {
@@ -658,10 +656,14 @@ impl DrawScope {
                     return;
                 };
                 let ink = color_to_glyphon(tint);
-                for (pixel, rgba) in bitmap.pixels_mut().iter_mut().zip(raster.data.chunks_exact(4)) {
+                for (pixel, rgba) in bitmap
+                    .pixels_mut()
+                    .iter_mut()
+                    .zip(raster.data.chunks_exact(4))
+                {
                     let alpha = (u16::from(ink.a()) * u16::from(rgba[3]) / 255) as u8;
-                    *pixel =
-                        tiny_skia::ColorU8::from_rgba(ink.r(), ink.g(), ink.b(), alpha).premultiply();
+                    *pixel = tiny_skia::ColorU8::from_rgba(ink.r(), ink.g(), ink.b(), alpha)
+                        .premultiply();
                 }
                 self.draw_image(&CanvasBitmap(Rc::new(bitmap)), origin, size);
             }
@@ -752,9 +754,7 @@ fn push_surface(input: &mut RenderInput<'_>, surface: &mut Surface) {
         filter_quality: crate::image::FilterQuality::Low,
         tint: None,
     });
-    if !within
-        && let Some(op) = fragment.ops_mut().get_mut(index as usize)
-    {
+    if !within && let Some(op) = fragment.ops_mut().get_mut(index as usize) {
         op.position_override = Some(PxPosition::new(Px(corner[0]), Px(corner[1])));
         op.size_override = Some(PxSize::new(
             Px(size.width() as i32),
@@ -816,6 +816,8 @@ mod tests {
     use compost_foundation::modifier::ModifierExt as _;
     use compost_ui::{Dp, RuntimeSession, testing::UiTest};
 
+    use crate::md3::theme::TextStyle;
+
     use super::*;
 
     #[test]
@@ -868,6 +870,88 @@ mod tests {
                 assert_eq!(changed.data, paint(label, x, ink, true).data);
             }
         });
+    }
+
+    #[test]
+    fn canvas_text_is_as_sharp_at_any_height_as_on_a_whole_pixel() {
+        RuntimeSession::new().run(|| {
+            let text = MeasuredText::new("Text", Dp(11.0), 400);
+            let at = |y| rasterize(48, |scope| scope.draw_text(&text, [2.0, y], Color::WHITE)).data;
+            let whole = at(0.0);
+            assert_eq!(at(0.3), whole);
+            assert_ne!(at(1.0), whole);
+        });
+    }
+
+    #[test]
+    fn a_line_on_the_edge_covers_as_much_of_a_pixel_as_one_inside() {
+        let paint = |width| CanvasPaint::stroke(Color::WHITE, width);
+        for width in [0.6, 1.0, 1.5, 2.0] {
+            let image = rasterize(16, |scope| {
+                scope.draw_line([0.0, 0.0], [0.0, 16.0], paint(width));
+                scope.draw_line([8.0, 0.0], [8.0, 16.0], paint(width));
+                scope.clipped_rect([12.0, 0.0], [4.0, 16.0], |scope| {
+                    scope.draw_line([12.0, 0.0], [12.0, 16.0], paint(width));
+                });
+            });
+            let row: Vec<u8> = image.data[8 * 64..9 * 64]
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .copied()
+                .collect();
+            assert_eq!([row[0], row[12]], [row[8]; 2]);
+        }
+    }
+
+    #[test]
+    fn a_measured_line_is_as_high_as_its_style_says_with_its_text_in_the_middle() {
+        RuntimeSession::new().run(|| {
+            let measurer = TextMeasurer::keeping(2);
+            let style = TextStyle {
+                line_height: None,
+                ..TextStyle::default()
+            };
+            let natural = measurer.measure_style("Name", style).metrics();
+            let line = Dp(f64::from(natural.size[1]) + 10.0);
+            let tall = TextStyle {
+                line_height: Some(line),
+                ..style
+            };
+            let tall = measurer.measure_style("Name", tall).metrics();
+            assert_eq!(tall.size, [natural.size[0], natural.size[1] + 10]);
+            assert!((tall.first_baseline - natural.first_baseline - 5.0).abs() <= 0.5);
+        });
+    }
+
+    #[test]
+    fn a_measured_line_ends_in_an_ellipsis_where_it_is_too_wide() {
+        RuntimeSession::new().run(|| {
+            let measurer = TextMeasurer::keeping(2);
+            let style = TextStyle::default();
+            let natural = measurer.measure_style("A rather long name", style);
+            let [wide, tall] = natural.metrics().size;
+            let roomy = measurer.measure_line("A rather long name", style, wide as f32 + 1.0);
+            assert_eq!(roomy.metrics().size, [wide, tall]);
+            let cut = measurer.measure_line("A rather long name", style, wide as f32 / 2.0);
+            assert!(cut.metrics().size[0] <= wide / 2);
+            assert_eq!(cut.metrics().size[1], tall);
+        });
+    }
+
+    #[test]
+    fn drawing_is_slanted_by_where_its_steps_go_and_kept_inside_a_rectangle() {
+        let image = rasterize(16, |scope| {
+            scope.clipped_rect([0.0, 0.0], [16.0, 8.0], |scope| {
+                // A step to the right goes down, and a step down goes to the left.
+                let turned = scope.mapped([0.0, 1.0], [-1.0, 0.0], [10.0, 2.0]);
+                turned.draw_rect([0.0, 0.0], [12.0, 4.0], Color::RED);
+            });
+        });
+        let filled = |x: usize, y: usize| image.data[(y * 16 + x) * 4 + 3] == 255;
+        assert!(filled(6, 2) && filled(9, 7));
+        assert!(!filled(5, 4) && !filled(10, 4) && !filled(8, 1));
+        assert!(!filled(8, 8), "it is cut off below the rectangle");
     }
 
     fn rasterize(width: u32, paint: impl FnOnce(&DrawScope)) -> crate::image::ImageData {
@@ -1030,10 +1114,7 @@ mod tests {
     type Given = Rc<std::cell::Cell<Option<compost_ui::State<i32>>>>;
 
     #[compost]
-    fn told_drawing(
-        #[prop(skip_eq)] given: Given,
-        #[prop(skip_eq)] drawn: Rc<RefCell<Vec<i32>>>,
-    ) {
+    fn told_drawing(#[prop(skip_eq)] given: Given, #[prop(skip_eq)] drawn: Rc<RefCell<Vec<i32>>>) {
         let state = compost_ui::remember(|| 1);
         given.set(Some(state));
         let now = state.get();
@@ -1049,9 +1130,12 @@ mod tests {
         let kept = given.clone();
         let drawn = Rc::new(RefCell::new(Vec::new()));
         let log = drawn.clone();
-        let mut ui = UiTest::new().viewport(40, 40).record_scene().content(move || {
-            told_drawing(kept.clone(), log.clone());
-        });
+        let mut ui = UiTest::new()
+            .viewport(40, 40)
+            .record_scene()
+            .content(move || {
+                told_drawing(kept.clone(), log.clone());
+            });
         ui.frames(2);
         ui.run(|| given.get().expect("a state").set(2));
         ui.frames(2);
@@ -1111,6 +1195,36 @@ mod tests {
         assert_eq!(pixel(8, 3), [255, 0, 0, 255]);
         assert_eq!(pixel(6, 2), [0, 0, 0, 255]);
         assert_eq!(pixel(3, 8), [0, 0, 0, 255]);
+    }
+
+    #[test]
+    #[ignore = "Requires a native GPU adapter for canvas compositing"]
+    fn a_canvas_shows_what_it_draws_past_its_node_unless_something_clips_it() {
+        let outlined = |clips: bool| {
+            let mut view = UiTest::new()
+                .viewport(16, 16)
+                .rendered(crate::CompostComponents)
+                .content(move || {
+                    let ground = Modifier::new().fill_max_size().background(Color::BLACK);
+                    boxed().modifier(ground).children(move || {
+                        let small = Modifier::new()
+                            .offset(Dp(4.0), Dp(4.0))
+                            .size(Dp(8.0), Dp(8.0));
+                        let small = if clips { small.clip_to_bounds() } else { small };
+                        canvas(|scope: DrawScope| {
+                            scope.draw_rect([-2.0, -2.0], [12.0, 12.0], Color::RED);
+                        })
+                        .modifier(small);
+                    });
+                });
+            view.frames(4);
+            view.read_pixels()
+        };
+        let red = |pixels: &[u8], x: usize, y: usize| pixels[(y * 16 + x) * 4] == 255;
+        let (free, clipped) = (outlined(false), outlined(true));
+        assert!(red(&free, 2, 2) && red(&free, 13, 13) && !red(&free, 1, 8));
+        assert!(red(&clipped, 4, 4) && red(&clipped, 11, 11));
+        assert!(!red(&clipped, 3, 8) && !red(&clipped, 12, 8));
     }
 
     #[test]

@@ -31,9 +31,9 @@ views are outside this compositing path.
 
 Draw modifiers delimit the content they affect. A group opacity modifier composites the enclosed drawing and its descendants once, including where children overlap. A vertical alpha mask fades that same enclosed content. Drawing outside the modifier keeps its original coverage. These effects use the shared renderer on each graphics backend.
 
-UI colors are linear RGB values. The official pipelines composite into a premultiplied sRGB scene on hardware that supports its attachment. Images and glyph atlases keep their own input encodings. The renderer converts the scene once for native or headless presentation, and its compute intermediates continue to use linear RGB.
+UI colors are linear RGB values. The official pipelines composite into a premultiplied sRGB scene on hardware that supports its attachment. Images and glyph atlases keep their own input encodings. The renderer converts the scene once for native or headless presentation, and its compute intermediates keep the encoding of the scene, so a blur averages the same values as in Compose.
 
-Custom render modules keep their linear framebuffer and sampled-scene contract by default, including when installed alongside the official components. Modules that handle both scene encodings can opt in with `RenderModule::supports_srgb_scene` and inspect the selected encoding through `RenderResources::scene_blend_space`. Sampled drawing can use `GraphicsDevice::scene_sample_is_srgb` to distinguish a sampled encoded scene from a linear compute intermediate.
+Custom render modules keep their linear framebuffer and sampled-scene contract by default, including when installed alongside the official components. Modules that handle both scene encodings can opt in with `RenderModule::supports_srgb_scene` and inspect the selected encoding through `RenderResources::scene_blend_space`. Sampled drawing reads the encoding of its samples from `DrawContext::scene_sample_space`, and compute pipelines ask `GraphicsDevice::scene_blend_space`.
 
 The renderer leaves disk pipeline caching disabled by default. To enable it, set `COMPOST_PIPELINE_CACHE_DIR` to an explicit location, such as a directory under the project's Cargo target directory.
 

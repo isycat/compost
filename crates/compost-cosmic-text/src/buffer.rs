@@ -53,6 +53,8 @@ pub struct LayoutRun<'a> {
     pub line_top: f32,
     /// Y offset to next line
     pub line_height: f32,
+    /// How far below `line_top` a selection of the line begins; it reaches to the next line
+    pub selection_top: f32,
     /// Width of line
     pub line_w: f32,
 }
@@ -285,6 +287,7 @@ impl<'b> Iterator for LayoutRunIter<'b> {
                     line_y,
                     line_top,
                     line_height,
+                    selection_top: layout_line.selection_top,
                     line_w: layout_line.w,
                 });
             }

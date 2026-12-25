@@ -133,9 +133,10 @@ impl Shape {
                     paint.blend_mode = tiny_skia::BlendMode::Clear;
                 }
                 if let Some(width) = style.stroke {
-                    surface.stroke_path(
+                    stroke_path(
+                        surface,
                         path,
-                        &paint,
+                        paint,
                         &tiny_skia::Stroke {
                             width,
                             line_cap: if style.round {
@@ -154,7 +155,6 @@ impl Shape {
                             ..Default::default()
                         },
                         *transform,
-                        None,
                     );
                 } else {
                     surface.fill_path(path, &paint, FillRule::Winding, *transform, None);
@@ -162,6 +162,64 @@ impl Shape {
             }
         }
     }
+}
+
+/// Strokes `path`. The rasterizer puts what a line of up to a pixel covers beyond the left and top edges onto the first
+/// pixels inside them, so near those edges it draws with room beyond them.
+fn stroke_path(
+    surface: &mut Pixmap,
+    path: &Path,
+    paint: tiny_skia::Paint<'_>,
+    stroke: &tiny_skia::Stroke,
+    transform: Transform,
+) {
+    const ROOM: i32 = 2;
+    let (scale_x, scale_y) = transform.get_scale();
+    let bounds = path
+        .bounds()
+        .transform(transform)
+        .filter(|bounds| bounds.left() < 1.0 || bounds.top() < 1.0)
+        .filter(|_| stroke.width * scale_x.max(scale_y) <= 1.0);
+    let roomy = bounds.and_then(|bounds| {
+        let side = |end: f32, side: u32| (end.max(0.0).ceil() as u32).saturating_add(2).min(side);
+        Pixmap::new(
+            side(bounds.right(), surface.width()) + ROOM as u32,
+            side(bounds.bottom(), surface.height()) + ROOM as u32,
+        )
+    });
+    let Some(mut roomy) = roomy else {
+        surface.stroke_path(path, &paint, stroke, transform, None);
+        return;
+    };
+    let clears = paint.blend_mode == tiny_skia::BlendMode::Clear;
+    let paint = tiny_skia::Paint {
+        blend_mode: tiny_skia::BlendMode::SourceOver,
+        ..paint
+    };
+    let room = ROOM as f32;
+    roomy.stroke_path(
+        path,
+        &paint,
+        stroke,
+        transform.post_translate(room, room),
+        None,
+    );
+    let onto = tiny_skia::PixmapPaint {
+        blend_mode: if clears {
+            tiny_skia::BlendMode::DestinationOut
+        } else {
+            tiny_skia::BlendMode::SourceOver
+        },
+        ..Default::default()
+    };
+    surface.draw_pixmap(
+        -ROOM,
+        -ROOM,
+        roomy.as_ref(),
+        &onto,
+        Transform::identity(),
+        None,
+    );
 }
 
 struct Entry {
