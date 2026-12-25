@@ -156,7 +156,8 @@ impl Shape {
     };
 
     /// Resolves a shape into pixel radii and per-corner G2 parameters for a
-    /// given size.
+    /// given size. The two corners of a side are never longer together than the
+    /// shortest edge.
     pub fn resolve_for_size(self, size: PxSize) -> ResolvedShape {
         match self {
             Shape::RoundedRectangle {
@@ -169,6 +170,18 @@ impl Shape {
                 let (tr_r, tr_g2) = top_right.resolve(size);
                 let (br_r, br_g2) = bottom_right.resolve(size);
                 let (bl_r, bl_g2) = bottom_left.resolve(size);
+                let shortest = size.width.to_f32().min(size.height.to_f32());
+                // Two corners of one side share it: what they ask for beyond it is taken from both alike.
+                let shared = |top: f32, bottom: f32| {
+                    if top + bottom > shortest {
+                        let scale = shortest / (top + bottom);
+                        [top * scale, bottom * scale]
+                    } else {
+                        [top, bottom]
+                    }
+                };
+                let [tl_r, bl_r] = shared(tl_r, bl_r);
+                let [tr_r, br_r] = shared(tr_r, br_r);
 
                 ResolvedShape::Rounded {
                     corner_radii: [tl_r, tr_r, br_r, bl_r],
@@ -185,6 +198,23 @@ mod tests {
     use compost_ui::Px;
 
     use super::*;
+
+    #[test]
+    fn corners_of_one_side_share_the_shortest_edge() {
+        let corner = |radius| RoundedCorner::new(Dp(radius));
+        let shape = Shape::RoundedRectangle {
+            top_left: corner(30.0),
+            top_right: corner(18.0),
+            bottom_right: corner(0.0),
+            bottom_left: corner(10.0),
+        };
+        let ResolvedShape::Rounded { corner_radii, .. } =
+            shape.resolve_for_size(PxSize::new(Px(100), Px(20)))
+        else {
+            panic!("rounded");
+        };
+        assert_eq!(corner_radii, [15.0, 18.0, 0.0, 5.0]);
+    }
 
     #[test]
     fn relative_corners_follow_measured_bounds_and_clamp_after_interpolation() {
