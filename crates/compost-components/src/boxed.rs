@@ -626,4 +626,28 @@ mod tests {
         ui.run(|| at.set((0, 5)));
         ui.frame().node("shown").width(15);
     }
+    #[compost]
+    fn sized_by(size: compost_ui::CallbackWith<f64, Modifier>) {
+        boxed().modifier(size.call(10.0));
+    }
+
+    #[test]
+    fn what_asks_a_callback_as_it_is_built_is_built_again_when_the_callback_changes() {
+        let ui = UiTest::new().viewport(100, 100);
+        let times = ui.state(1.0);
+        let mut ui = ui.content(move || {
+            let times = times.get();
+            sized_by(move |size: f64| {
+                Modifier::new()
+                    .width(Dp(size * times))
+                    .semantics(SemanticsArgs {
+                        test_tag: Some("sized".into()),
+                        ..SemanticsArgs::default()
+                    })
+            });
+        });
+        ui.frame().node("sized").width(10);
+        ui.run(|| times.set(3.0));
+        ui.frame().node("sized").width(30);
+    }
 }

@@ -6,7 +6,7 @@
 //! subtrees.
 
 use compost_ui::{
-    AccessibilityActionHandler, AccessibilityNode, SemanticsModifierNode,
+    AccessibilityActionHandler, AccessibilityNode, Callback, SemanticsModifierNode,
     accesskit::{Action, Live, Role, Toggled},
     modifier::ModifierCapabilityExt as _,
 };
@@ -50,6 +50,8 @@ pub struct SemanticsArgs {
     pub modal: bool,
     /// Custom accessibility actions.
     pub actions: Vec<Action>,
+    /// What an assistive technology's click does, for a control that hears its presses itself.
+    pub on_click: Option<Callback>,
     /// Optional testing tag (mapped to the accessibility key).
     pub test_tag: Option<String>,
     /// Optional padding applied to semantic bounds.
@@ -121,6 +123,7 @@ impl Default for SemanticsArgs {
             hidden: false,
             modal: false,
             actions: Vec::new(),
+            on_click: None,
             test_tag: None,
             bounds_padding: None,
             merge_descendants: true,
@@ -147,7 +150,7 @@ impl SemanticsModifierNode for SemanticsModifierNodeImpl {
     fn apply(
         &self,
         accessibility: &mut AccessibilityNode,
-        _action_handler: &mut Option<AccessibilityActionHandler>,
+        action_handler: &mut Option<AccessibilityActionHandler>,
     ) {
         let SemanticsArgs {
             role,
@@ -167,6 +170,7 @@ impl SemanticsModifierNode for SemanticsModifierNodeImpl {
             hidden,
             modal,
             actions,
+            on_click,
             test_tag,
             bounds_padding,
             merge_descendants,
@@ -214,6 +218,19 @@ impl SemanticsModifierNode for SemanticsModifierNodeImpl {
             if !accessibility.actions.contains(action) {
                 accessibility.actions.push(*action);
             }
+        }
+        if let Some(on_click) = *on_click {
+            if !accessibility.actions.contains(&Action::Click) {
+                accessibility.actions.push(Action::Click);
+            }
+            let others = action_handler.take();
+            *action_handler = Some(Box::new(move |action| {
+                if action == Action::Click {
+                    on_click.call();
+                } else if let Some(others) = &others {
+                    others(action);
+                }
+            }));
         }
         say(&mut accessibility.key, test_tag);
         accessibility.merge_descendants = *merge_descendants;

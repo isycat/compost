@@ -1241,6 +1241,14 @@ pub(crate) fn track_render_slot_read_dependency(handle: FunctorHandle) {
     });
 }
 
+/// Components that called a callback while they were built, such as one that
+/// answers with a modifier, are built again once it may answer otherwise.
+fn invalidate_callback_readers(handle: FunctorHandle) {
+    if let Some(creator_instance_key) = current_replay_boundary_instance_key_from_scope() {
+        invalidate_render_slot_readers(handle, creator_instance_key);
+    }
+}
+
 fn invalidate_render_slot_readers(handle: FunctorHandle, creator_instance_key: u64) {
     with_execution_context(|context| {
         let dirty = context.build_dirty_instance_keys_stack.last();
@@ -3668,7 +3676,9 @@ where
     F: Fn() + 'static,
 {
     let (cell, handle) = remember_callback_cell();
-    cell.update(handler, |f| f);
+    if cell.update(handler, |f| f) {
+        invalidate_callback_readers(handle);
+    }
     handle
 }
 
@@ -3694,6 +3704,7 @@ pub(crate) fn invoke_callback_handle(handle: FunctorHandle) {
         crate::session::with_inactive_session(handle.session, || invoke_callback_handle(handle));
         return;
     }
+    track_render_slot_read_dependency(handle);
     let callback = load_functor_cell::<CallbackCell>(handle).shared();
     callback();
 }
@@ -3775,7 +3786,9 @@ fn callback_with_at<T: 'static, R: 'static>(
             TypeId::of::<()>(),
         )
     });
-    cell.update(handler, |f| f);
+    if cell.update(handler, |f| f) {
+        invalidate_callback_readers(handle);
+    }
     handle
 }
 
@@ -3793,6 +3806,7 @@ where
         })
         .expect("owned dialog callback parent is closed");
     }
+    track_render_slot_read_dependency(handle);
     let callback = load_functor_cell::<CallbackWithCell<T, R>>(handle).shared();
     callback(value)
 }

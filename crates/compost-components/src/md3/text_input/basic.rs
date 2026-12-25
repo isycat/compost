@@ -26,6 +26,24 @@ impl TextFieldLayout {
             .with(|editor| editor.with_drawn_text(|text, _| text.layout_runs().count()))
     }
 
+    /// Where a line begins, down the text.
+    pub fn line_top(self, line: usize) -> f32 {
+        self.line_edge(line, |top, _| top)
+    }
+
+    /// Where the line after a line begins, down the text.
+    pub fn line_bottom(self, line: usize) -> f32 {
+        self.line_edge(line, |top, height| top + height)
+    }
+
+    fn line_edge(self, line: usize, edge: impl FnOnce(f32, f32) -> f32) -> f32 {
+        self.0.with(|editor| {
+            editor.with_drawn_text(|text, _| {
+                (text.layout_runs().nth(line)).map_or(0.0, |run| edge(run.line_top, run.line_height))
+            })
+        })
+    }
+
     /// Where a line ends.
     pub fn line_right(self, line: usize) -> f32 {
         self.0.with(|editor| {
