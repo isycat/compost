@@ -17,9 +17,9 @@ path = "src/main.rs"
 # updates them with the packages they name.
 [package.metadata.compost.scaffold]
 compost-ui-build = "0.1.0"
-compost-ui-components = "0.2.0"
-compost-ui-foundation = "0.2.0"
-compost-ui = "0.2.0"
+compost-ui-components = "0.3.0"
+compost-ui-foundation = "0.3.0"
+compost-ui = "0.3.0"
 
 [dependencies]
 ansi-to-tui = { version = "9.0.0", default-features = false }

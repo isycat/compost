@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 0.3.0 of compost-ui, compost-ui-components, compost-ui-foundation, compost-ui-platform and compost-ui-i18n
+
+- **Breaking:** observers of a node's place and size, such as `on_layout_coordinates`, `on_globally_positioned` and `on_layout_size_changed`, report what lies inside the layout modifiers before them, as in Compose. After padding they leave that padding out. Put the observer first to hear of the whole node.
+- **Breaking:** `LazyListState::visible_items` leaves out items that have not been laid out yet.
+- Two corners of one side share the length of the shortest edge at most, so that a low shape with large corners is round and not pointed.
+- `ModifierExt::scrollable` scrolls a controller over a node whose content shows for itself where it is scrolled to.
+
 ### 0.2.0 of compost-ui, compost-ui-components, compost-ui-foundation, compost-ui-platform and compost-ui-i18n
 
 - **Breaking:** `CompostConfig::sample_count` is 4 unless set, so that clips and slanted shapes have smooth edges.
