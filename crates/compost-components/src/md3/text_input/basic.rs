@@ -58,6 +58,7 @@ impl TextFieldLayout {
                     y: Px::ZERO,
                     width: Px::ZERO,
                     height: Px::ZERO,
+                    ..RectDef::default()
                 }
             } else {
                 boxes.swap_remove(0)

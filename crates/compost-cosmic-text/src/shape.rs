@@ -3286,6 +3286,7 @@ impl ShapeLine {
                 max_ascent,
                 max_descent,
                 line_height_opt,
+                selection_top: 0.0,
                 glyphs,
                 decorations,
             });
@@ -3298,6 +3299,7 @@ impl ShapeLine {
                 max_ascent: 0.0,
                 max_descent: 0.0,
                 line_height_opt: self.metrics_opt.map(|x| x.line_height),
+                selection_top: 0.0,
                 glyphs: Vec::default(),
                 decorations: Vec::new(),
             });

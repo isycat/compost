@@ -838,7 +838,7 @@ impl ShapedText {
                 self.measure.last_baseline = top + baseline;
                 top += height;
                 index += 1;
-                Some((height, drawn))
+                Some((height, drawn, if empty { 0.0 } else { height - (ascent + descent) }))
             });
         }
         self.measure.size[1] = top.ceil() as u32;
@@ -1140,7 +1140,7 @@ impl TextData {
                 }
                 let height = (ascent + descent).round();
                 line_bottom.get_or_insert((height - descent + reach.min(descent)).floor());
-                Some((height, ascent))
+                Some((height, ascent, height - (ascent + descent)))
             });
         }
         let mut data = Self::from_buffer(text_buffer);

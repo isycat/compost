@@ -951,9 +951,7 @@ impl RenderGraph {
                             unsupported_shape_clip = true;
                             region.bounds()
                         }
-                        Command::AlphaMaskPush(crate::render::AlphaMask::Kept) => {
-                            clip.geometry.window_bounds().outward()
-                        }
+                        Command::AlphaMaskPush(crate::render::AlphaMask::Kept) => continue,
                         Command::AlphaMaskPush(crate::render::AlphaMask::Uniform(value)) => {
                             opacity *= value;
                             clip.geometry.window_bounds().outward()
@@ -1244,6 +1242,11 @@ pub(crate) fn layer_output_bounds(
         crate::render::AlphaMask::Blur { sigma_px } => {
             let sigma = device_sigma(sigma_px, geometry.local_to_window.scale());
             blur_bounds(geometry.window_bounds(), sigma).outward()
+        }
+        crate::render::AlphaMask::Kept => {
+            // It shows what is drawn beyond its node too.
+            const FAR: i32 = 1 << 20;
+            PxRect::new(Px(-FAR), Px(-FAR), Px(2 * FAR), Px(2 * FAR))
         }
         _ => geometry.window_bounds().outward(),
     }

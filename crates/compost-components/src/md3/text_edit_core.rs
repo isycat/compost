@@ -53,13 +53,46 @@ fn push_rect(fragment: &mut compost_ui::render::RenderFragment, rect: &RectDef, 
     }
 }
 
+/// The first pixel, the whole ones between, and the last pixel of a side, each with how much of them is covered.
+fn covered(start: Px, length: Px, bare_first: f32, bare_last: f32) -> [(Px, Px, f32); 3] {
+    if length.0 < 2 {
+        let part = (length, 1.0 - bare_first - bare_last);
+        return [
+            (start, part.0, part.1.max(0.0)),
+            (start, Px::ZERO, 0.0),
+            (start, Px::ZERO, 0.0),
+        ];
+    }
+    let first = Px(i32::from(bare_first > 0.0));
+    let last = Px(i32::from(bare_last > 0.0));
+    let end = start + length;
+    [
+        (start, first, 1.0 - bare_first),
+        (start + first, length - first - last, 1.0),
+        (end - last, last, 1.0 - bare_last),
+    ]
+}
+
 pub(super) fn push_highlight_rects(
     fragment: &mut compost_ui::render::RenderFragment,
     rects: &[RectDef],
     color: Color,
 ) {
     for rect in rects {
-        push_rect(fragment, rect, color);
+        let [left, top, right, bottom] = rect.bare;
+        let columns = covered(rect.x, rect.width, left, right);
+        for (y, height, down) in covered(rect.y, rect.height, top, bottom) {
+            for &(x, width, across) in &columns {
+                let part = RectDef {
+                    x,
+                    y,
+                    width,
+                    height,
+                    ..RectDef::default()
+                };
+                push_rect(fragment, &part, color.with_alpha(color.a * across * down));
+            }
+        }
     }
 }
 
@@ -459,7 +492,7 @@ fn extend_selection_range(origin: &Range<usize>, target: &Range<usize>) -> TextS
 }
 
 /// Selection highlight rectangle in pixels.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct RectDef {
     /// The x-coordinate (in pixels) of the rectangle's top-left corner.
     pub x: Px,
@@ -469,6 +502,8 @@ pub struct RectDef {
     pub width: Px,
     /// The height (in pixels) of the rectangle.
     pub height: Px,
+    /// How much of its outermost pixels stays bare on the left, top, right and bottom, each less than a whole one.
+    pub bare: [f32; 4],
 }
 
 /// Types of mouse clicks
@@ -1564,10 +1599,12 @@ impl TextLayoutState {
             ..
         } = input;
 
+        // Lines stand in the text as it is drawn, not in the buffer it is edited in.
+        let drawn = self.snapshot.text_data.as_ref();
         if let Some((display_editor, transformed_text)) =
             self.display_editor(cursor_offset, selection)
         {
-            let composition_rects = display_editor.with_buffer(|buffer| {
+            let composition_rects = with_drawn_buffer(&display_editor, drawn, |buffer| {
                 composition_range
                     .clone()
                     .map(|composition| {
@@ -1580,19 +1617,20 @@ impl TextLayoutState {
                     .unwrap_or_default()
             });
             return Some(DerivedLayoutGeometry {
-                selection_rects: compute_selection_rects(&display_editor),
+                selection_rects: compute_selection_rects(&display_editor, drawn),
                 composition_rects,
-                cursor_rect: editor_cursor_rect(&display_editor, style),
+                cursor_rect: editor_cursor_rect(&display_editor, drawn, style),
                 scroll_horizontal,
             });
         }
 
-        let composition_rects = raw_editor
-            .with_buffer(|buffer| compute_composition_rects_for_range(buffer, raw_composition));
+        let composition_rects = with_drawn_buffer(raw_editor, drawn, |buffer| {
+            compute_composition_rects_for_range(buffer, raw_composition)
+        });
         Some(DerivedLayoutGeometry {
-            selection_rects: compute_selection_rects(raw_editor),
+            selection_rects: compute_selection_rects(raw_editor, drawn),
             composition_rects,
-            cursor_rect: editor_cursor_rect(raw_editor, style),
+            cursor_rect: editor_cursor_rect(raw_editor, drawn, style),
             scroll_horizontal,
         })
     }
@@ -3501,7 +3539,18 @@ fn compute_selection_rects_for_range(
     compute_range_rects(buffer, selection_start, selection_end)
 }
 
-fn compute_selection_rects(editor: &glyphon::Editor) -> Vec<RectDef> {
+fn with_drawn_buffer<R>(
+    editor: &glyphon::Editor<'_>,
+    drawn: Option<&TextData>,
+    read: impl FnOnce(&glyphon::Buffer) -> R,
+) -> R {
+    match drawn {
+        Some(drawn) => read(drawn.selection_layout()),
+        None => editor.with_buffer(read),
+    }
+}
+
+fn compute_selection_rects(editor: &glyphon::Editor, drawn: Option<&TextData>) -> Vec<RectDef> {
     let selection = match editor.selection() {
         Selection::None => None,
         Selection::Normal(anchor) | Selection::Line(anchor) | Selection::Word(anchor) => {
@@ -3509,7 +3558,9 @@ fn compute_selection_rects(editor: &glyphon::Editor) -> Vec<RectDef> {
         }
     };
 
-    editor.with_buffer(|buffer| compute_selection_rects_for_range(buffer, selection))
+    with_drawn_buffer(editor, drawn, |buffer| {
+        compute_selection_rects_for_range(buffer, selection)
+    })
 }
 
 fn editor_cursor_offset(editor: &glyphon::Editor<'_>) -> usize {
@@ -3563,9 +3614,13 @@ pub(super) fn buffer_selection_rects(
     compute_range_rects(buffer, start, end)
 }
 
-fn editor_cursor_rect(editor: &glyphon::Editor<'_>, style: TextStyle) -> Option<RectDef> {
+fn editor_cursor_rect(
+    editor: &glyphon::Editor<'_>,
+    drawn: Option<&TextData>,
+    style: TextStyle,
+) -> Option<RectDef> {
     let cursor = editor.cursor();
-    editor.with_buffer(|buffer| {
+    with_drawn_buffer(editor, drawn, |buffer| {
         buffer.layout_runs().find_map(|run| {
             let x = run.cursor_position(&cursor)?;
             let width = cursor_width();
@@ -3586,6 +3641,7 @@ fn editor_cursor_rect(editor: &glyphon::Editor<'_>, style: TextStyle) -> Option<
                 y: Px::from_f32(run.line_top),
                 width,
                 height: Px::from_f32(height),
+                ..RectDef::default()
             })
         })
     })
@@ -3671,15 +3727,22 @@ fn compute_range_rects(
         if run.line_i < range_start.line || run.line_i > range_end.line {
             continue;
         }
-        let line_top = Px(run.line_top as i32);
-        let line_height = Px(run.line_height as i32);
-
         for (x, w) in run.highlight(range_start, range_end) {
+            // A hair over the edge of a pixel covers nothing of it.
+            let outward = |from: f32, to: f32| {
+                let (start, end) = ((from + 0.004).floor(), (to - 0.004).ceil());
+                let bare = [(from - start).max(0.0), (end - to).max(0.0)];
+                (Px(start as i32), Px((end - start) as i32), bare)
+            };
+            let (x, width, [left, right]) = outward(x, x + w);
+            let top = run.line_top + run.selection_top;
+            let (y, height, [above, below]) = outward(top, run.line_top + run.line_height);
             rects.push(RectDef {
-                x: Px(x as i32),
-                y: line_top,
-                width: Px(w as i32),
-                height: line_height,
+                x,
+                y,
+                width,
+                height,
+                bare: [left, above, right, below],
             });
         }
     }
@@ -3696,6 +3759,7 @@ fn composition_underline_rects(rects: Vec<RectDef>) -> Vec<RectDef> {
             let height = UNDERLINE_HEIGHT.min(rect.height.max(Px(1)));
             rect.y += rect.height - height;
             rect.height = height;
+            rect.bare = [rect.bare[0], 0.0, rect.bare[2], 0.0];
             rect
         })
         .collect()
@@ -3735,6 +3799,7 @@ fn rect_union(rects: &[RectDef]) -> Option<RectDef> {
             y: top,
             width: right - left,
             height: bottom - top,
+            ..RectDef::default()
         }
     }))
 }
@@ -3905,6 +3970,17 @@ fn clip_and_take_visible(rects: Vec<RectDef>, visible_x1: Px, visible_y1: Px) ->
                 let new_y = rect.y.max(visible_y0);
                 let new_x1 = rect_x1.min(visible_x1);
                 let new_y1 = rect_y1.min(visible_y1);
+                let cut = [
+                    new_x != rect.x,
+                    new_y != rect.y,
+                    new_x1 != rect_x1,
+                    new_y1 != rect_y1,
+                ];
+                for (bare, cut) in rect.bare.iter_mut().zip(cut) {
+                    if cut {
+                        *bare = 0.0;
+                    }
+                }
                 rect.x = new_x;
                 rect.y = new_y;
                 rect.width = (new_x1 - new_x).max(Px(0));
@@ -4084,7 +4160,9 @@ impl compost_ui::DrawModifierNode for TextEditDraw {
             text_color,
         ) = self.controller.with(|c| {
             let (blink_epoch, visible) = self.blink.get();
-            let cursor_visible = if focused {
+            let cursor_visible = if !c.current_selection_rects().is_empty() {
+                false
+            } else if focused {
                 blink_epoch != c.blink_epoch() || visible
             } else {
                 self.presentation_focused
@@ -4647,6 +4725,7 @@ mod tests {
                 y: Px(2),
                 width: Px(3),
                 height: Px(4),
+                ..RectDef::default()
             }],
             Vec::new(),
             Some(RectDef {
@@ -4654,6 +4733,7 @@ mod tests {
                 y: Px(6),
                 width: Px(1),
                 height: Px(7),
+                ..RectDef::default()
             }),
             None,
             ComputedData {
@@ -5898,18 +5978,21 @@ mod tests {
             y: compost_ui::Px(8),
             width: compost_ui::Px(20),
             height: compost_ui::Px(18),
+            ..super::RectDef::default()
         }];
         let composition_rects = vec![super::RectDef {
             x: compost_ui::Px(12),
             y: compost_ui::Px(10),
             width: compost_ui::Px(30),
             height: compost_ui::Px(2),
+            ..super::RectDef::default()
         }];
         let cursor_rect = Some(super::RectDef {
             x: compost_ui::Px(2),
             y: compost_ui::Px(8),
             width: compost_ui::Px(1),
             height: compost_ui::Px(18),
+            ..super::RectDef::default()
         });
 
         assert_eq!(
@@ -5926,12 +6009,14 @@ mod tests {
                 y: compost_ui::Px(8),
                 width: compost_ui::Px(20),
                 height: compost_ui::Px(18),
+                ..super::RectDef::default()
             },
             super::RectDef {
                 x: compost_ui::Px(30),
                 y: compost_ui::Px(8),
                 width: compost_ui::Px(10),
                 height: compost_ui::Px(18),
+                ..super::RectDef::default()
             },
         ];
 
@@ -5942,6 +6027,7 @@ mod tests {
                 y: compost_ui::Px(8),
                 width: compost_ui::Px(36),
                 height: compost_ui::Px(18),
+                ..super::RectDef::default()
             })
         );
     }

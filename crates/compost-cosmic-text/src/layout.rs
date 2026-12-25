@@ -148,6 +148,8 @@ pub struct LayoutLine {
     pub max_descent: f32,
     /// Maximum line height of any spans in line
     pub line_height_opt: Option<f32>,
+    /// How far below the top of the line a selection of it begins; it reaches to the bottom
+    pub selection_top: f32,
     /// Glyphs in line
     pub glyphs: Vec<LayoutGlyph>,
     /// Text decoration spans covering ranges of glyphs

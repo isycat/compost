@@ -850,12 +850,9 @@ fn fragment_bounds(
                 Command::Compute(_) => geometry.window_bounds().outward(),
                 Command::PlatformView(_) => geometry.window_bounds().outward(),
                 Command::KeepScene => geometry.window_bounds().outward(),
-                Command::AlphaMaskPush(crate::render::AlphaMask::Blur { sigma_px }) => {
-                    use crate::renderer::core::layer_blur::{blur_bounds, device_sigma};
-                    let sigma = device_sigma(*sigma_px, geometry.local_to_window.scale());
-                    blur_bounds(geometry.window_bounds(), sigma).outward()
+                Command::AlphaMaskPush(mask) => {
+                    crate::render_graph::layer_output_bounds(*mask, geometry)
                 }
-                Command::AlphaMaskPush(_) => geometry.window_bounds().outward(),
                 _ => return None,
             };
             bounds.intersection(&viewport)
