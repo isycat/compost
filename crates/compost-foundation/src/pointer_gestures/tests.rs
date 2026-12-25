@@ -535,13 +535,14 @@ fn stable_keys_keep_the_running_capture_while_state_reads_stay_live() {
 
 #[compost_ui::compost]
 fn double_tap_fixture(#[prop(skip_eq)] told: Rc<RefCell<Vec<&'static str>>>) {
-    let tell = |what: &'static str| {
-        let told = told.clone();
-        CallbackWith::new(move |_: PxPosition| told.borrow_mut().push(what))
-    };
+    let once = told.clone();
     let handlers = TapHandlers {
-        on_tap: Some(tell("once")),
-        on_double_tap: Some(tell("twice")),
+        on_tap: Some(CallbackWith::new(move |_: PxPosition| {
+            once.borrow_mut().push("once");
+        })),
+        on_double_tap: Some(CallbackWith::new(move |_: PxPosition| {
+            told.borrow_mut().push("twice");
+        })),
     };
     let taps =
         Modifier::new()

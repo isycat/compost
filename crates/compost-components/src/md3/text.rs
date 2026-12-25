@@ -31,10 +31,10 @@ use crate::{
     },
 };
 
-pub use crate::pipelines::text::pipeline::{
-    TextAlign, TextLineHeightTrim, read_font_system, write_font_system,
+pub use crate::pipelines::text::{
+    pipeline::{TextAlign, TextLineHeightTrim, read_font_system, write_font_system},
+    spans::{TextSpan, TextSpanStyle},
 };
-pub use crate::pipelines::text::spans::{TextSpan, TextSpanStyle};
 
 /// A glyph shadow with an offset and Gaussian standard deviation in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]

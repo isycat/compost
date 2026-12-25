@@ -36,7 +36,7 @@ fn style(size: f64, height: f64, weight: u16, tracking: f64) -> TextStyle {
         font_family: None,
         italic: false,
         font_features: None,
-        italic: false,
+        stroke: None,
     }
 }
 

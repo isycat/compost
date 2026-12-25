@@ -2,8 +2,9 @@
 
 use compost_ui::{Dp, State, remember_saveable};
 
-use super::LazyListController;
 use crate::md3::scrollable::{ScrollState, ScrollableController};
+
+use super::LazyListController;
 
 /// An item of a lazy list of which some shows.
 #[derive(Clone, Copy, Debug, PartialEq)]

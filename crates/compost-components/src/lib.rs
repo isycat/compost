@@ -78,6 +78,7 @@ pub mod pos_misc;
 pub mod res;
 pub mod row;
 pub mod spacer;
+pub mod text_style;
 
 #[cfg(test)]
 mod test_utils;

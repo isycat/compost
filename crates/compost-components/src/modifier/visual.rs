@@ -417,51 +417,53 @@ mod tests {
         assert_eq!(pixel(16, 16), [0, 0, 255, 255]);
     }
 
+    #[compost]
+    fn faded() {
+        boxed()
+            .modifier(
+                Modifier::new()
+                    .size(Dp(41.0), Dp(33.0))
+                    .alpha(0.5)
+                    .clip_shape(Shape::rounded_rectangle(Dp(12.0)))
+                    .background(Color::BLUE),
+            )
+            .children(|| {
+                boxed().modifier(
+                    Modifier::new()
+                        .size(Dp(20.0), Dp(20.0))
+                        .offset(Dp(10.0), Dp(6.0))
+                        .alpha(0.5)
+                        .clip_shape(Shape::Ellipse)
+                        .background(Color::RED),
+                );
+                boxed().modifier(
+                    Modifier::new()
+                        .size(Dp(9.5), Dp(8.5))
+                        .offset(Dp(30.0), Dp(20.0))
+                        .draw_behind(|scope: crate::canvas::DrawScope| {
+                            let size = [scope.width - 0.5, scope.height - 0.5];
+                            scope.draw_round_rect([0.25; 2], size, 2.0, Color::GREEN);
+                        }),
+                );
+                crate::md3::text::text("Ag").color(Color::BLACK);
+            });
+    }
+
+    #[compost]
+    fn placed(x: i32, y: i32, alpha: f32) {
+        boxed()
+            .modifier(
+                Modifier::new()
+                    .offset(Dp(f64::from(x)), Dp(f64::from(y)))
+                    .size(Dp(60.0), Dp(50.0))
+                    .alpha(alpha),
+            )
+            .children(|| faded());
+    }
+
     #[test]
     #[ignore = "requires a GPU adapter"]
     fn faded_groups_look_the_same_wherever_they_stand_and_whatever_they_are_nested_in() {
-        #[compost]
-        fn faded() {
-            boxed()
-                .modifier(
-                    Modifier::new()
-                        .size(Dp(41.0), Dp(33.0))
-                        .alpha(0.5)
-                        .clip_shape(Shape::rounded_rectangle(Dp(12.0)))
-                        .background(Color::BLUE),
-                )
-                .children(|| {
-                    boxed().modifier(
-                        Modifier::new()
-                            .size(Dp(20.0), Dp(20.0))
-                            .offset(Dp(10.0), Dp(6.0))
-                            .alpha(0.5)
-                            .clip_shape(Shape::Ellipse)
-                            .background(Color::RED),
-                    );
-                    boxed().modifier(
-                        Modifier::new()
-                            .size(Dp(9.5), Dp(8.5))
-                            .offset(Dp(30.0), Dp(20.0))
-                            .draw_behind(|scope: crate::canvas::DrawScope| {
-                                let size = [scope.width - 0.5, scope.height - 0.5];
-                                scope.draw_round_rect([0.25; 2], size, 2.0, Color::GREEN);
-                            }),
-                    );
-                    crate::md3::text::text("Ag").color(Color::BLACK);
-                });
-        }
-        #[compost]
-        fn placed(x: i32, y: i32, alpha: f32) {
-            boxed()
-                .modifier(
-                    Modifier::new()
-                        .offset(Dp(f64::from(x)), Dp(f64::from(y)))
-                        .size(Dp(60.0), Dp(50.0))
-                        .alpha(alpha),
-                )
-                .children(|| faded());
-        }
         let mut ui = UiTest::new()
             .viewport(200, 160)
             .samples(4)

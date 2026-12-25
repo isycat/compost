@@ -70,6 +70,9 @@ const KEY_PATH: &str = "compost_ui::runtime::key";
 const LAYOUT_PATH: &str = "compost_ui::layout::layout";
 const GROUP_PATH: &str = "compost_ui::layout::group";
 const POPUP_PATH: &str = "compost_ui::popup::popup";
+const ANIMATION_VALUE_PATH_PREFIX: &str = "compost_components::animation::value::";
+const INFINITE_TRANSITION_TYPE_PATH: &str =
+    "compost_components::animation::value::InfiniteTransition";
 const PUBLIC_KEY_PATH: &str = "compost_ui::key";
 const RUNTIME_MODULE_PATH_PREFIX: &str = "compost_ui::runtime::";
 const RENDER_SLOT_NEW_PATH: &str = "compost_ui::prop::RenderSlot::new";
@@ -920,10 +923,11 @@ impl<'db> CallAnalyzer<'db> {
 
     // A Compost-only API runs only in Compost contexts, so its own body is one.
     fn is_runtime_api_function(&self, function: &ast::Fn) -> bool {
-        self.is_free_function(function)
-            && self.sema.to_fn_def(function).is_some_and(|def| {
-                Self::runtime_api_for_canonical_path(&self.function_path(def)).is_some()
-            })
+        self.sema.to_fn_def(function).is_some_and(|def| {
+            self.is_method_of_type(def, INFINITE_TRANSITION_TYPE_PATH)
+                || self.is_free_function(function)
+                    && Self::runtime_api_for_canonical_path(&self.function_path(def)).is_some()
+        })
     }
 
     fn is_free_function(&self, function: &ast::Fn) -> bool {
@@ -1019,6 +1023,15 @@ impl<'db> CallAnalyzer<'db> {
             LAYOUT_PATH => Some(CompostRuntimeApi::Layout),
             GROUP_PATH => Some(CompostRuntimeApi::Group),
             POPUP_PATH => Some(CompostRuntimeApi::Popup),
+            path if path
+                .strip_prefix(ANIMATION_VALUE_PATH_PREFIX)
+                .is_some_and(|name| {
+                    name == "remember_animatable"
+                        || name.starts_with("animate_") && name.ends_with("_as_state")
+                }) =>
+            {
+                Some(CompostRuntimeApi::Animation)
+            }
             path => {
                 let name = path.rsplit("::").next().unwrap_or(path);
                 if path.starts_with(RUNTIME_MODULE_PATH_PREFIX) && is_internal_runtime_name(name) {
@@ -1045,6 +1058,9 @@ impl<'db> CallAnalyzer<'db> {
 
         let name = function.name(self.db).as_str().to_string();
         match name.as_str() {
+            "animate_float" if self.is_method_of_type(function, INFINITE_TRANSITION_TYPE_PATH) => {
+                Some(CompostRuntimeApi::Animation)
+            }
             "new" if self.is_entry_point_method(function) => Some(CompostRuntimeApi::EntryPointNew),
             "new" if self.is_method_of_type(function, CALLBACK_TYPE_PATH) => {
                 Some(CompostRuntimeApi::CallbackNew)
@@ -2318,6 +2334,36 @@ pub fn helper() {
     }
 
     #[test]
+    fn remembered_animations_require_a_compost_context() {
+        let diagnostics = diagnostics_for(
+            r#"
+use compost_components::animation::{
+    AnimationSpec, animate_float_as_state, remember_animatable, remember_infinite_transition,
+};
+
+#[compost_ui::compost]
+pub fn screen() {
+    remember_animatable(0.0_f32);
+    animate_float_as_state(1.0, AnimationSpec::default());
+    remember_infinite_transition().animate_float(0.0, 1.0, AnimationSpec::default());
+}
+
+pub fn helper() {
+    remember_animatable(0.0_f32);
+    animate_float_as_state(1.0, AnimationSpec::default());
+    remember_infinite_transition().animate_float(0.0, 1.0, AnimationSpec::default());
+}
+"#,
+        );
+        assert_eq!(
+            count_containing(&diagnostics, "(animation)"),
+            3,
+            "{diagnostics:?}"
+        );
+        assert_eq!(diagnostics.len(), 3, "{diagnostics:?}");
+    }
+
+    #[test]
     fn user_functions_named_like_runtime_apis_remain_plain() {
         let diagnostics = diagnostics_for(
             r#"
@@ -3076,7 +3122,7 @@ pub trait ModifierExt {}
             };
             let components_dependency = if source.contains("use compost_components::") {
                 format!(
-                    "compost-components = {{ path = \"{}\" }}\n",
+                    "compost-components = {{ package = \"compost-ui-components\", path = \"{}\" }}\n",
                     toml_path(&compost_components_path)
                 )
             } else {

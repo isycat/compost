@@ -14,7 +14,7 @@ pub trait ComputeCommand: DynClone + Downcast + Send + Sync {
     /// Whether it reads the scene as [`RenderFragment::keep_scene`] last kept it, and
     /// not as it stands where the command is drawn.
     ///
-    /// [`RenderFragment::keep_scene`]: crate::RenderFragment::keep_scene
+    /// [`RenderFragment::keep_scene`]: crate::render::RenderFragment::keep_scene
     fn reads_kept_scene(&self) -> bool {
         false
     }

@@ -16,15 +16,17 @@ use tiny_skia::{
     Stroke, Transform,
 };
 
-use crate::md3::theme::TextStyle;
-use crate::pipelines::text::{
-    command::TextConstraint,
-    font_metrics::LineFaces,
-    pipeline::{
-        TextData, TextFormat, TextLineLimit, TextMeasureInfo, color_to_glyphon, font_revision,
-        shaping_fonts, shared_leading,
+use crate::{
+    pipelines::text::{
+        command::TextConstraint,
+        font_metrics::LineFaces,
+        pipeline::{
+            TextData, TextFormat, TextLineLimit, TextMeasureInfo, color_to_glyphon, font_revision,
+            shaping_fonts, shared_leading,
+        },
+        spans::{self, TextSpan},
     },
-    spans::{self, TextSpan},
+    text_style::TextStyle,
 };
 
 /// Retains recently measured canvas paragraphs for reuse across paints.

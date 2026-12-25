@@ -688,7 +688,7 @@ fn a_node_that_only_watches_focus_hears_of_the_focus_below_it() {
 
     let mut targets = Vec::new();
     let seen = SeenFocus::default();
-    let mut ui = UiTest::new();
+    let ui = UiTest::new();
     ui.run(|| targets.extend((0..3).map(|_| FocusRequester::new())));
     let groups = [vec![targets[0], targets[1]], vec![targets[2]]];
     let watching = seen.clone();

@@ -2,15 +2,32 @@
 
 ## Unreleased
 
+### 0.2.0 of compost-ui, compost-ui-components, compost-ui-foundation, compost-ui-platform and compost-ui-i18n
+
 - **Breaking:** `CompostConfig::sample_count` is 4 unless set, so that clips and slanted shapes have smooth edges.
 - **Breaking:** `FileDrag::files` holds `DraggedFile`s, which a browser gives without a path. `LayoutCoordinates` and `TextStyle` have new fields.
 - **Breaking:** compute filters get the scene in the encoding of `GraphicsDevice::scene_blend_space`, so blurs average encoded color as Compose does. `AlphaMask` has a new `Kept` variant, and `viewport_end_offset` tells the offered room.
+- **Breaking:** `FocusProperties`, `SemanticsArgs`, `TextSpanStyle` and `TextInputProps` have new fields: `keeps_focus`, `on_click`, `font_family` and `leave_on_submit`. Parent coordinates in `LayoutCoordinates` count from inside what the parent scrolls or moves.
+- **Breaking:** a focus callback on a node that takes no focus itself hears of the focus nearest below it.
+- A focus group can keep the focus while it has it, as an open dialog does.
+- A component that called a `Callback` while it was built is built again when that callback changes.
+- What a node draws beyond itself shows even where the node is out of sight or has no size.
+- Lines, outlines and shapes between two pixels cover their exact share of each, and a letter wider than its room is drawn whole.
+- A page that is left ends its work and keeps its saveable state.
 - Basic text fields whose caller holds the value, with undo, transformations that style what is typed, and styled spans.
 - Scroll, list and grid states that tell what shows and can be scrolled, bringing nodes into view, and edge fades.
 - Canvases draw past their node, take painters, outlined letters and slanted drawing, and keep text sharp at any place.
 - Key and focus handling closer to Compose: key events by modifier, focus groups with exits, and focus on every press.
 - File drops, backdrop blur, outer shadows, gradients with transparency, graphics layers, animated values, and gestures for several touches and double taps.
 - Text wraps, truncates and falls back to other fonts where Compose does.
+
+### 0.2.0 of compost-ui-cosmic-text and compost-ui-glyphon, 0.31.1 of compost-winit
+
+- **Breaking:** cosmic-text's `ShapeGlyph` has a `space`, `LayoutLine` and `LayoutRun` have a `selection_top`, glyphon's `RectDef` can be `bare`, and winit tells of files moved over a window by `HoveredFileMoved`.
+- Lines break and part as Compose breaks them, font axes can be set, and color emoji are scaled to their exact size.
+
+### Import
+
 - Imported the native Rust UI framework and pinned source dependencies documented in [UPSTREAM.md](UPSTREAM.md).
 - Established Compost package identities, the `#[compost]` macro, the `cargo compost` CLI and Material 3 as the default design system.
 - Added local-source scaffolding through `cargo compost new --framework-path`.

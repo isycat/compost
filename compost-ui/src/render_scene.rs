@@ -83,7 +83,7 @@ pub enum AlphaMask {
     /// Composites an isolated target through its draw geometry.
     #[doc(hidden)]
     Transformed,
-    /// Draws the layer as it is. What [`keep_scene`](crate::RenderFragment::keep_scene) keeps in it
+    /// Draws the layer as it is. What [`keep_scene`](crate::render::RenderFragment::keep_scene) keeps in it
     /// is this layer alone, clear where it is. It costs nothing while nothing reads that.
     Kept,
     /// Applies the same opacity throughout the layer.
