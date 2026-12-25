@@ -970,6 +970,7 @@ pub(crate) fn apply_scroll_modifier(
     controller: State<ScrollableController>,
     vertical: bool,
     horizontal: bool,
+    moves_content: bool,
 ) -> Modifier {
     if !(vertical || horizontal) {
         return base;
@@ -979,6 +980,7 @@ pub(crate) fn apply_scroll_modifier(
         controller,
         vertical,
         horizontal,
+        moves_content,
     })
 }
 
@@ -986,6 +988,7 @@ struct ScrollBuild {
     controller: State<ScrollableController>,
     vertical: bool,
     horizontal: bool,
+    moves_content: bool,
 }
 
 impl BuildModifierNode for ScrollBuild {
@@ -994,6 +997,7 @@ impl BuildModifierNode for ScrollBuild {
             controller,
             vertical,
             horizontal,
+            moves_content,
         } = *self;
         synchronize_scroll_density(controller);
 
@@ -1030,16 +1034,17 @@ impl BuildModifierNode for ScrollBuild {
         });
         let modifier =
             apply_scrollable_focus_reveal_modifier(modifier, controller, vertical, horizontal);
-        Some(
+        let clipped = if moves_content {
+            modifier.clip_to_bounds()
+        } else {
             modifier
-                .clip_to_bounds()
-                .push_layout(ScrollLayoutModifierNode {
-                    controller,
-                    vertical,
-                    horizontal,
-                    apply_child_offset: true,
-                }),
-        )
+        };
+        Some(clipped.push_layout(ScrollLayoutModifierNode {
+            controller,
+            vertical,
+            horizontal,
+            apply_child_offset: moves_content,
+        }))
     }
 }
 
