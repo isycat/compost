@@ -175,7 +175,12 @@ impl MaskLayer {
                 encoded_target,
             )
         });
+        let mut ramp = [[0.0; 2]; 6];
         let (stops, opacity) = match self.mask {
+            crate::render::AlphaMask::VerticalRamp(points) => {
+                ramp = points;
+                ([-1.0, 1.0], 1.0)
+            }
             crate::render::AlphaMask::Vertical(stops) => (stops, 1.0),
             crate::render::AlphaMask::Uniform(opacity) => ([0.0, 1.0], opacity),
             crate::render::AlphaMask::Blur { .. } | crate::render::AlphaMask::Transformed => {
@@ -255,6 +260,10 @@ impl MaskLayer {
             sample_offset[0],
             sample_offset[1],
         ];
+        let uniform: Vec<f32> = uniform
+            .into_iter()
+            .chain(ramp.into_iter().flatten())
+            .collect();
         let uniform =
             graphics.frame_buffer(wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&uniform));
         let (binding, offset) = uniform.dynamic_binding();

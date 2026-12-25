@@ -26,12 +26,14 @@ use crate::{
     pipelines::text::{
         command::{TextCommand, TextConstraint},
         pipeline::{TextData, TextFormat, TextLineLimit, TextMeasureInfo},
+        spans,
     },
 };
 
 pub use crate::pipelines::text::pipeline::{
     TextAlign, TextLineHeightTrim, read_font_system, write_font_system,
 };
+pub use crate::pipelines::text::spans::{TextSpan, TextSpanStyle};
 
 /// A glyph shadow with an offset and Gaussian standard deviation in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,11 +64,13 @@ pub enum TextOverflow {
     Clip,
     /// Shape an ellipsis at the end of the last available line.
     Ellipsis,
+    /// Shape an ellipsis in the middle, so both ends of a path or a file's name stay.
+    MiddleEllipsis,
 }
 
 /// # text
 ///
-/// Renders a block of text with a single, uniform style.
+/// Renders a block of text in one style, or with parts of it styled by `spans`.
 ///
 /// ## Usage
 ///
@@ -76,6 +80,7 @@ pub enum TextOverflow {
 /// ## Parameters
 ///
 /// - `content` — required text content to display.
+/// - `spans` — optional styles over parts of the content, by UTF-8 byte range.
 /// - `modifier` — modifier chain applied to the text node; caller semantics
 ///   remain intact. The default label is the content and the default role is a
 ///   label, unless supplied by the modifier.
@@ -114,6 +119,7 @@ pub enum TextOverflow {
 #[compost]
 pub fn text(
     #[prop(into)] content: TextContent,
+    spans: Option<Vec<TextSpan>>,
     modifier: Option<Modifier>,
     color: Option<Color>,
     style: Option<TextStyle>,
@@ -190,10 +196,12 @@ pub fn text(
     };
     compost_ui::layout::layout(TextLayout {
         text: content,
+        spans: spans.map_or_else(|| Arc::from([]), Arc::from),
         single_line: single_line.unwrap_or(false),
         line_limit: TextLineLimit {
             max_lines: max_lines.map(|lines| lines.max(1)),
-            ellipsis: overflow.map(|mode| mode == TextOverflow::Ellipsis),
+            ellipsis: overflow.map(|mode| mode != TextOverflow::Clip),
+            middle: overflow == Some(TextOverflow::MiddleEllipsis),
         },
         style: TextStyle {
             font_size: size,
@@ -245,6 +253,7 @@ impl SemanticsModifierNode for TextSemantics {
 #[derive(Clone)]
 struct TextLayout {
     text: Arc<str>,
+    spans: Arc<[TextSpan]>,
     single_line: bool,
     line_limit: TextLineLimit,
     style: TextStyle,
@@ -280,13 +289,15 @@ impl TextLayout {
             .filter(|cached| {
                 cached.fonts == fonts
                     && cached.data.matches_text(&self.text, format)
+                    && *cached.data.spans() == self.spans
                     && cached.constraint.single_line == constraint.single_line
             })
             .and_then(|cached| cached.intrinsic_width);
         if self.text_align.is_some() && constraint.max_width != Some(min_width.to_f32()) {
             let natural = *intrinsic_width.get_or_insert_with(|| {
-                TextData::shape_prepared(
+                TextData::shape_spans(
                     self.text.clone(),
+                    self.spans.clone(),
                     Color::WHITE,
                     format,
                     TextConstraint {
@@ -305,6 +316,7 @@ impl TextLayout {
             Some(cached)
                 if cached.fonts == fonts
                     && cached.data.matches_text(&self.text, format)
+                    && *cached.data.spans() == self.spans
                     && cached.line_limit == self.line_limit
                     && cached.constraint.single_line == constraint.single_line =>
             {
@@ -325,8 +337,9 @@ impl TextLayout {
                     intrinsic_width,
                     constraint: constraint.clone(),
                     line_limit: self.line_limit,
-                    data: TextData::shape_prepared(
+                    data: TextData::shape_spans(
                         self.text.clone(),
+                        self.spans.clone(),
                         Color::WHITE,
                         format,
                         constraint,
@@ -354,6 +367,7 @@ impl TextLayout {
 impl compost_ui::LayoutPolicy for TextLayout {
     fn measure_eq(&self, other: &Self) -> bool {
         self.text == other.text
+            && self.spans == other.spans
             && self.style == other.style
             && self.single_line == other.single_line
             && self.line_limit == other.line_limit
@@ -377,9 +391,15 @@ impl compost_ui::LayoutPolicy for TextLayout {
             },
             input.parent_constraint().width().min,
         );
+        let mut width = Px::from(info.size[0]);
+        if input.is_min_intrinsic_width()
+            && let Some(cached) = &*self.shaped.lock()
+        {
+            width = Px::from_f32(cached.data.widest_unbroken());
+        }
 
         Ok(LayoutResult::new(ComputedData {
-            width: input.parent_constraint().width().clamp(info.size[0].into()),
+            width: input.parent_constraint().width().clamp(width),
             height: input
                 .parent_constraint()
                 .height()
@@ -436,6 +456,12 @@ impl compost_ui::DrawModifierNode for TextDraw {
         if let Some(size) = input.metadata_mut().computed_data() {
             drawable.data.set_paragraph_viewport(size);
         }
+        let painted = Arc::clone(drawable.data.spans());
+        spans::draw_backgrounds(
+            input.metadata_mut().fragment_mut(),
+            drawable.data.selection_layout(),
+            &painted,
+        );
         if let Some((span, colors)) = self.selection
             && let Some(range) = span.range()
         {
@@ -475,6 +501,12 @@ impl compost_ui::DrawModifierNode for TextDraw {
                 }
             }
         }
+        spans::draw_underlines(
+            input.metadata_mut().fragment_mut(),
+            drawable.data.selection_layout(),
+            &painted,
+            self.color,
+        );
         input
             .metadata_mut()
             .fragment_mut()
@@ -549,6 +581,7 @@ mod tests {
             style.font_family = Some("Pending fallback test");
             let layout = TextLayout {
                 text: Arc::from("Fallback remains visible"),
+                spans: Arc::from([]),
                 single_line: false,
                 line_limit: TextLineLimit::default(),
                 style,

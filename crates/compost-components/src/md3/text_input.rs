@@ -287,6 +287,8 @@ pub(crate) struct TextInputProps {
     /// Text does not wrap and scrolls horizontally.
     pub single_line: bool,
     pub show_scrollbar: bool,
+    /// Whether a press outside the field leaves it.
+    pub leave_on_press_outside: bool,
     /// Optional transform applied to text changes before on_change.
     pub input_transform: Option<CallbackWith<String, String>>,
     /// Optional transform applied only for display.
@@ -334,6 +336,7 @@ impl Default for TextInputProps {
             style: None,
             single_line: false,
             show_scrollbar: false,
+            leave_on_press_outside: true,
             input_transform: None,
             display_transform: None,
             controller: None,
@@ -375,7 +378,8 @@ impl TextInputBuilder {
 /// - `on_value_change` — reports the applied text, selection, and IME composing range after user edits.
 /// - `on_change` — returns the text to keep after an edit. Return the proposed
 ///   text unchanged to accept it. Without a callback, edits produce empty text.
-/// - `on_submit` — called when the user submits a single-line field.
+/// - `on_submit` — called when the user submits a single-line field. Without it the
+///   Enter key goes on to what the field stands in.
 /// - `min_width` — optional minimum width.
 /// - `min_height` — optional minimum height.
 /// - `background_color` — optional background color.
@@ -405,6 +409,8 @@ impl TextInputBuilder {
 ///   selection state.
 /// - `show_scrollbar` — reserve space for a draggable scrollbar, shown only
 ///   on overflow: horizontal for single-line input, vertical otherwise.
+/// - `leave_on_press_outside` — whether a press outside the field takes the focus
+///   from it, as it does by default.
 ///
 /// ## Examples
 /// ```rust
@@ -451,13 +457,14 @@ pub fn text_input(
     style: Option<TextStyle>,
     single_line: Option<bool>,
     show_scrollbar: Option<bool>,
+    leave_on_press_outside: Option<bool>,
     input_transform: Option<CallbackWith<String, String>>,
     display_transform: Option<DisplayTransform>,
     controller: Option<State<TextInputController>>,
 ) {
     let theme = use_context::<MaterialTheme>()
-        .expect("MaterialTheme must be provided")
-        .get();
+        .map(|theme| theme.get())
+        .unwrap_or_default();
     let scheme = theme.color_scheme;
     let props_default = TextInputProps::default();
     let enabled = enabled.unwrap_or(true);
@@ -533,6 +540,7 @@ pub fn text_input(
         }),
         single_line,
         show_scrollbar: show_scrollbar.unwrap_or(false),
+        leave_on_press_outside: leave_on_press_outside.unwrap_or(true),
         input_transform,
         display_transform,
         controller,
@@ -566,7 +574,7 @@ pub fn text_input(
                 compost_ui::FocusProperties::new()
                     .can_focus(editor_args.enabled)
                     .can_request_focus(editor_args.enabled)
-                    .clear_on_pointer_outside(true),
+                    .clear_on_pointer_outside(editor_args.leave_on_press_outside),
             ),
         editor_args.clone(),
         controller,
@@ -634,7 +642,7 @@ fn text_input_editor(props: TextInputProps) {
                     compost_ui::FocusProperties::new()
                         .can_focus(editor_args.enabled)
                         .can_request_focus(editor_args.enabled)
-                        .clear_on_pointer_outside(true),
+                        .clear_on_pointer_outside(editor_args.leave_on_press_outside),
                 ),
         ),
         editor_args.clone(),
@@ -1203,8 +1211,8 @@ fn handle_text_input_keyboard(
     let is_ctrl = input.key_modifiers.control_key() || input.key_modifiers.super_key();
     let is_shift = input.key_modifiers.shift_key();
     let mut all_actions = Vec::new();
-    let mut should_block_keyboard = false;
-    for key_event in input.keyboard_events.iter().cloned() {
+    let mut unused = Vec::new();
+    for key_event in input.keyboard_events.drain(..) {
         if key_event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) {
             if key_event.state.is_pressed() {
                 let composing = controller.with(|c| c.composition().is_some());
@@ -1214,7 +1222,8 @@ fn handle_text_input_keyboard(
                 if !composing {
                     controller.with(|c| *c.focus_handler()).clear_focus();
                 }
-                should_block_keyboard = true;
+            } else {
+                unused.push(key_event);
             }
             continue;
         }
@@ -1222,14 +1231,20 @@ fn handle_text_input_keyboard(
             single_line_key_behavior(args.single_line, key_event.state, &key_event.logical_key)
         {
             match behavior {
+                // With nothing to submit to, the key is for what the field stands in.
+                SingleLineKeyBehavior::Submit
+                    if args.on_submit == Callback::noop()
+                        && controller.with(|c| c.composition().is_none()) =>
+                {
+                    unused.push(key_event);
+                }
                 SingleLineKeyBehavior::Submit => {
                     if !key_event.repeat && controller.with(|c| c.composition().is_none()) {
                         controller.with(|c| *c.focus_handler()).clear_focus();
                         args.on_submit.call();
                     }
-                    should_block_keyboard = true;
                 }
-                SingleLineKeyBehavior::Propagate => {}
+                SingleLineKeyBehavior::Propagate => unused.push(key_event),
             }
             continue;
         }
@@ -1237,7 +1252,6 @@ fn handle_text_input_keyboard(
         if let Some(behavior) =
             clipboard_shortcut_for_key(is_ctrl, is_shift, key_event.state, &key_event.logical_key)
         {
-            should_block_keyboard = true;
             #[cfg(not(target_family = "wasm"))]
             match behavior {
                 ClipboardShortcutBehavior::Copy => {
@@ -1268,7 +1282,6 @@ fn handle_text_input_keyboard(
         if let Some(motion) =
             deletion_motion_for_key(is_ctrl, key_event.state, &key_event.logical_key)
         {
-            should_block_keyboard = true;
             if !args.read_only {
                 controller.with_mut(|s| {
                     s.delete_motion_with_pipeline(motion, *on_change, *input_transform);
@@ -1277,7 +1290,6 @@ fn handle_text_input_keyboard(
             continue;
         }
 
-        should_block_keyboard = true;
         let shortcut = if let winit::keyboard::Key::Character(s) = &key_event.logical_key {
             if is_ctrl && key_event.state == winit::event::ElementState::Pressed {
                 Some(s.to_lowercase())
@@ -1318,6 +1330,10 @@ fn handle_text_input_keyboard(
             _ => {}
         }
 
+        if !edits_or_moves(&key_event, is_ctrl) {
+            unused.push(key_event);
+            continue;
+        }
         controller.with_mut(|s| {
             if let Some(actions) = s.map_key_event_to_action(key_event, input.key_modifiers) {
                 all_actions.extend(actions);
@@ -1340,9 +1356,33 @@ fn handle_text_input_keyboard(
             .update(current_ime_request(args, controller, computed_data));
     }
 
-    if should_block_keyboard {
-        input.block_keyboard();
-    }
+    *input.keyboard_events = unused;
+}
+
+/// Whether an editor has a use for the key; what it has none for is left to whatever holds the editor.
+fn edits_or_moves(event: &compost_ui::KeyboardEvent, is_ctrl: bool) -> bool {
+    use winit::keyboard::{Key, NamedKey};
+    event.state.is_pressed()
+        && match &event.logical_key {
+            Key::Character(_) => !is_ctrl,
+            Key::Named(key) => matches!(
+                key,
+                NamedKey::Backspace
+                    | NamedKey::Delete
+                    | NamedKey::Enter
+                    | NamedKey::Tab
+                    | NamedKey::Space
+                    | NamedKey::ArrowLeft
+                    | NamedKey::ArrowRight
+                    | NamedKey::ArrowUp
+                    | NamedKey::ArrowDown
+                    | NamedKey::PageUp
+                    | NamedKey::PageDown
+                    | NamedKey::Home
+                    | NamedKey::End
+            ),
+            _ => false,
+        }
 }
 
 fn handle_text_input_ime(

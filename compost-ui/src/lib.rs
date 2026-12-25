@@ -60,6 +60,7 @@ pub mod dp;
 pub mod entry_point;
 pub mod entry_registry;
 mod execution_context;
+mod file_drag;
 pub mod focus;
 mod gap_buffer;
 pub mod geometry;
@@ -126,6 +127,7 @@ pub use crate::{
     dp::Dp,
     entry_point::EntryPoint,
     entry_registry::{CompostPackage, EntryRegistry},
+    file_drag::{FileDrag, FileDragStep, FileDropModifierExt},
     focus::{
         FocusDirection, FocusGroupNode, FocusProperties, FocusRequester, FocusRestorationTarget,
         FocusScopeNode, FocusState, FocusTraversalPolicy, FocusTraversalStrategy,

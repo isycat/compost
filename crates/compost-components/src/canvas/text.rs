@@ -10,6 +10,7 @@ use tiny_skia::{
     ColorU8, FillRule, FilterQuality, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Transform,
 };
 
+use crate::md3::theme::TextStyle;
 use crate::pipelines::text::{
     command::TextConstraint,
     font_metrics::LineFaces,
@@ -33,9 +34,22 @@ struct MeasurementCache {
 impl TextMeasurer {
     /// Shapes text at the active density and reuses measurements while its fonts are current.
     pub fn measure(&self, text: &str, size: Dp, weight: u16) -> Rc<MeasuredText> {
+        self.measure_format(
+            text,
+            size,
+            TextFormat::new(size, size, weight, Dp::ZERO, None),
+        )
+    }
+
+    /// Shapes text in a style at the active density, using its fonts' natural line heights, and reuses measurements
+    /// while the fonts are current.
+    pub fn measure_style(&self, text: &str, style: TextStyle) -> Rc<MeasuredText> {
+        self.measure_format(text, style.font_size, natural_format(style))
+    }
+
+    fn measure_format(&self, text: &str, size: Dp, format: TextFormat) -> Rc<MeasuredText> {
         let session = RuntimeSession::current().expect("canvas text requires an active UI session");
         let fonts = (session.identity(), font_revision());
-        let format = TextFormat::new(size, size, weight, Dp::ZERO, None);
         let mut cache = self.cache.borrow_mut();
         if cache.fonts != Some(fonts) {
             cache.paragraphs.clear();
@@ -59,6 +73,13 @@ impl TextMeasurer {
         cache.paragraphs.push_front(Rc::clone(&entry));
         entry
     }
+}
+
+fn natural_format(style: TextStyle) -> TextFormat {
+    TextFormat::from(TextStyle {
+        line_height: Some(style.font_size),
+        ..style
+    })
 }
 
 /// Text shaped using the session fonts and density.
@@ -86,6 +107,11 @@ impl MeasuredText {
             size,
             TextFormat::new(size, size, weight, Dp::ZERO, None),
         )
+    }
+
+    /// Shapes an unconstrained paragraph in a style, using its fonts' natural line heights.
+    pub fn with_style(text: &str, style: TextStyle) -> Self {
+        Self::with_format(text, style.font_size, natural_format(style))
     }
 
     fn with_format(text: &str, size: Dp, format: TextFormat) -> Self {

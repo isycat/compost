@@ -175,6 +175,21 @@ pub(crate) fn flush_pending_globally_positioned_callbacks() {
     CompostRuntime::with_mut(|runtime| runtime.component_tree.focus_owner_mut().finish_layout());
 }
 
+/// What a parent asks of its content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChildQuery {
+    /// A measurement whose result can be placed.
+    Measure,
+    /// The natural size, with nothing particular asked of either axis.
+    Natural,
+    /// The least height the content needs at a width.
+    MinHeight,
+    /// The least width the content needs, its text broken wherever it may be.
+    MinWidth,
+    /// The width the content takes where nothing limits it.
+    MaxWidth,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct LayoutContext<'a> {
     pub consumed_insets: &'a Cell<crate::Insets>,
@@ -182,8 +197,7 @@ pub(crate) struct LayoutContext<'a> {
     snapshots: *mut LayoutSnapshotMap,
     dirty_paths: Option<&'a HashMap<NodeId, DirtyLayoutPath>>,
     diagnostics: *mut LayoutDiagnosticsCollector,
-    pub intrinsic: bool,
-    pub min_intrinsic_height: bool,
+    pub query: ChildQuery,
     constraint_slots: Option<&'a RefCell<ConstraintSlots>>,
 }
 
@@ -365,8 +379,7 @@ impl LayoutContext<'_> {
             snapshots,
             dirty_paths: Some(dirty_paths),
             diagnostics,
-            intrinsic: false,
-            min_intrinsic_height: false,
+            query: ChildQuery::Measure,
             constraint_slots: Some(constraint_slots),
         }
     }
@@ -376,7 +389,7 @@ impl LayoutContext<'_> {
         snapshots: &'a mut LayoutSnapshotMap,
         diagnostics: &'a mut LayoutDiagnosticsCollector,
         parent: Option<&'a LayoutContext<'_>>,
-        min_intrinsic_height: bool,
+        query: ChildQuery,
     ) -> LayoutContext<'a> {
         LayoutContext {
             consumed_insets,
@@ -384,8 +397,7 @@ impl LayoutContext<'_> {
             snapshots,
             dirty_paths: None,
             diagnostics: parent.map_or(diagnostics, |parent| parent.diagnostics),
-            intrinsic: true,
-            min_intrinsic_height,
+            query,
             constraint_slots: None,
         }
     }
@@ -1862,6 +1874,107 @@ impl ComponentTree {
         self.profiler_nodes_cache.values().cloned().collect()
     }
 
+    /// Tells the targets of [`crate::file_drag`] what became of the files over the window since the last frame.
+    fn dispatch_file_drag(&mut self) {
+        use crate::file_drag::{FileDragFrame, FileDragStep};
+
+        let host = crate::file_drag::window_file_drag();
+        let Some(frame) = host.begin() else { return };
+        let FileDragFrame {
+            mut session,
+            position,
+            dropped,
+            ends,
+        } = frame;
+        let targets: Vec<_> = (self.node_ids_by_instance_key.iter())
+            .filter(|(_, id)| {
+                self.tree.get(**id).is_some_and(|node| {
+                    let mut actions = node.get().modifier.ordered_actions();
+                    node.get().role == NodeRole::Layout
+                        && actions.any(|action| matches!(action, OrderedModifierAction::FileDrop(_)))
+                })
+            })
+            .map(|(key, id)| (*key, *id))
+            .collect();
+        let files = session.files.clone();
+        for &(key, id) in &targets {
+            if session.knowing.insert(key) {
+                self.tell_file_target(id, FileDragStep::Started, &files);
+            }
+        }
+        let find = |key: Option<u64>| {
+            let key = key?;
+            targets.iter().find(|target| target.0 == key).copied()
+        };
+        let under = self
+            .pointer_index
+            .hit_path(&self.tree, &self.metadatas, position)
+            .into_iter()
+            .rev()
+            .find_map(|id| targets.iter().find(|target| target.1 == id).copied());
+        if session.over != under.map(|target| target.0) {
+            if let Some((_, id)) = find(session.over) {
+                self.tell_file_target(id, FileDragStep::Exited, &files);
+            }
+            if let Some((_, id)) = under {
+                self.tell_file_target(id, FileDragStep::Entered, &files);
+            }
+            session.over = under.map(|target| target.0);
+            session.last = None;
+        }
+        if let (Some((_, id)), Some(position)) = (under, position) {
+            let local = resolve_node_input_context(&self.tree, &self.metadatas, id)
+                .map_or(position, |context| {
+                    context.local_to_window.inverse_point(position)
+                });
+            if session.last != Some(position) {
+                session.last = Some(position);
+                self.tell_file_target(id, FileDragStep::Moved(local), &files);
+            }
+            if let Some(dropped) = &dropped {
+                self.tell_file_target(id, FileDragStep::Dropped(local), dropped);
+            }
+        }
+        if !ends {
+            host.keep(session);
+            return;
+        }
+        for (key, id) in targets {
+            if session.knowing.contains(&key) {
+                self.tell_file_target(id, FileDragStep::Ended, &files);
+            }
+        }
+    }
+
+    fn tell_file_target(
+        &mut self,
+        node_id: NodeId,
+        step: crate::file_drag::FileDragStep,
+        files: &std::rc::Rc<[std::path::PathBuf]>,
+    ) {
+        let Some(context) = resolve_node_input_context(&self.tree, &self.metadatas, node_id) else {
+            return;
+        };
+        let node = self.tree.get(node_id).expect("file target").get();
+        let boundary = nearest_replay_boundary_instance_key(node_id, &self.tree);
+        let _node = push_current_node_with_instance_logic_id(
+            node_id,
+            context.instance_logic_id,
+            context.fn_name,
+        );
+        let _instance = push_current_component_instance_key(boundary);
+        let _phase = push_phase(RuntimePhase::Input);
+        let _focus = bind_focus_owner(&mut self.focus_owner);
+        for action in node.modifier.ordered_actions() {
+            if let OrderedModifierAction::FileDrop(target) = action {
+                target.on_file_drag(crate::file_drag::FileDrag {
+                    step,
+                    files: files.clone(),
+                });
+            }
+        }
+    }
+
     fn dispatch_pointer_input(
         &mut self,
         root_node: indextree::NodeId,
@@ -1963,22 +2076,27 @@ impl ComponentTree {
             && !self.pointer_index.has_pending_dispatch()
             && self.stationary_pointer == next_pointer;
         self.stationary_pointer = next_pointer;
-        window_requests.cursor_icon = path
-            .into_iter()
-            .rev()
-            .find_map(|id| {
-                let node = self.tree.get(id)?.get();
+        let mut icon = None;
+        for id in path {
+            let hovered = self.tree.get(id).and_then(|node| {
                 let metadata = self.metadatas.get(&id)?;
                 resolve_node_hover_cursor_icon(
-                    node,
+                    node.get(),
                     metadata.base_abs_position?,
                     metadata.computed_data?,
                     final_position?,
                     metadata.local_to_window.unwrap_or_default(),
                     metadata.input_transforms.as_deref(),
                 )
-            })
-            .unwrap_or_default();
+            });
+            if let Some((own, overrides)) = hovered {
+                icon = Some(own);
+                if overrides {
+                    break;
+                }
+            }
+        }
+        window_requests.cursor_icon = icon.unwrap_or_default();
         if skip_stable_dispatch {
             return window_requests;
         }
@@ -2985,6 +3103,7 @@ impl ComponentTree {
                     &mut cursor_position,
                     modifiers,
                 );
+                self.dispatch_file_drag();
                 self.defer_popup_positions(popup_phase.deferred);
                 diagnostics_snapshot.geometry_nodes_visited = self.metadatas.geometry_visits;
                 diagnostics_snapshot.pointer_nodes_updated = self.pointer_work.0;
@@ -3087,6 +3206,7 @@ impl ComponentTree {
             &mut cursor_position,
             modifiers,
         );
+        self.dispatch_file_drag();
         self.defer_popup_positions(popup_phase.deferred);
         #[cfg(any(
             target_os = "android",
@@ -3566,6 +3686,7 @@ fn bounds_hit_path(
         matches!(
             action,
             OrderedModifierAction::Cursor(_)
+                | OrderedModifierAction::FileDrop(_)
                 | OrderedModifierAction::PointerPreviewInput(_)
                 | OrderedModifierAction::PointerInput(_)
                 | OrderedModifierAction::PointerFinalInput(_)
@@ -3614,6 +3735,7 @@ fn node_handles_pointer_at_position(
                 }
             }
             OrderedModifierAction::Cursor(_)
+            | OrderedModifierAction::FileDrop(_)
             | OrderedModifierAction::PointerPreviewInput(_)
             | OrderedModifierAction::PointerInput(_)
             | OrderedModifierAction::PointerFinalInput(_) => {
@@ -3635,7 +3757,7 @@ fn resolve_node_hover_cursor_icon(
     position: PxPosition,
     transform: crate::LocalToWindow,
     transforms: Option<&node::InputTransforms>,
-) -> Option<winit::window::CursorIcon> {
+) -> Option<(winit::window::CursorIcon, bool)> {
     let mut current_abs_pos = base_abs_pos;
     let size = PxSize::new(size.width, size.height);
     let mut resolved = None;
@@ -3657,7 +3779,11 @@ fn resolve_node_hover_cursor_icon(
             OrderedModifierAction::Cursor(cursor) => {
                 let local = transform.at(current_abs_pos).inverse_point(position);
                 if crate::FloatRect::from_position_size(PxPosition::ZERO, size).contains(local) {
-                    resolved = Some(cursor.cursor_icon());
+                    let overrides = cursor.overrides_descendants();
+                    resolved = Some((cursor.cursor_icon(), overrides));
+                    if overrides {
+                        break;
+                    }
                 }
             }
             _ => {}

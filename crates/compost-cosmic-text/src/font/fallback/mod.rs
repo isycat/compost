@@ -197,6 +197,8 @@ pub struct FontFallbackIter<'a> {
     default_i: usize,
     scripts: &'a [Script],
     word: &'a str,
+    /// The next of the common families to try for its colour emoji, before all others.
+    emoji_i: usize,
     script_i: (usize, usize),
     common_i: usize,
     other_i: usize,
@@ -217,6 +219,11 @@ impl<'a> FontFallbackIter<'a> {
             .fallbacks
             .extend(font_system.dyn_fallback.as_ref(), scripts);
         font_system.monospace_fallbacks_buffer.clear();
+        let emoji_i = if word.chars().any(shows_as_emoji) {
+            0
+        } else {
+            usize::MAX
+        };
         Self {
             font_system,
             font_match_keys,
@@ -224,6 +231,7 @@ impl<'a> FontFallbackIter<'a> {
             default_i: 0,
             scripts,
             word,
+            emoji_i,
             script_i: (0, 0),
             common_i: 0,
             other_i: 0,
@@ -429,6 +437,21 @@ impl<'a> FontFallbackIter<'a> {
             }
         }
 
+        // Many a text font has some emoji too, without colour and unlike the rest.
+        while let Some(family) = fallbacks.common_fallback().get(self.emoji_i) {
+            self.emoji_i += 1;
+            if !family.contains("Emoji") {
+                continue;
+            }
+            for m_key in self.font_match_keys {
+                if self.face_contains_family(m_key.id, family) {
+                    if let Some(font) = self.font_system.get_font(m_key.id, self.ideal_weight) {
+                        return Some(font);
+                    }
+                }
+            }
+        }
+
         while self.script_i.0 < self.scripts.len() {
             let script = self.scripts[self.script_i.0];
 
@@ -498,5 +521,55 @@ impl Iterator for FontFallbackIter<'_> {
         let item = self.next_item(&fallbacks);
         mem::swap(&mut fallbacks, &mut self.font_system.fallbacks);
         item
+    }
+}
+
+/// Whether `c` is shown as an emoji unless its text asks otherwise (`Emoji_Presentation` in Unicode's data).
+fn shows_as_emoji(c: char) -> bool {
+    EMOJI
+        .binary_search_by(|&(first, last)| {
+            if last < c {
+                core::cmp::Ordering::Less
+            } else if first > c {
+                core::cmp::Ordering::Greater
+            } else {
+                core::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
+}
+
+#[rustfmt::skip]
+const EMOJI: &[(char, char)] = &[
+    ('\u{231A}', '\u{231B}'), ('\u{23E9}', '\u{23EC}'), ('\u{23F0}', '\u{23F0}'), ('\u{23F3}', '\u{23F3}'),
+    ('\u{25FD}', '\u{25FE}'), ('\u{2614}', '\u{2615}'), ('\u{2648}', '\u{2653}'), ('\u{267F}', '\u{267F}'),
+    ('\u{2693}', '\u{2693}'), ('\u{26A1}', '\u{26A1}'), ('\u{26AA}', '\u{26AB}'), ('\u{26BD}', '\u{26BE}'),
+    ('\u{26C4}', '\u{26C5}'), ('\u{26CE}', '\u{26CE}'), ('\u{26D4}', '\u{26D4}'), ('\u{26EA}', '\u{26EA}'),
+    ('\u{26F2}', '\u{26F3}'), ('\u{26F5}', '\u{26F5}'), ('\u{26FA}', '\u{26FA}'), ('\u{26FD}', '\u{26FD}'),
+    ('\u{2705}', '\u{2705}'), ('\u{270A}', '\u{270B}'), ('\u{2728}', '\u{2728}'), ('\u{274C}', '\u{274C}'),
+    ('\u{274E}', '\u{274E}'), ('\u{2753}', '\u{2755}'), ('\u{2757}', '\u{2757}'), ('\u{2795}', '\u{2797}'),
+    ('\u{27B0}', '\u{27B0}'), ('\u{27BF}', '\u{27BF}'), ('\u{2B1B}', '\u{2B1C}'), ('\u{2B50}', '\u{2B50}'),
+    ('\u{2B55}', '\u{2B55}'), ('\u{1F004}', '\u{1F004}'), ('\u{1F0CF}', '\u{1F0CF}'), ('\u{1F18E}', '\u{1F18E}'),
+    ('\u{1F191}', '\u{1F19A}'), ('\u{1F1E6}', '\u{1F1FF}'), ('\u{1F201}', '\u{1F201}'), ('\u{1F21A}', '\u{1F21A}'),
+    ('\u{1F22F}', '\u{1F22F}'), ('\u{1F232}', '\u{1F236}'), ('\u{1F238}', '\u{1F23A}'), ('\u{1F250}', '\u{1F251}'),
+    ('\u{1F300}', '\u{1F320}'), ('\u{1F32D}', '\u{1F335}'), ('\u{1F337}', '\u{1F37C}'), ('\u{1F37E}', '\u{1F393}'),
+    ('\u{1F3A0}', '\u{1F3CA}'), ('\u{1F3CF}', '\u{1F3D3}'), ('\u{1F3E0}', '\u{1F3F0}'), ('\u{1F3F4}', '\u{1F3F4}'),
+    ('\u{1F3F8}', '\u{1F43E}'), ('\u{1F440}', '\u{1F440}'), ('\u{1F442}', '\u{1F4FC}'), ('\u{1F4FF}', '\u{1F53D}'),
+    ('\u{1F54B}', '\u{1F54E}'), ('\u{1F550}', '\u{1F567}'), ('\u{1F57A}', '\u{1F57A}'), ('\u{1F595}', '\u{1F596}'),
+    ('\u{1F5A4}', '\u{1F5A4}'), ('\u{1F5FB}', '\u{1F64F}'), ('\u{1F680}', '\u{1F6C5}'), ('\u{1F6CC}', '\u{1F6CC}'),
+    ('\u{1F6D0}', '\u{1F6D2}'), ('\u{1F6D5}', '\u{1F6D7}'), ('\u{1F6DC}', '\u{1F6DF}'), ('\u{1F6EB}', '\u{1F6EC}'),
+    ('\u{1F6F4}', '\u{1F6FC}'), ('\u{1F7E0}', '\u{1F7EB}'), ('\u{1F7F0}', '\u{1F7F0}'), ('\u{1F90C}', '\u{1F93A}'),
+    ('\u{1F93C}', '\u{1F945}'), ('\u{1F947}', '\u{1F9FF}'), ('\u{1FA70}', '\u{1FAFF}'),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emoji_are_told_from_the_signs_beside_them() {
+        assert!(EMOJI.windows(2).all(|two| two[0].1 < two[1].0));
+        assert!("😞😐🙂😄🤔🇬⚡".chars().all(shows_as_emoji));
+        assert!(!"a1→✓♥☺ ".chars().any(shows_as_emoji));
     }
 }

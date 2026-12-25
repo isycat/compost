@@ -597,6 +597,16 @@ impl FocusRequester {
         with_focus_owner(|owner| owner.is_requester_focus_visible(self.id))
     }
 
+    /// Returns whether this target, or anything focusable within it, has focus and
+    /// should display a keyboard focus indicator.
+    ///
+    /// Bind the requester to a focus group to ask about everything in it. Read this
+    /// during component composition.
+    pub fn is_focus_visible_within(&self) -> bool {
+        track_focus_requester_read_dependency(self.id);
+        with_focus_owner(|owner| owner.is_requester_focus_visible_within(self.id))
+    }
+
     /// Returns `true` when this node has captured focus.
     pub fn is_captured(&self) -> bool {
         self.state().is_captured()
@@ -1264,13 +1274,18 @@ impl FocusOwner {
                 attachment.host_replay_boundary_key,
             );
         }
-        if let Some(requesters) = self.requesters_by_handle.get(&active) {
-            for requester in requesters {
-                for reader in focus_requester_read_subscribers(*requester) {
-                    record_replay_boundary_invalidation_for_instance_key(reader);
-                }
+        for (requester, handle) in &self.requester_bindings {
+            if !self.state_of(*handle).has_focus() {
+                continue;
+            }
+            for reader in focus_requester_read_subscribers(*requester) {
+                record_replay_boundary_invalidation_for_instance_key(reader);
             }
         }
+    }
+
+    pub(crate) fn is_requester_focus_visible_within(&self, id: FocusRequesterId) -> bool {
+        self.owner_focused && self.focus_visible && self.state_of_requester(id).has_focus()
     }
 
     pub(crate) fn is_requester_focus_visible(&self, id: FocusRequesterId) -> bool {

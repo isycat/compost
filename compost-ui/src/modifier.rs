@@ -47,6 +47,7 @@ use crate::{
     FocusProperties, FocusRequester, FocusScopeNode, FocusState, FocusTraversalPolicy, ImeInput,
     KeyboardInput, MeasurementError, PointerInput, PxPosition,
     clipboard::ClipboardInputModifierNode,
+    file_drag::FileDropModifierNode,
     focus::{FocusDirection, FocusNode, FocusRevealRequest},
     layout::{
         LayoutInput, LayoutResult, MeasureScope, PlacementResult, PlacementScope, RenderInput,
@@ -72,6 +73,19 @@ pub trait LayoutModifierChild {
         &mut self,
         width: Option<crate::Px>,
     ) -> Result<crate::Px, MeasurementError>;
+
+    /// Queries the width the content takes where nothing limits it, without measuring
+    /// for placement.
+    fn max_intrinsic_width(
+        &mut self,
+        height: Option<crate::Px>,
+    ) -> Result<crate::Px, MeasurementError> {
+        let constraint = Constraint::new(
+            crate::AxisConstraint::NONE,
+            crate::AxisConstraint::new(crate::Px::ZERO, height),
+        );
+        Ok(self.measure(&constraint)?.width)
+    }
 
     /// Places the wrapped content at the provided relative position.
     fn place(&mut self, position: PxPosition);
@@ -433,6 +447,11 @@ pub trait CursorModifierNode: Any {
     /// Returns the cursor icon that should be used when the pointer hovers this
     /// node.
     fn cursor_icon(&self) -> CursorIcon;
+
+    /// Whether this icon stands in for the ones of everything within this node.
+    fn overrides_descendants(&self) -> bool {
+        false
+    }
 }
 
 /// A node-local keyboard input modifier.
@@ -693,6 +712,7 @@ enum ModifierAction {
     BuildOwner(Modifier),
     Semantics(NodeRef<dyn SemanticsModifierNode>),
     Cursor(NodeRef<dyn CursorModifierNode>),
+    FileDrop(NodeRef<dyn FileDropModifierNode>),
     PointerPreviewInput(NodeRef<dyn PointerInputModifierNode>),
     PointerInput(NodeRef<dyn PointerInputModifierNode>),
     PointerFinalInput(NodeRef<dyn PointerInputModifierNode>),
@@ -716,6 +736,7 @@ impl ModifierAction {
             Self::Build(_) => ActionKinds::BUILD,
             Self::Semantics(_) => ActionKinds::SEMANTICS,
             Self::Cursor(_)
+            | Self::FileDrop(_)
             | Self::PointerPreviewInput(_)
             | Self::PointerInput(_)
             | Self::PointerFinalInput(_) => ActionKinds::POINTER,
@@ -775,6 +796,7 @@ pub(crate) enum OrderedModifierAction<'a> {
     Draw(&'a dyn DrawModifierNode),
     ParentData,
     Cursor(&'a dyn CursorModifierNode),
+    FileDrop(&'a dyn FileDropModifierNode),
     PointerPreviewInput(&'a dyn PointerInputModifierNode),
     PointerInput(&'a dyn PointerInputModifierNode),
     PointerFinalInput(&'a dyn PointerInputModifierNode),
@@ -886,6 +908,13 @@ pub trait FocusModifierExt {
 pub trait CursorModifierExt {
     /// Sets the cursor icon used while the pointer hovers this node.
     fn hover_cursor_icon(self, icon: CursorIcon) -> Modifier;
+
+    /// Sets the cursor icon used while the pointer hovers this node or anything
+    /// within it, whatever icons those set themselves.
+    ///
+    /// Use it for a mode that owns the pointer, such as scrolling by the middle
+    /// button. The outermost overriding icon wins.
+    fn override_cursor_icon(self, icon: CursorIcon) -> Modifier;
 }
 
 impl Modifier {
@@ -1076,6 +1105,17 @@ impl Modifier {
             node,
             |node| node as &dyn CursorModifierNode,
             ModifierAction::Cursor,
+        )
+    }
+
+    pub(crate) fn push_file_drop<N>(self, node: N) -> Self
+    where
+        N: FileDropModifierNode,
+    {
+        self.push_node(
+            node,
+            |node| node as &dyn FileDropModifierNode,
+            ModifierAction::FileDrop,
         )
     }
 
@@ -1410,6 +1450,7 @@ impl Modifier {
                 ModifierAction::Draw(node) => OrderedModifierAction::Draw(node.as_ref()),
                 ModifierAction::ParentData(_) => OrderedModifierAction::ParentData,
                 ModifierAction::Cursor(node) => OrderedModifierAction::Cursor(node.as_ref()),
+                ModifierAction::FileDrop(node) => OrderedModifierAction::FileDrop(node.as_ref()),
                 ModifierAction::PointerPreviewInput(node) => {
                     OrderedModifierAction::PointerPreviewInput(node.as_ref())
                 }
@@ -1841,17 +1882,32 @@ impl ModifierCapabilityExt for Modifier {
 #[derive(Clone, Copy)]
 struct StaticCursorModifierNode {
     icon: CursorIcon,
+    overrides: bool,
 }
 
 impl CursorModifierNode for StaticCursorModifierNode {
     fn cursor_icon(&self) -> CursorIcon {
         self.icon
     }
+
+    fn overrides_descendants(&self) -> bool {
+        self.overrides
+    }
 }
 
 impl CursorModifierExt for Modifier {
     fn hover_cursor_icon(self, icon: CursorIcon) -> Modifier {
-        self.push_cursor(StaticCursorModifierNode { icon })
+        self.push_cursor(StaticCursorModifierNode {
+            icon,
+            overrides: false,
+        })
+    }
+
+    fn override_cursor_icon(self, icon: CursorIcon) -> Modifier {
+        self.push_cursor(StaticCursorModifierNode {
+            icon,
+            overrides: true,
+        })
     }
 }
 
@@ -1993,6 +2049,9 @@ fn modifier_action_eq(lhs: &ModifierAction, rhs: &ModifierAction) -> bool {
             NodeRef::ptr_eq(lhs, rhs)
         }
         (ModifierAction::Cursor(lhs), ModifierAction::Cursor(rhs)) => NodeRef::ptr_eq(lhs, rhs),
+        (ModifierAction::FileDrop(lhs), ModifierAction::FileDrop(rhs)) => {
+            NodeRef::ptr_eq(lhs, rhs)
+        }
         (ModifierAction::PointerPreviewInput(lhs), ModifierAction::PointerPreviewInput(rhs)) => {
             NodeRef::ptr_eq(lhs, rhs)
         }
@@ -2049,6 +2108,7 @@ fn hash_modifier_action<H: Hasher>(action: &ModifierAction, state: &mut H) {
         ModifierAction::Build(node) => hash_rc(node, state),
         ModifierAction::Semantics(node) => hash_rc(node, state),
         ModifierAction::Cursor(node) => hash_rc(node, state),
+        ModifierAction::FileDrop(node) => hash_rc(node, state),
         ModifierAction::PointerPreviewInput(node) => hash_rc(node, state),
         ModifierAction::PointerInput(node) => hash_rc(node, state),
         ModifierAction::PointerFinalInput(node) => hash_rc(node, state),

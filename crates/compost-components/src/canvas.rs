@@ -3,8 +3,8 @@
 use std::{cell::RefCell, rc::Rc};
 
 use compost_ui::{
-    CallbackWith, Color, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
-    compost, modifier::ModifierCapabilityExt as _,
+    CallbackWith, Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier,
+    Px, PxPosition, PxSize, compost, modifier::ModifierCapabilityExt as _,
 };
 use tiny_skia::{FilterQuality, Path, PathBuilder, Pixmap, PixmapPaint, Transform};
 
@@ -31,7 +31,120 @@ pub struct CanvasBitmap(Rc<Pixmap>);
 pub struct CanvasPaint {
     color: Color,
     stroke: Option<f32>,
+    round: bool,
+    dash: Option<[f32; 2]>,
     clear: bool,
+}
+
+/// Lines and curves in local pixel coordinates, for [`DrawScope::draw_path`].
+#[derive(Clone, Default)]
+pub struct CanvasPath(PathBuilder);
+
+impl CanvasPath {
+    /// Creates an empty path.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Starts a new contour at a point.
+    pub fn move_to(&mut self, point: [f32; 2]) -> &mut Self {
+        self.0.move_to(point[0], point[1]);
+        self
+    }
+
+    /// Adds a straight line to a point.
+    pub fn line_to(&mut self, point: [f32; 2]) -> &mut Self {
+        self.0.line_to(point[0], point[1]);
+        self
+    }
+
+    /// Adds a quadratic curve with one control point.
+    pub fn quadratic_to(&mut self, control: [f32; 2], end: [f32; 2]) -> &mut Self {
+        self.0.quad_to(control[0], control[1], end[0], end[1]);
+        self
+    }
+
+    /// Adds a cubic curve with two control points.
+    pub fn cubic_to(&mut self, first: [f32; 2], second: [f32; 2], end: [f32; 2]) -> &mut Self {
+        self.0
+            .cubic_to(first[0], first[1], second[0], second[1], end[0], end[1]);
+        self
+    }
+
+    /// Closes the current contour.
+    pub fn close(&mut self) -> &mut Self {
+        self.0.close();
+        self
+    }
+
+    /// Reads the path data of an SVG, as its `d` attribute has it. `None` where nothing in it can be drawn.
+    pub fn from_svg_data(data: &str) -> Option<Self> {
+        let quoted = data.replace('&', "&amp;").replace('"', "&quot;");
+        let quoted = quoted.replace('<', "&lt;");
+        // The outline keeps lines without an area.
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><path fill="none" stroke="black" d="{quoted}"/></svg>"#
+        );
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()?;
+        let [usvg::Node::Path(path)] = tree.root().children() else {
+            return None;
+        };
+        let mut read = Self::new();
+        for segment in path.data().segments() {
+            use usvg::tiny_skia_path::PathSegment;
+            match segment {
+                PathSegment::MoveTo(to) => read.move_to([to.x, to.y]),
+                PathSegment::LineTo(to) => read.line_to([to.x, to.y]),
+                PathSegment::QuadTo(by, to) => read.quadratic_to([by.x, by.y], [to.x, to.y]),
+                PathSegment::CubicTo(a, b, to) => {
+                    read.cubic_to([a.x, a.y], [b.x, b.y], [to.x, to.y])
+                }
+                PathSegment::Close => read.close(),
+            };
+        }
+        Some(read)
+    }
+
+    /// Adds a rectangle with the given corner radii, which go clockwise from the top left. The outline, and so its
+    /// dashes, begins at the foot of the left side and goes up.
+    pub fn add_round_rect(
+        &mut self,
+        origin: [f32; 2],
+        size: [f32; 2],
+        radii: [f32; 4],
+    ) -> &mut Self {
+        let [left, top] = origin;
+        let [right, bottom] = [left + size[0], top + size[1]];
+        let most = (size[0].min(size[1]) * 0.5).max(0.0);
+        let [tl, tr, br, bl] = radii.map(|radius| radius.clamp(0.0, most));
+        let bend = 1.0 - 0.552_284_8;
+        self.move_to([left, bottom - bl])
+            .line_to([left, top + tl])
+            .cubic_to(
+                [left, top + tl * bend],
+                [left + tl * bend, top],
+                [left + tl, top],
+            )
+            .line_to([right - tr, top])
+            .cubic_to(
+                [right - tr * bend, top],
+                [right, top + tr * bend],
+                [right, top + tr],
+            )
+            .line_to([right, bottom - br])
+            .cubic_to(
+                [right, bottom - br * bend],
+                [right - br * bend, bottom],
+                [right - br, bottom],
+            )
+            .line_to([left + bl, bottom])
+            .cubic_to(
+                [left + bl * bend, bottom],
+                [left, bottom - bl * bend],
+                [left, bottom - bl],
+            )
+            .close()
+    }
 }
 
 impl CanvasPaint {
@@ -40,8 +153,22 @@ impl CanvasPaint {
         Self {
             color,
             stroke: Some(width),
+            round: false,
+            dash: None,
             clear: false,
         }
+    }
+
+    /// Rounds the ends and corners of an outline.
+    pub fn rounded(mut self) -> Self {
+        self.round = true;
+        self
+    }
+
+    /// Breaks an outline into dashes, with the lengths of a dash and of a gap in local pixels.
+    pub fn dashed(mut self, dash: f32, gap: f32) -> Self {
+        self.dash = Some([dash, gap]);
+        self
     }
 
     /// Removes covered pixels from the current canvas.
@@ -49,6 +176,8 @@ impl CanvasPaint {
         Self {
             color: Color::TRANSPARENT,
             stroke: None,
+            round: false,
+            dash: None,
             clear: true,
         }
     }
@@ -59,6 +188,8 @@ impl From<Color> for CanvasPaint {
         Self {
             color,
             stroke: None,
+            round: false,
+            dash: None,
             clear: false,
         }
     }
@@ -74,6 +205,7 @@ impl CanvasBitmap {
 }
 
 /// The measured drawing surface and its current transform.
+#[derive(Clone)]
 pub struct DrawScope {
     surface: Rc<RefCell<Surface>>,
     transform: Transform,
@@ -108,6 +240,41 @@ impl DrawScope {
             pivot[0] * (1. - x),
             pivot[1] * (1. - y),
         ))
+    }
+
+    /// Draws what `content` does only inside `path`.
+    pub fn clipped(&self, path: &CanvasPath, content: impl FnOnce(&Self)) {
+        let Some(path) = path.0.clone().finish() else {
+            return;
+        };
+        let size = self.surface.borrow().size();
+        let (Some(layer), Some(mut mask)) = (
+            Surface::new(size.width(), size.height()),
+            tiny_skia::Mask::new(size.width(), size.height()),
+        ) else {
+            return;
+        };
+        mask.fill_path(&path, tiny_skia::FillRule::Winding, true, self.transform);
+        let layer = Rc::new(RefCell::new(layer));
+        content(&Self {
+            surface: Rc::clone(&layer),
+            transform: self.transform,
+            width: self.width,
+            height: self.height,
+        });
+        if let (Some(layer), Some(surface)) = (
+            layer.borrow_mut().raster(),
+            self.surface.borrow_mut().raster(),
+        ) {
+            surface.draw_pixmap(
+                0,
+                0,
+                layer.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                Some(&mask),
+            );
+        }
     }
 
     fn paint(&self, bitmap: &Pixmap, local: Transform) {
@@ -236,6 +403,18 @@ impl DrawScope {
         }
     }
 
+    /// Draws a path.
+    pub fn draw_path(&self, path: &CanvasPath, paint: impl Into<CanvasPaint>) {
+        if let Some(path) = path.0.clone().finish() {
+            self.paint_path(path, paint.into());
+        }
+    }
+
+    /// Draws a straight line between two points.
+    pub fn draw_line(&self, from: [f32; 2], to: [f32; 2], paint: CanvasPaint) {
+        self.draw_path(CanvasPath::new().move_to(from).line_to(to), paint);
+    }
+
     /// Draws an elliptical arc clockwise from the positive horizontal axis in degrees.
     pub fn draw_arc(
         &self,
@@ -325,6 +504,15 @@ impl DrawScope {
 
     /// Fills the drawing bounds with a clamped linear gradient in local pixel coordinates.
     pub fn draw_linear_gradient(&self, start: [f32; 2], end: [f32; 2], stops: &[(f32, Color)]) {
+        self.draw_gradient(false, start, end, stops);
+    }
+
+    /// Fills the drawing bounds with a clamped gradient that spreads `radius` pixels round `center`.
+    pub fn draw_radial_gradient(&self, center: [f32; 2], radius: f32, stops: &[(f32, Color)]) {
+        self.draw_gradient(true, center, [center[0] + radius, center[1]], stops);
+    }
+
+    fn draw_gradient(&self, radial: bool, start: [f32; 2], end: [f32; 2], stops: &[(f32, Color)]) {
         let Some(rect) = tiny_skia::Rect::from_xywh(0., 0., self.width, self.height) else {
             return;
         };
@@ -339,6 +527,7 @@ impl DrawScope {
             })
             .collect();
         self.surface.borrow_mut().draw_gradient(Gradient {
+            radial,
             start,
             end,
             stops,
@@ -373,7 +562,11 @@ impl DrawScope {
 }
 
 #[derive(Clone, PartialEq)]
-struct CanvasDraw(CallbackWith<DrawScope>);
+struct CanvasDraw {
+    draws: CallbackWith<DrawScope>,
+    /// How far past the bounds it may draw.
+    reach: Dp,
+}
 
 impl DrawModifierNode for CanvasDraw {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
@@ -381,15 +574,16 @@ impl DrawModifierNode for CanvasDraw {
         if let Some(size) = input.metadata_mut().computed_data() {
             let w = size.width.positive();
             let h = size.height.positive();
-            if let Some(surface) = Surface::new(w, h) {
+            let reach = self.reach.to_px().positive();
+            if let Some(surface) = Surface::new(w + reach * 2, h + reach * 2) {
                 let surface = Rc::new(RefCell::new(surface));
-                self.0.call(DrawScope {
+                self.draws.call(DrawScope {
                     surface: Rc::clone(&surface),
-                    transform: Transform::identity(),
+                    transform: Transform::from_translate(reach as f32, reach as f32),
                     width: w as f32,
                     height: h as f32,
                 });
-                let glyphs = surface.borrow().distance_glyphs();
+                let glyphs = surface.borrow().distance_glyphs().filter(|_| reach == 0);
                 if let Some(glyphs) = glyphs {
                     for command in glyphs {
                         input
@@ -398,15 +592,24 @@ impl DrawModifierNode for CanvasDraw {
                             .push_draw_command(command);
                     }
                 } else if let Some(data) = surface.borrow_mut().finish() {
-                    input
-                        .metadata_mut()
-                        .fragment_mut()
-                        .push_draw_command(ImageCommand {
-                            data,
-                            opacity: 1.,
-                            filter_quality: crate::image::FilterQuality::Low,
-                            tint: None,
-                        });
+                    let mut metadata = input.metadata_mut();
+                    let fragment = metadata.fragment_mut();
+                    let index = fragment.push_draw_command(ImageCommand {
+                        data,
+                        opacity: 1.,
+                        filter_quality: crate::image::FilterQuality::Low,
+                        tint: None,
+                    });
+                    if reach > 0
+                        && let Some(op) = fragment.ops_mut().get_mut(index as usize)
+                    {
+                        let out = Px(-(reach as i32));
+                        op.position_override = Some(PxPosition::new(out, out));
+                        op.size_override = Some(PxSize::new(
+                            Px((w + reach * 2) as i32),
+                            Px((h + reach * 2) as i32),
+                        ));
+                    }
                 }
             }
         }
@@ -417,7 +620,20 @@ impl DrawModifierNode for CanvasDraw {
 /// Draws behind the wrapped content in local pixel coordinates.
 /// State read by the callback invalidates paint.
 pub fn draw_behind(modifier: Modifier, on_draw: impl Into<CallbackWith<DrawScope>>) -> Modifier {
-    modifier.push_draw(CanvasDraw(on_draw.into()))
+    draw_behind_reaching(modifier, Dp::ZERO, on_draw)
+}
+
+/// [`draw_behind`] for a drawing that comes up to `reach` out of the bounds at each side. The scope's origin and size
+/// stay those of the bounds.
+pub fn draw_behind_reaching(
+    modifier: Modifier,
+    reach: Dp,
+    on_draw: impl Into<CallbackWith<DrawScope>>,
+) -> Modifier {
+    modifier.push_draw(CanvasDraw {
+        draws: on_draw.into(),
+        reach,
+    })
 }
 
 /// Draws into the space assigned by the modifier. State read by the callback invalidates paint.
@@ -434,6 +650,17 @@ mod tests {
     use compost_ui::{Dp, RuntimeSession, testing::UiTest};
 
     use super::*;
+
+    #[test]
+    fn svg_path_data_reads_arcs_and_flat_lines() {
+        let round = CanvasPath::from_svg_data("M20 22a12 12 0 1 1 24 0a12 12 0 1 1 -24 0z")
+            .expect("a circle");
+        let bounds = round.0.finish().expect("a path").compute_tight_bounds();
+        let bounds = bounds.expect("bounds");
+        assert!((bounds.top() - 10.0).abs() < 0.05 && (bounds.bottom() - 34.0).abs() < 0.05);
+        assert!(CanvasPath::from_svg_data("M34 38H62M40 14V20").is_some());
+        assert!(CanvasPath::from_svg_data("\"<").is_none());
+    }
 
     fn test_gradient(scope: &DrawScope) {
         scope.draw_linear_gradient(

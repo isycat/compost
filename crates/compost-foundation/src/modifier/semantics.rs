@@ -135,44 +135,60 @@ impl SemanticsModifierNode for SemanticsModifierNodeImpl {
             collection_item_info,
         } = &self.args;
 
-        accessibility.role = *role;
-        accessibility.label = label.clone();
-        accessibility.description = description.clone();
-        accessibility.value = value.clone();
-        accessibility.numeric_value = *numeric_value;
-        accessibility.min_numeric_value = numeric_range.map(|(min, _)| min);
-        accessibility.max_numeric_value = numeric_range.map(|(_, max)| max);
-        accessibility.focusable = *focusable;
-        accessibility.focused = *focused;
-        accessibility.toggled = *toggled;
-        accessibility.invalid = *invalid;
-        accessibility.selected = *selected;
-        accessibility.expanded = *expanded;
-        accessibility.has_popup = *has_popup;
-        accessibility.disabled = *disabled;
-        accessibility.hidden = *hidden;
-        accessibility.modal = *modal;
-        accessibility.actions = actions.clone();
-        accessibility.key = test_tag.clone();
+        fn say<T: Clone>(slot: &mut Option<T>, said: &Option<T>) {
+            if said.is_some() {
+                slot.clone_from(said);
+            }
+        }
+
+        // Several modifiers may each say a part, as a name beside what a press does, so
+        // what this one leaves out stays as another said it.
+        say(&mut accessibility.role, role);
+        say(&mut accessibility.label, label);
+        say(&mut accessibility.description, description);
+        say(&mut accessibility.value, value);
+        say(&mut accessibility.numeric_value, numeric_value);
+        if let Some((min, max)) = numeric_range {
+            accessibility.min_numeric_value = Some(*min);
+            accessibility.max_numeric_value = Some(*max);
+        }
+        accessibility.focusable |= *focusable;
+        accessibility.focused |= *focused;
+        say(&mut accessibility.toggled, toggled);
+        say(&mut accessibility.invalid, invalid);
+        say(&mut accessibility.selected, selected);
+        say(&mut accessibility.expanded, expanded);
+        say(&mut accessibility.has_popup, has_popup);
+        accessibility.disabled |= *disabled;
+        accessibility.hidden |= *hidden;
+        accessibility.modal |= *modal;
+        for action in actions {
+            if !accessibility.actions.contains(action) {
+                accessibility.actions.push(*action);
+            }
+        }
+        say(&mut accessibility.key, test_tag);
         accessibility.merge_descendants = *merge_descendants;
-        accessibility.state_description = state_description.clone();
-        accessibility.role_description = role_description.clone();
-        accessibility.tooltip = tooltip.clone();
-        accessibility.live = *live;
-        accessibility.heading_level = *heading_level;
-        accessibility.scroll_x = *scroll_x;
-        accessibility.scroll_y = *scroll_y;
-        accessibility.numeric_value_step = *numeric_value_step;
-        accessibility.numeric_value_jump = *numeric_value_jump;
-        accessibility.collection_info = *collection_info;
-        accessibility.collection_item_info = *collection_item_info;
-        accessibility.bounds_padding =
-            bounds_padding.map(|padding| compost_ui::accessibility::AccessibilityPadding {
-                left: padding.left.into(),
-                top: padding.top.into(),
-                right: padding.right.into(),
-                bottom: padding.bottom.into(),
-            });
+        say(&mut accessibility.state_description, state_description);
+        say(&mut accessibility.role_description, role_description);
+        say(&mut accessibility.tooltip, tooltip);
+        say(&mut accessibility.live, live);
+        say(&mut accessibility.heading_level, heading_level);
+        say(&mut accessibility.scroll_x, scroll_x);
+        say(&mut accessibility.scroll_y, scroll_y);
+        say(&mut accessibility.numeric_value_step, numeric_value_step);
+        say(&mut accessibility.numeric_value_jump, numeric_value_jump);
+        say(&mut accessibility.collection_info, collection_info);
+        say(&mut accessibility.collection_item_info, collection_item_info);
+        if let Some(padding) = bounds_padding {
+            accessibility.bounds_padding =
+                Some(compost_ui::accessibility::AccessibilityPadding {
+                    left: padding.left.into(),
+                    top: padding.top.into(),
+                    right: padding.right.into(),
+                    bottom: padding.bottom.into(),
+                });
+        }
     }
 }
 

@@ -14,6 +14,39 @@ impl DrawModifierNode for AlphaModifierNode {
 }
 
 #[derive(Clone, Copy)]
+pub(crate) struct EdgeFadeModifierNode {
+    pub length: Dp,
+    pub strengths: [f32; 2],
+}
+
+impl DrawModifierNode for EdgeFadeModifierNode {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        let height = ctx
+            .render_input
+            .metadata_mut()
+            .computed_data()
+            .map_or(0.0, |size| size.height.to_f32());
+        if height <= 0.0 {
+            return content.draw(ctx.render_input);
+        }
+        let fade = (self.length.to_pixels_f32() / height).min(0.5);
+        let [top, bottom] = self.strengths;
+        let halfway = |strength: f32| 1.0 - 0.85 * strength;
+        ctx.render_input.draw_layer(
+            compost_ui::render::AlphaMask::VerticalRamp([
+                [0.0, 1.0 - top],
+                [fade / 2.0, halfway(top)],
+                [fade, 1.0],
+                [1.0 - fade, 1.0],
+                [1.0 - fade / 2.0, halfway(bottom)],
+                [1.0, 1.0 - bottom],
+            ]),
+            content,
+        );
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(crate) struct BlurModifierNode(pub Dp);
 
 impl DrawModifierNode for BlurModifierNode {

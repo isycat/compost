@@ -607,3 +607,42 @@ fn updating_nested_content_preserves_reading_order() {
         assert_eq!(semantic_reading_order(&session), ["Before", "Inside"]);
     }
 }
+
+#[compost]
+fn nested_cursors(outer: Modifier) {
+    crate::layout::layout(Overlap).modifier(outer).child(|| {
+        use crate::modifier::CursorModifierExt as _;
+
+        let pointer = Modifier::new().hover_cursor_icon(winit::window::CursorIcon::Pointer);
+        crate::layout::layout(RevisionedOverlap(0))
+            .modifier(pointer)
+            .child(|| {
+                tagged_leaf("Leaf".to_owned());
+            });
+    });
+}
+
+#[test]
+fn an_overriding_cursor_icon_stands_in_for_those_within_it() {
+    use winit::window::CursorIcon;
+
+    use crate::modifier::CursorModifierExt as _;
+
+    let shown = |outer: fn(Modifier) -> Modifier| {
+        let mut ui = UiTest::new().viewport(100, 100).content(move || {
+            nested_cursors(outer(Modifier::new()));
+        });
+        ui.frame();
+        ui.pointer_move(crate::cursor::MOUSE_POINTER_ID, PxPosition::ZERO);
+        ui.frame();
+        ui.cursor_icon()
+    };
+    assert_eq!(
+        shown(|outer| outer.hover_cursor_icon(CursorIcon::NsResize)),
+        CursorIcon::Pointer
+    );
+    assert_eq!(
+        shown(|outer| outer.override_cursor_icon(CursorIcon::NsResize)),
+        CursorIcon::NsResize
+    );
+}

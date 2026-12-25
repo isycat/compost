@@ -24,6 +24,7 @@ use crate::{
         text::{
             command::{TextCommand, TextConstraint},
             pipeline::{TextData, color_to_glyphon, shaping_fonts},
+            spans::{self, TextSpan},
         },
     },
 };
@@ -71,6 +72,7 @@ pub struct TransformedText {
     transformed_boundaries: Vec<usize>,
     raw_to_transformed: Vec<usize>,
     transformed_to_raw: Vec<usize>,
+    spans: std::sync::Arc<[TextSpan]>,
 }
 
 impl TransformedText {
@@ -97,7 +99,48 @@ impl TransformedText {
                 })
                 .collect()
         };
+        Self::mapped(
+            raw_boundaries,
+            transformed_boundaries,
+            raw_to_transformed,
+            text,
+        )
+    }
 
+    /// Derives the display text from an explicit mapping. `to_display` takes each
+    /// character boundary of `raw`, in order, to a boundary of `text`, and never
+    /// goes backwards. A position in `text` belongs to the last raw boundary at or
+    /// before it.
+    pub fn from_mapping(raw: &str, text: String, to_display: impl Fn(usize) -> usize) -> Self {
+        let raw_boundaries = char_boundary_offsets(raw);
+        let transformed_boundaries = char_boundary_offsets(&text);
+        let raw_to_transformed = raw_boundaries
+            .iter()
+            .map(|&offset| {
+                transformed_boundaries
+                    [boundary_index_for_offset(&transformed_boundaries, to_display(offset))]
+            })
+            .collect();
+        Self::mapped(
+            raw_boundaries,
+            transformed_boundaries,
+            raw_to_transformed,
+            text,
+        )
+    }
+
+    /// Styles parts of the display text, by its own UTF-8 byte offsets.
+    pub fn with_spans(mut self, spans: Vec<TextSpan>) -> Self {
+        self.spans = spans.into();
+        self
+    }
+
+    fn mapped(
+        raw_boundaries: Vec<usize>,
+        transformed_boundaries: Vec<usize>,
+        raw_to_transformed: Vec<usize>,
+        text: String,
+    ) -> Self {
         let transformed_to_raw = transformed_boundaries
             .iter()
             .map(|&transformed_offset| {
@@ -114,6 +157,7 @@ impl TransformedText {
             transformed_boundaries,
             raw_to_transformed,
             transformed_to_raw,
+            spans: std::sync::Arc::from([]),
         }
     }
 
@@ -126,6 +170,7 @@ impl TransformedText {
             transformed_boundaries: boundaries.clone(),
             raw_to_transformed: boundaries.clone(),
             transformed_to_raw: boundaries,
+            spans: std::sync::Arc::from([]),
         }
     }
 
@@ -1984,8 +2029,10 @@ impl TextEditorController {
         &mut self,
         constraint: &TextConstraint,
         display: Option<TransformedText>,
+        least: bool,
     ) -> ComputedData {
         let raw;
+        let spans = display.as_ref().map_or(&[][..], |display| &display.spans);
         let content = match display.as_ref() {
             Some(display) => display.text(),
             None => {
@@ -2003,14 +2050,19 @@ impl TextEditorController {
             self.wrap_mode(),
             glyphon::cosmic_text::Scroll::default(),
             Some(self.edit_state.style),
+            spans,
         );
         let text_data = TextData::from_buffer(buffer);
-        let size = measured_editor_size(
+        let mut size = measured_editor_size(
             &text_data,
             constraint,
             self.single_line(),
             self.text_style(),
         );
+        if least {
+            size.width = Px::from_f32(text_data.widest_unbroken());
+            return size;
+        }
         self.intrinsic_size_cache = Some((
             TextLayoutCacheKey::new(self.text_layout_version(), constraint),
             size,
@@ -2106,7 +2158,7 @@ impl TextEditorController {
         let transform = self.edit_state.display_transform_ref()?;
         let raw = self.edit_state.text();
         let display = transform.call(raw.clone());
-        (display.text() != raw).then_some(display)
+        (display.text() != raw || !display.spans.is_empty()).then_some(display)
     }
 
     fn fonts_for(&self, display: Option<&TransformedText>) -> u64 {
@@ -2155,6 +2207,7 @@ impl TextEditorController {
                 self.wrap_mode(),
                 scroll,
                 Some(self.edit_state.style),
+                &transformed.spans,
             );
             (Some(text_buffer), Some(transformed))
         } else {
@@ -2162,10 +2215,11 @@ impl TextEditorController {
         };
 
         let text_data = if let Some(buffer) = display_buffer.as_ref() {
-            TextData::from_buffer(buffer.clone())
+            TextData::from_editor_buffer(buffer.clone(), &mut shaping_fonts())
         } else {
-            self.edit_state
-                .with_buffer(|buffer| TextData::from_buffer(buffer.clone()))
+            self.edit_state.with_buffer(|buffer| {
+                TextData::from_editor_buffer(buffer.clone(), &mut shaping_fonts())
+            })
         };
         self.layout_state.set_text_snapshot_for_constraint(
             &constraint,
@@ -2949,6 +3003,52 @@ impl TextEditorController {
         self.selection().ordered_range()
     }
 
+    /// Returns where a character stands that is under or nearest to a point of the laid-out text, as a UTF-8 byte
+    /// offset into [the editor text](Self::text). The point is in pixels from the text's top left corner.
+    pub fn offset_at(&self, position: PxPosition) -> Option<usize> {
+        let hit = |buffer: &glyphon::Buffer| {
+            buffer_hit_offset(
+                buffer,
+                position.x + self.scroll_controller.horizontal(),
+                position.y,
+            )
+        };
+        match (
+            &self.layout_state.snapshot.buffer,
+            &self.layout_state.snapshot.transformed_text,
+        ) {
+            (Some(buffer), Some(display)) => hit(buffer).map(|offset| display.map_to_raw(offset)),
+            _ => self.edit_state.with_buffer(hit),
+        }
+    }
+
+    /// Returns the boxes around a range of [the editor text](Self::text), one for each line it touches, in pixels
+    /// from the laid-out text's top left corner.
+    pub fn range_bounds(&self, range: Range<usize>) -> Vec<RectDef> {
+        let mut bounds = match (
+            &self.layout_state.snapshot.buffer,
+            &self.layout_state.snapshot.transformed_text,
+        ) {
+            (Some(buffer), Some(display)) => buffer_selection_rects(
+                buffer,
+                display.map_from_raw(range.start)..display.map_from_raw(range.end),
+            ),
+            _ => self
+                .edit_state
+                .with_buffer(|buffer| buffer_selection_rects(buffer, range)),
+        };
+        apply_horizontal_scroll_offset(
+            &mut bounds,
+            Px(self.scroll_controller.horizontal().round() as i32),
+        );
+        bounds
+    }
+
+    /// Returns the requester that gives the editor focus and tells whether it has it.
+    pub fn focus_requester(&self) -> &FocusRequester {
+        &self.focus_handler
+    }
+
     /// Returns whether the editor currently owns keyboard focus.
     pub fn is_focused(&self) -> bool {
         self.focus_handler.is_focused()
@@ -3624,6 +3724,7 @@ fn build_display_buffer(
     wrap: glyphon::Wrap,
     scroll: glyphon::cosmic_text::Scroll,
     style: Option<TextStyle>,
+    spans: &[TextSpan],
 ) -> glyphon::Buffer {
     let mut buffer = glyphon::Buffer::new(
         &mut shaping_fonts(),
@@ -3631,12 +3732,9 @@ fn build_display_buffer(
     );
     buffer.set_wrap(wrap);
     buffer.set_size(constraint.max_width, constraint.max_height);
-    buffer.set_text(
-        text,
-        &editor_font_attrs(style.unwrap_or_default()).color(glyphon_color(color)),
-        glyphon::Shaping::Advanced,
-        None,
-    );
+    let attrs = editor_font_attrs(style.unwrap_or_default()).color(glyphon_color(color));
+    buffer.set_text(text, &attrs, glyphon::Shaping::Advanced, None);
+    spans::apply(&mut buffer, spans, &attrs, font_size);
     buffer.set_scroll(scroll);
     buffer.shape_until_scroll(&mut shaping_fonts(), false);
     buffer
@@ -3695,11 +3793,12 @@ fn measured_editor_size(
     style: TextStyle,
 ) -> ComputedData {
     let width = text.measure_info().size[0];
-    let height = text.editor_height(style.into());
+    let height = text.editor_height(style.into(), single_line);
     let height = constraint
         .max_height
         .map_or(height, |max| height.min(Px::from_f32(max).abs()));
-    let width = Px::from(width) + cursor_width();
+    // The caret has no room of its own: at the end of the text it stands back inside it.
+    let width = Px::from(width);
     let width = if single_line {
         constraint
             .max_width
@@ -3746,12 +3845,14 @@ impl compost_ui::LayoutPolicy for TextEditLayout {
             ..Default::default()
         };
         if input.is_intrinsic() {
+            let least = input.is_min_intrinsic_width();
             let cached = self
                 .controller
-                .with(|controller| controller.cached_intrinsic_size(&text_constraint));
+                .with(|controller| controller.cached_intrinsic_size(&text_constraint))
+                .filter(|_| !least);
             let size = cached.unwrap_or_else(|| {
                 self.controller.with_mut(|controller| {
-                    controller.measure_intrinsic_size(&text_constraint, display)
+                    controller.measure_intrinsic_size(&text_constraint, display, least)
                 })
             });
             return Ok(result.with_size(size));
@@ -3849,6 +3950,8 @@ impl compost_ui::DrawModifierNode for TextEditDraw {
             cursor_color,
             cursor_visible,
             text_data,
+            display,
+            text_color,
         ) = self.controller.with(|c| {
             let (blink_epoch, visible) = self.blink.get();
             let cursor_visible = if focused {
@@ -3865,9 +3968,16 @@ impl compost_ui::DrawModifierNode for TextEditDraw {
                 c.cursor_color(),
                 cursor_visible,
                 c.current_text_data(),
+                c.layout_state.snapshot.transformed_text.clone(),
+                c.edit_state.text_color(),
             )
         });
         let fragment = metadata.fragment_mut();
+        if let (Some(text_data), Some(display)) = (&text_data, &display) {
+            let buffer = text_data.selection_layout();
+            spans::draw_backgrounds(fragment, buffer, &display.spans);
+            spans::draw_underlines(fragment, buffer, &display.spans, text_color);
+        }
         push_highlight_rects(fragment, &selection_rects, selection_color);
         push_highlight_rects(fragment, &composition_rects, composition_color);
         if cursor_visible && let Some(cursor_rect) = cursor_rect {
@@ -4096,8 +4206,6 @@ mod tests {
 
             use crate::md3::theme::TextStyle;
 
-            use super::super::cursor_width;
-
             let probe = Probe::default();
             let output = probe.clone();
             let mut session = UiTest::new()
@@ -4151,7 +4259,7 @@ mod tests {
             session.frames(3);
             assert_eq!(
                 probe.size.get().unwrap().width,
-                cursor_width(),
+                Px::ZERO,
                 "intrinsic sizing must use transformed display text"
             );
         }
@@ -4347,6 +4455,7 @@ mod tests {
             controller.wrap_mode(),
             scroll,
             Some(controller.text_style()),
+            &[],
         );
         controller.set_layout_snapshot_buffer(buffer, Some(transformed.clone()));
         transformed
@@ -5366,6 +5475,7 @@ mod tests {
             controller.wrap_mode(),
             scroll,
             Some(controller.text_style()),
+            &[],
         );
         controller.set_layout_snapshot_buffer(buffer.clone(), Some(transformed.clone()));
 
@@ -5461,6 +5571,7 @@ mod tests {
             controller.wrap_mode(),
             scroll,
             Some(controller.text_style()),
+            &[],
         );
         controller.set_layout_snapshot_buffer(buffer, Some(transformed));
         controller.set_text_and_selection("123456\nabcdef", TextSelection::collapsed(4));
@@ -5636,6 +5747,7 @@ mod tests {
             glyphon::Wrap::None,
             glyphon::cosmic_text::Scroll::default(),
             None,
+            &[],
         );
         let expected_start = text_offset_to_cursor_in_buffer(&buffer, transformed.map_from_raw(3));
         let expected_x = build_display_editor(buffer.clone(), expected_start, None)

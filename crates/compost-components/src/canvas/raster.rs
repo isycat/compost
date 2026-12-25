@@ -3,7 +3,8 @@ use std::{cell::RefCell, collections::VecDeque, time::Duration};
 use compost_ui::{Color, RuntimeSession, time::Instant};
 use smallvec::SmallVec;
 use tiny_skia::{
-    GradientStop, IntSize, LinearGradient, Paint, Pixmap, Point, Rect, SpreadMode, Transform,
+    GradientStop, IntSize, LinearGradient, Paint, Pixmap, Point, RadialGradient, Rect, SpreadMode,
+    Transform,
 };
 
 use crate::image::ImageData;
@@ -62,6 +63,8 @@ impl PartialEq for Drawing {
 
 #[derive(PartialEq)]
 pub(super) struct Gradient {
+    /// Spreads round `start` as far as `end` instead of from one to the other.
+    pub(super) radial: bool,
     pub(super) start: [f32; 2],
     pub(super) end: [f32; 2],
     pub(super) stops: SmallVec<[GradientStop; 8]>,
@@ -71,13 +74,17 @@ pub(super) struct Gradient {
 
 impl Gradient {
     fn draw(&self, surface: &mut Pixmap) {
-        if let Some(shader) = LinearGradient::new(
-            Point::from_xy(self.start[0], self.start[1]),
-            Point::from_xy(self.end[0], self.end[1]),
-            self.stops.to_vec(),
-            SpreadMode::Pad,
-            Transform::identity(),
-        ) {
+        let start = Point::from_xy(self.start[0], self.start[1]);
+        let end = Point::from_xy(self.end[0], self.end[1]);
+        let stops = self.stops.to_vec();
+        let still = Transform::identity();
+        let shader = if self.radial {
+            let radius = start.distance(end);
+            RadialGradient::new(start, 0.0, start, radius, stops, SpreadMode::Pad, still)
+        } else {
+            LinearGradient::new(start, end, stops, SpreadMode::Pad, still)
+        };
+        if let Some(shader) = shader {
             surface.fill_rect(
                 self.rect,
                 &Paint {
@@ -100,6 +107,10 @@ impl Surface {
             size,
             content: Some(Content::Empty),
         })
+    }
+
+    pub(super) fn size(&self) -> IntSize {
+        self.size
     }
 
     pub(super) fn raster(&mut self) -> Option<&mut Pixmap> {

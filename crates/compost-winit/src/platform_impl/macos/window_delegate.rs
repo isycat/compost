@@ -9,11 +9,11 @@ use core_graphics::display::{CGDisplay, CGPoint};
 use monitor::VideoModeHandle;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{declare_class, msg_send_id, mutability, sel, ClassType, DeclaredClass};
+use objc2::{declare_class, msg_send, msg_send_id, mutability, sel, ClassType, DeclaredClass};
 use objc2_app_kit::{
     NSAppKitVersionNumber, NSAppKitVersionNumber10_12, NSAppearance, NSAppearanceCustomization,
     NSAppearanceNameAqua, NSApplication, NSApplicationPresentationOptions, NSBackingStoreType,
-    NSColor, NSDraggingDestination, NSFilenamesPboardType, NSPasteboard,
+    NSColor, NSDragOperation, NSDraggingDestination, NSFilenamesPboardType, NSPasteboard,
     NSRequestUserAttentionType, NSScreen, NSView, NSWindowButton, NSWindowDelegate,
     NSWindowFullScreenButton, NSWindowLevel, NSWindowOcclusionState, NSWindowOrderingMode,
     NSWindowSharingType, NSWindowStyleMask, NSWindowTabbingMode, NSWindowTitleVisibility,
@@ -369,6 +369,7 @@ declare_class!(
         #[method(draggingEntered:)]
         fn dragging_entered(&self, sender: &NSObject) -> bool {
             trace_scope!("draggingEntered:");
+            self.queue_drag_position(sender);
 
             use std::path::PathBuf;
 
@@ -387,6 +388,14 @@ declare_class!(
             true
         }
 
+        /// Invoked as the image moves over the window
+        #[method(draggingUpdated:)]
+        fn dragging_updated(&self, sender: &NSObject) -> NSDragOperation {
+            trace_scope!("draggingUpdated:");
+            self.queue_drag_position(sender);
+            NSDragOperation::Copy
+        }
+
         /// Invoked when the image is released
         #[method(prepareForDragOperation:)]
         fn prepare_for_drag_operation(&self, _sender: &NSObject) -> bool {
@@ -398,6 +407,7 @@ declare_class!(
         #[method(performDragOperation:)]
         fn perform_drag_operation(&self, sender: &NSObject) -> bool {
             trace_scope!("performDragOperation:");
+            self.queue_drag_position(sender);
 
             use std::path::PathBuf;
 
@@ -814,6 +824,14 @@ impl WindowDelegate {
     #[track_caller]
     pub(crate) fn id(&self) -> WindowId {
         self.window().id()
+    }
+
+    /// Tells where files that are dragged over the window are.
+    fn queue_drag_position(&self, sender: &NSObject) {
+        let at: NSPoint = unsafe { msg_send![sender, draggingLocation] };
+        let at = self.view().convertPoint_fromView(at, None);
+        let position = LogicalPosition::new(at.x, at.y).to_physical(self.scale_factor());
+        self.queue_event(WindowEvent::HoveredFileMoved(position));
     }
 
     pub(crate) fn queue_event(&self, event: WindowEvent) {

@@ -140,8 +140,8 @@ async fn async_clickable_detector(
         },
         |gesture| match gesture {
             TapGesture::Pressed(down) => {
+                focus_requester.request_focus();
                 if let Some(state) = interaction_state {
-                    focus_requester.request_focus();
                     state.with_mut(|state| state.set_pressed(true));
                 }
                 if let Some(callback) = on_press {
@@ -230,7 +230,31 @@ impl KeyboardInputModifierNode for ClickableKeyboardModifierNode {
     }
 }
 
+/// The role given, or the one another modifier gave it, or else `default`.
+fn role_of(
+    given: Option<accesskit::Role>,
+    said: &AccessibilityNode,
+    default: accesskit::Role,
+) -> Option<accesskit::Role> {
+    given.or(said.role).or(Some(default))
+}
+
+/// Keeps what another modifier called it where nothing is given here.
+fn name(
+    accessibility: &mut AccessibilityNode,
+    label: &Option<String>,
+    description: &Option<String>,
+) {
+    if label.is_some() {
+        accessibility.label.clone_from(label);
+    }
+    if description.is_some() {
+        accessibility.description.clone_from(description);
+    }
+}
+
 struct ClickableSemanticsModifierNode {
+    focusable: bool,
     on_click: Callback,
     on_long_click: Option<Callback>,
     click_enabled: bool,
@@ -247,10 +271,9 @@ impl SemanticsModifierNode for ClickableSemanticsModifierNode {
         accessibility: &mut AccessibilityNode,
         action_handler: &mut Option<AccessibilityActionHandler>,
     ) {
-        accessibility.role = Some(self.role.unwrap_or(accesskit::Role::Button));
-        accessibility.label = self.label.clone();
-        accessibility.description = self.description.clone();
-        accessibility.focusable = self.enabled;
+        accessibility.role = role_of(self.role, accessibility, accesskit::Role::Button);
+        name(accessibility, &self.label, &self.description);
+        accessibility.focusable = self.focusable;
         accessibility.disabled = !self.enabled;
         accessibility.actions.clear();
         if self.enabled {
@@ -338,9 +361,8 @@ impl SemanticsModifierNode for ToggleableSemanticsModifierNode {
         accessibility: &mut AccessibilityNode,
         action_handler: &mut Option<AccessibilityActionHandler>,
     ) {
-        accessibility.role = Some(self.role.unwrap_or(accesskit::Role::CheckBox));
-        accessibility.label = self.label.clone();
-        accessibility.description = self.description.clone();
+        accessibility.role = role_of(self.role, accessibility, accesskit::Role::CheckBox);
+        name(accessibility, &self.label, &self.description);
         accessibility.focusable = self.enabled;
         accessibility.toggled = Some(if self.value {
             Toggled::True
@@ -382,10 +404,9 @@ impl SemanticsModifierNode for SelectableSemanticsModifierNode {
         accessibility: &mut AccessibilityNode,
         action_handler: &mut Option<AccessibilityActionHandler>,
     ) {
-        let role = self.role.unwrap_or(accesskit::Role::Button);
+        let role = (self.role.or(accessibility.role)).unwrap_or(accesskit::Role::Button);
         accessibility.role = Some(role);
-        accessibility.label = self.label.clone();
-        accessibility.description = self.description.clone();
+        name(accessibility, &self.label, &self.description);
         accessibility.focusable = self.enabled;
         if role == accesskit::Role::RadioButton {
             accessibility.toggled = Some(if self.selected {
@@ -437,11 +458,13 @@ fn apply_combined_clickable_resolved(
         focus_properties,
     } = args;
     let focus_requester = focus_requester.unwrap_or_else(FocusRequester::new);
-    let participates_in_focus =
-        enabled && (role.is_some() || label.is_some() || description.is_some());
+    let focusable = enabled
+        && focus_properties
+            .as_ref()
+            .is_none_or(|properties| properties.can_focus);
 
     let mut modifier = base;
-    if participates_in_focus {
+    if enabled {
         modifier = modifier.focus_requester(focus_requester).focusable();
         if let Some(focus_properties) = focus_properties {
             modifier = modifier.focus_properties(focus_properties);
@@ -456,6 +479,7 @@ fn apply_combined_clickable_resolved(
 
     with_hover_state(modifier, interaction_state, enabled)
         .push_semantics(ClickableSemanticsModifierNode {
+            focusable,
             on_long_click,
             click_enabled,
             on_click,

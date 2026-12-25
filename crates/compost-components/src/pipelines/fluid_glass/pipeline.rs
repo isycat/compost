@@ -281,6 +281,7 @@ fn glass_uniforms(
         pixels_per_dp: render.pixels_per_dp,
         opacity: render.opacity,
         material_mode: match (render.material_tone.is_some(), render.dark) {
+            _ if render.flat => 3,
             (false, _) => 0,
             (true, false) => 1,
             (true, true) => 2,

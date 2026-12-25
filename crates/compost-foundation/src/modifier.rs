@@ -17,10 +17,14 @@ use crate::{alignment::Alignment, shape_def::Shape};
 
 use layout::{
     AspectRatioModifierNode, ConstraintModifierNode, DefaultMinSizeModifierNode,
-    MinIntrinsicHeightModifierNode, MinimumInteractiveModifierNode, OffsetModifierNode,
-    PaddingModifierNode, RequiredSizeModifierNode, WrapContentHeightModifierNode,
+    MaxIntrinsicWidthModifierNode, MinIntrinsicHeightModifierNode, MinimumInteractiveModifierNode,
+    OffsetModifierNode, PaddingModifierNode, RequiredSizeModifierNode,
+    WrapContentHeightModifierNode,
 };
-use visual::{AlphaModifierNode, BlurModifierNode, ClipModifierNode, ShapeClipModifierNode};
+use visual::{
+    AlphaModifierNode, BlurModifierNode, ClipModifierNode, EdgeFadeModifierNode,
+    ShapeClipModifierNode,
+};
 
 pub use interaction::{
     ClickableArgs, CombinedClickableArgs, DragDelta, DraggableArgs, InteractionState,
@@ -70,6 +74,11 @@ pub trait ModifierExt {
     /// Masks the enclosed drawing with a vertical fade, opaque between the two fractional stops.
     fn vertical_alpha_mask(self, fade_in_end: f32, fade_out_start: f32) -> Modifier;
 
+    /// Fades the enclosed drawing at its top and bottom edges, each by its own strength from 0 to 1,
+    /// over `length` or half the height where that is less. The drawing keeps 1 − `strength` of its
+    /// opacity at the edge and 1 − 0.85 × `strength` halfway in.
+    fn edge_fade(self, length: Dp, top: f32, bottom: f32) -> Modifier;
+
     /// Gaussian-blurs an isolated layer without clipping the effect to its bounds.
     ///
     /// The radius has no effect on layout or pointer geometry. Very large
@@ -109,6 +118,10 @@ pub trait ModifierExt {
 
     /// Constrains the height to the wrapped content's minimum at the available width.
     fn min_intrinsic_height(self) -> Modifier;
+
+    /// Uses the content's natural width, as if nothing limited it, within the parent
+    /// constraints. Content that fills its width then fills that one.
+    fn max_intrinsic_width(self) -> Modifier;
 
     /// Measures content without the incoming minimum height and aligns it in the resulting space.
     /// With `unbounded` set, the content can exceed the available height.
@@ -251,6 +264,16 @@ impl ModifierExt for Modifier {
         )))
     }
 
+    fn edge_fade(self, length: Dp, top: f32, bottom: f32) -> Modifier {
+        if top <= 0.0 && bottom <= 0.0 {
+            return self;
+        }
+        self.push_draw(EdgeFadeModifierNode {
+            length,
+            strengths: [top.clamp(0.0, 1.0), bottom.clamp(0.0, 1.0)],
+        })
+    }
+
     fn blur_unbounded(self, radius: Dp) -> Modifier {
         if radius.0.is_finite() && radius.0 > 0.0 {
             self.push_draw(BlurModifierNode(radius))
@@ -383,6 +406,10 @@ impl ModifierExt for Modifier {
 
     fn min_intrinsic_height(self) -> Modifier {
         self.push_layout(MinIntrinsicHeightModifierNode)
+    }
+
+    fn max_intrinsic_width(self) -> Modifier {
+        self.push_layout(MaxIntrinsicWidthModifierNode)
     }
 
     fn fill_max_width(self) -> Modifier {

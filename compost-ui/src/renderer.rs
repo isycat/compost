@@ -3061,6 +3061,23 @@ where
                 #[cfg(feature = "profiling")]
                 redraw_reasons.push(RedrawReason::CursorMoved);
             }
+            WindowEvent::HoveredFile(file) => {
+                crate::file_drag::window_file_drag().hover(file);
+                request_redraw = true;
+            }
+            WindowEvent::HoveredFileMoved(position) => {
+                crate::file_drag::window_file_drag()
+                    .move_to(PxPosition::from_f64_arr2([position.x, position.y]));
+                request_redraw = true;
+            }
+            WindowEvent::DroppedFile(file) => {
+                crate::file_drag::window_file_drag().drop_file(file);
+                request_redraw = true;
+            }
+            WindowEvent::HoveredFileCancelled => {
+                crate::file_drag::window_file_drag().leave();
+                request_redraw = true;
+            }
             WindowEvent::CursorLeft { device_id: _ } => {
                 #[cfg(target_os = "linux")]
                 self.route_linux_pointer(|host| {

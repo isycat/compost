@@ -1,12 +1,16 @@
 //! Size-aware drawing effects for control backgrounds.
 
-use compost_foundation::shape_def::Shape;
+use compost_foundation::shape_def::{ResolvedShape, Shape};
 use compost_ui::{
-    Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier, PxSize,
-    RenderInput, modifier::ModifierCapabilityExt,
+    Color, Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, Modifier, Px,
+    PxPosition, PxSize, RenderInput, modifier::ModifierCapabilityExt,
 };
 
-use crate::pipelines::shape::command::{ShadowCutout, ShadowFalloff, ShapeCommand, SpotShadow};
+use crate::pipelines::{
+    blur::command::DualBlurCommand,
+    fluid_glass::{FluidGlassCommand, FluidGlassRenderArgs},
+    shape::command::{ShadowCutout, ShadowFalloff, ShapeCommand, SpotShadow},
+};
 
 use super::visual::shape_background_command;
 
@@ -153,6 +157,139 @@ pub fn blurred_shape_radius(base: Modifier, color: Color, radius: Dp, shape: Sha
     })
 }
 
+/// A soft shadow of a shape, cast on what lies beneath it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DropShadow {
+    /// Shadow color.
+    pub color: Color,
+    /// Distance to the right of and below the shape.
+    pub offset: [Dp; 2],
+    /// Blur radius, converted as [`blurred_shape_radius`] does. Zero draws a sharp shadow.
+    pub blur_radius: Dp,
+}
+
+#[derive(Clone, Copy)]
+struct DropShadowNode {
+    shadow: DropShadow,
+    shape: Shape,
+}
+
+impl DrawModifierNode for DropShadowNode {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        {
+            let mut metadata = ctx.render_input.metadata_mut();
+            if let Some(size) = metadata.computed_data() {
+                let size = PxSize::from(size);
+                let shape = self.shape.resolve_for_size(size);
+                let [x, y] = self.shadow.offset.map(|offset| offset.to_pixels_f32());
+                let sigma = blur_sigma_px(self.shadow.blur_radius).max(0.01);
+                let fragment = metadata.fragment_mut();
+                let index = fragment.push_draw_command(ShapeCommand::Shadow {
+                    color: self.shadow.color,
+                    shape,
+                    smoothness: sigma * 3.0,
+                    cutout: Some(ShadowCutout {
+                        center: [-x, -y],
+                        size,
+                        shape,
+                    }),
+                    srgb_composite: true,
+                    projection: None,
+                    falloff: None,
+                });
+                if let Some(op) = fragment.ops_mut().get_mut(index as usize) {
+                    op.position_override = Some(PxPosition::from_f32_xy(x, y));
+                }
+            }
+        }
+        content.draw(ctx.render_input);
+    }
+}
+
+/// Draws a shadow around a shape, beneath the content and never inside the shape, so
+/// that a translucent shape does not show its own shadow.
+pub fn drop_shadow(base: Modifier, shadow: DropShadow, shape: Shape) -> Modifier {
+    if shadow.color.a <= 0.0 {
+        return base;
+    }
+    base.push_draw(DropShadowNode { shadow, shape })
+}
+
+/// A line around a shape, outside its bounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Outline {
+    /// Line color.
+    pub color: Color,
+    /// Line width.
+    pub width: Dp,
+    /// Distance between the shape's edge and the line.
+    pub gap: Dp,
+    /// Draws the line beneath the content instead of over it.
+    pub behind: bool,
+}
+
+#[derive(Clone, Copy)]
+struct OutlineNode {
+    outline: Outline,
+    shape: Shape,
+}
+
+impl OutlineNode {
+    fn record(&self, input: &mut RenderInput<'_>) {
+        let mut metadata = input.metadata_mut();
+        let Some(size) = metadata.computed_data() else {
+            return;
+        };
+        let size = PxSize::from(size);
+        let width = self.outline.width.to_pixels_f32().round().max(1.0);
+        let outset = Px((self.outline.gap.to_pixels_f32() + width).round() as i32);
+        let command = match self.shape.resolve_for_size(size) {
+            ResolvedShape::Rounded {
+                corner_radii,
+                corner_g2,
+            } => ShapeCommand::OutlinedRect {
+                color: self.outline.color,
+                corner_radii: corner_radii.map(|radius| (radius + outset.to_f32()).max(0.0)),
+                corner_g2,
+                border_width: width,
+            },
+            ResolvedShape::Ellipse => ShapeCommand::OutlinedEllipse {
+                color: self.outline.color,
+                border_width: width,
+            },
+        };
+        let fragment = metadata.fragment_mut();
+        let index = fragment.push_draw_command(command);
+        if let Some(op) = fragment.ops_mut().get_mut(index as usize) {
+            op.position_override = Some(PxPosition::new(-outset, -outset));
+            op.size_override = Some(PxSize::new(
+                size.width + outset + outset,
+                size.height + outset + outset,
+            ));
+        }
+    }
+}
+
+impl DrawModifierNode for OutlineNode {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        if self.outline.behind {
+            self.record(ctx.render_input);
+            content.draw(ctx.render_input);
+        } else {
+            content.draw(ctx.render_input);
+            self.record(ctx.render_input);
+        }
+    }
+}
+
+/// Draws a line around a shape, concentric with it, without changing its layout.
+pub fn outline(base: Modifier, outline: Outline, shape: Shape) -> Modifier {
+    if outline.color.a <= 0.0 {
+        return base;
+    }
+    base.push_draw(OutlineNode { outline, shape })
+}
+
 #[derive(Clone, Copy)]
 struct BlurredShape {
     color: Color,
@@ -188,6 +325,43 @@ impl DrawModifierNode for BlurredShape {
             }
         }
         content.draw(input);
+    }
+}
+
+/// Draws what lies behind `base` within `shape`, blurred by `radius`, under the rest of it.
+///
+/// Only what was drawn before it is seen: the window's content beneath a dialog, or a page beneath a bar.
+pub fn backdrop_blur(base: Modifier, radius: Dp, shape: Shape) -> Modifier {
+    base.push_draw(BackdropBlur { radius, shape })
+}
+
+#[derive(Clone, Copy)]
+struct BackdropBlur {
+    radius: Dp,
+    shape: Shape,
+}
+
+impl DrawModifierNode for BackdropBlur {
+    fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        let sigma = blur_sigma_px(self.radius);
+        if sigma > 0.0 {
+            let mut metadata = ctx.render_input.metadata_mut();
+            let fragment = metadata.fragment_mut();
+            // The kernel ends three deviations out.
+            fragment.push_compute_command(DualBlurCommand::horizontal_then_vertical(sigma * 3.0));
+            fragment.push_draw_command(FluidGlassCommand {
+                render: FluidGlassRenderArgs {
+                    tint_color: Color::TRANSPARENT,
+                    shape: self.shape,
+                    noise_amount: 0.0,
+                    border_width: Px::ZERO,
+                    blur_sigma_px: 0.0,
+                    flat: true,
+                    ..FluidGlassRenderArgs::default()
+                },
+            });
+        }
+        content.draw(ctx.render_input);
     }
 }
 
@@ -291,5 +465,31 @@ mod gradient_tests {
         assert_eq!(&pixels[center..center + 2], &[0, 0]);
         assert!((127..=128).contains(&pixels[center + 2]));
         assert_eq!(pixels[center + 3], 255);
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU adapter for backdrop readback"]
+    fn a_backdrop_blur_softens_an_edge_within_its_shape_only() {
+        let mut ui = UiTest::new()
+            .viewport(100, 100)
+            .rendered(crate::CompostComponents)
+            .content(|| {
+                boxed()
+                    .modifier(Modifier::new().fill_max_size().background(Color::BLACK))
+                    .children(|| {
+                        let half = Modifier::new().size(Dp(50.0), Dp(100.0));
+                        boxed().modifier(half.background(Color::WHITE));
+                        boxed().modifier(backdrop_blur(
+                            Modifier::new().size(Dp(100.0), Dp(50.0)),
+                            Dp(12.0),
+                            Shape::RECTANGLE,
+                        ));
+                    });
+            });
+        ui.frames(2);
+        let red = |x, y| ui.pixel(x, y)[0];
+        assert!((40..=215).contains(&red(46, 25)) && (40..=215).contains(&red(54, 25)));
+        assert!(red(2, 25) > 250 && red(97, 25) < 5);
+        assert_eq!((red(46, 75), red(54, 75)), (255, 0));
     }
 }

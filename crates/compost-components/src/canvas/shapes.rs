@@ -65,6 +65,19 @@ impl Shape {
                         &paint,
                         &tiny_skia::Stroke {
                             width,
+                            line_cap: if style.round {
+                                tiny_skia::LineCap::Round
+                            } else {
+                                tiny_skia::LineCap::Butt
+                            },
+                            line_join: if style.round {
+                                tiny_skia::LineJoin::Round
+                            } else {
+                                tiny_skia::LineJoin::Miter
+                            },
+                            dash: style
+                                .dash
+                                .and_then(|dash| tiny_skia::StrokeDash::new(dash.to_vec(), 0.0)),
                             ..Default::default()
                         },
                         *transform,

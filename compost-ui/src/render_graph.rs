@@ -949,7 +949,10 @@ impl RenderGraph {
                             opacity *= value;
                             clip.geometry.window_bounds().outward()
                         }
-                        Command::AlphaMaskPush(crate::render::AlphaMask::Vertical(_)) => {
+                        Command::AlphaMaskPush(
+                            crate::render::AlphaMask::Vertical(_)
+                            | crate::render::AlphaMask::VerticalRamp(_),
+                        ) => {
                             unsupported_shape_clip = true;
                             clip.geometry.window_bounds().outward()
                         }

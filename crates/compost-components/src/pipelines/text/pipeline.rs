@@ -15,7 +15,10 @@ use glyphon::fontdb;
 use lru::LruCache;
 use parking_lot::{ArcRwLockReadGuard, ArcRwLockWriteGuard, Mutex, RawRwLock, RwLock};
 
-use super::command::{TextCommand, TextConstraint};
+use super::{
+    command::{TextCommand, TextConstraint},
+    spans::TextSpan,
+};
 
 struct TextResources {
     font_system: Arc<RwLock<glyphon::FontSystem>>,
@@ -74,6 +77,8 @@ impl TextLayoutKey {
 pub(crate) struct TextLineLimit {
     pub(crate) max_lines: Option<usize>,
     pub(crate) ellipsis: Option<bool>,
+    /// Cuts the middle out rather than the end.
+    pub(crate) middle: bool,
 }
 
 impl TextLineLimit {
@@ -82,28 +87,39 @@ impl TextLineLimit {
 
         let single_line = constraint.single_line;
         let ellipsis = self.ellipsis.unwrap_or(single_line);
-        let height = self
-            .max_lines
-            .map(|lines| buffer.metrics().line_height * lines as f32);
-        let max_height = match (height, constraint.max_height) {
-            (Some(line_height), Some(height)) => Some(line_height.min(height)),
-            (height, constraint_height) => height.or(constraint_height),
+        let line_height = buffer.metrics().line_height;
+        // The shaper's own height limit takes a line to be as tall as its font.
+        let lines = match (self.max_lines, constraint.max_height) {
+            (Some(lines), Some(height)) => Some(lines.min(lines_within(height, line_height))),
+            (None, Some(height)) if ellipsis => Some(lines_within(height, line_height)),
+            (lines, _) => lines,
+        };
+        let max_height = match (lines, constraint.max_height) {
+            (Some(lines), Some(height)) => Some(height.min(line_height * lines as f32)),
+            (lines, height) => lines.map(|lines| line_height * lines as f32).or(height),
         };
         buffer.set_wrap(if single_line {
             glyphon::Wrap::None
         } else {
             glyphon::Wrap::WordOrGlyph
         });
-        buffer.set_ellipsize(match (single_line, ellipsis, self.max_lines, max_height) {
-            (true, true, _, _) => Ellipsize::End(EllipsizeHeightLimit::Lines(1)),
-            (false, true, Some(lines), _) if height == max_height => {
-                Ellipsize::End(EllipsizeHeightLimit::Lines(lines))
-            }
-            (false, true, _, Some(height)) => Ellipsize::End(EllipsizeHeightLimit::Height(height)),
+        let cut = if self.middle {
+            Ellipsize::Middle
+        } else {
+            Ellipsize::End
+        };
+        buffer.set_ellipsize(match (single_line, ellipsis, lines) {
+            (true, true, _) => cut(EllipsizeHeightLimit::Lines(1)),
+            (false, true, Some(lines)) => cut(EllipsizeHeightLimit::Lines(lines)),
             _ => Ellipsize::None,
         });
         buffer.set_size(constraint.max_width, max_height);
     }
+}
+
+/// How many whole lines stand within `height`, one at the least.
+fn lines_within(height: f32, line_height: f32) -> usize {
+    ((height / line_height + 0.001).floor() as usize).max(1)
 }
 
 fn ellipsize_last_paragraph(
@@ -146,6 +162,9 @@ fn ellipsize_last_paragraph(
     tail.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(remaining)));
     tail.set_size(buffer.size().0, None);
     tail.set_text(&text, attrs, glyphon::Shaping::Advanced, line.align());
+    if let Some(tail) = tail.lines.first_mut() {
+        tail.set_attrs_list(line.attrs_list().clone());
+    }
     tail.shape_until_scroll(fonts, false);
     if let Some(line) = tail.lines.into_iter().next() {
         buffer.lines.truncate(last + 1);
@@ -434,10 +453,10 @@ impl TextFormat {
         let Some((ascent, descent)) = self.natural_font_extents(&mut fonts) else {
             return self.line_height;
         };
-        // The empty paragraph uses a whole-pixel natural line height as its strut.
-        // Its centered leading and the face descent can extend below that strut.
+        // The face stands in the middle of the line, its height a whole number of pixels, and the leading and the
+        // face's descent can reach below it.
         let natural_height = (ascent + descent).round().max(1.0);
-        let baseline = self.line_height * ascent / natural_height;
+        let baseline = ascent + (self.line_height - natural_height) * 0.5;
         (baseline + descent + (self.line_height - self.font_size) * 0.5).floor()
     }
 
@@ -674,9 +693,10 @@ pub struct TextData {
     text: Arc<str>,
     format: TextFormat,
     is_buffer_backed: bool,
-    base_span_colors: Option<Arc<Vec<Option<glyphon::Color>>>>,
+    base_span_colors: SpanColors,
     span_opacity: f32,
     pub(crate) shadow_sigma: f32,
+    spans: Arc<[TextSpan]>,
 }
 
 #[derive(Debug, Clone)]
@@ -686,6 +706,15 @@ struct ShapedText {
     measure: TextMeasureInfo,
     font_revision: u32,
     block_format: Option<TextFormat>,
+    /// Where an editor's first line ends, which is how tall it stands with a single line.
+    line_bottom: Option<f32>,
+}
+
+/// What stands above and below a face in a line of `line_height`. A face that rounds down shares out the height it gave
+/// up as well.
+pub(super) fn shared_leading(line_height: f32, above: f32, below: f32) -> f32 {
+    let natural = (above + below).min((above + below).round());
+    (line_height - natural) * 0.5
 }
 
 impl ShapedText {
@@ -697,6 +726,7 @@ impl ShapedText {
             measure,
             font_revision,
             block_format: None,
+            line_bottom: None,
         }
     }
 
@@ -738,7 +768,7 @@ impl ShapedText {
                 let mut ascent = f32::NEG_INFINITY;
                 let mut descent = f32::NEG_INFINITY;
                 let mut include = |above: f32, below: f32| {
-                    let leading = (line_height - above - below) * 0.5;
+                    let leading = shared_leading(line_height, above, below);
                     ascent = ascent.max(if trim_outer && index == 0 {
                         above
                     } else {
@@ -758,7 +788,7 @@ impl ShapedText {
                     });
                     include(above, below);
                 }
-                let (height, baseline) = if empty {
+                let (height, baseline, drawn) = if empty {
                     let (above, below) = default_extents.unwrap_or((format.font_size, 0.0));
                     let natural = (above + below).round().max(1.0);
                     let height = if trim_outer {
@@ -766,10 +796,12 @@ impl ShapedText {
                     } else {
                         natural.max(line_height)
                     };
-                    (height, above * height / natural)
+                    let baseline = above + (height - natural) * 0.5;
+                    (height, baseline, baseline)
                 } else {
+                    // The line's rounded height moves the baseline it reports, not where its glyphs stand.
                     let height = (ascent + descent).round().max(0.0);
-                    (height, height - descent)
+                    (height, height - descent, ascent)
                 };
                 if index == 0 {
                     self.measure.first_baseline = baseline;
@@ -777,7 +809,7 @@ impl ShapedText {
                 self.measure.last_baseline = top + baseline;
                 top += height;
                 index += 1;
-                Some((height, baseline))
+                Some((height, drawn))
             });
         }
         self.measure.size[1] = top.ceil() as u32;
@@ -832,7 +864,8 @@ impl TextMeasureInfo {
                             | glyphon::cosmic_text::Align::End
                     )
                 )
-        }) {
+        }) || cut_short(buffer)
+        {
             width = buffer.size().0.unwrap_or(width);
         }
         Self {
@@ -845,6 +878,32 @@ impl TextMeasureInfo {
             line_count,
         }
     }
+}
+
+/// Whether an ellipsis stands for words that had no room.
+fn cut_short(buffer: &glyphon::Buffer) -> bool {
+    let (Some(room), size) = (buffer.size().0, buffer.metrics().font_size) else {
+        return false;
+    };
+    buffer.ellipsize() != glyphon::cosmic_text::Ellipsize::None
+        && buffer.lines.iter().any(|line| {
+            let spans = line.shape_opt().map(|line| &line.spans);
+            let words = spans.into_iter().flatten().flat_map(|span| &span.words);
+            words.map(|word| word.width(size)).sum::<f32>() > room
+        })
+}
+
+type SpanColors = Option<Arc<Vec<Option<glyphon::Color>>>>;
+
+/// The color of each glyph, when any has one of its own.
+fn span_colors(buffer: &glyphon::Buffer) -> SpanColors {
+    let colors: Vec<_> = buffer
+        .lines
+        .iter()
+        .flat_map(|line| line.layout_opt().into_iter().flatten())
+        .flat_map(|line| line.glyphs.iter().map(|glyph| glyph.color_opt))
+        .collect();
+    colors.iter().any(Option::is_some).then(|| Arc::new(colors))
 }
 
 fn buffer_lines_eq(lhs: &[glyphon::BufferLine], rhs: &[glyphon::BufferLine]) -> bool {
@@ -868,6 +927,7 @@ impl PartialEq for TextData {
             || self.shadow_sigma != other.shadow_sigma
             || self.format != other.format
             || self.text != other.text
+            || self.spans != other.spans
         {
             return false;
         }
@@ -923,14 +983,36 @@ impl TextData {
         constraint: TextConstraint,
         line_limit: TextLineLimit,
     ) -> Self {
+        Self::shape_spans(text, Arc::from([]), color, format, constraint, line_limit)
+    }
+
+    pub(crate) fn shape_spans(
+        text: Arc<str>,
+        spans: Arc<[TextSpan]>,
+        color: Color,
+        format: TextFormat,
+        constraint: TextConstraint,
+        line_limit: TextLineLimit,
+    ) -> Self {
         let resources = compost_ui::runtime_resource::<TextResources>();
-        let key = (text.len() <= SHORT_TEXT_BYTES)
+        let key = (text.len() <= SHORT_TEXT_BYTES && spans.is_empty())
             .then(|| TextLayoutKey::new(&text, format, &constraint, line_limit));
         let layout = resources.cached_layout(key.as_ref()).unwrap_or_else(|| {
             resources.create_layout(key, |fonts, revision| {
-                Self::build_layout(fonts, revision, &text, format, &constraint, line_limit)
+                Self::build_layout(
+                    fonts,
+                    revision,
+                    &text,
+                    &spans,
+                    format,
+                    &constraint,
+                    line_limit,
+                )
             })
         });
+        let base_span_colors = (!spans.is_empty())
+            .then(|| span_colors(&layout.buffer))
+            .flatten();
         Self {
             layout,
             paragraph_bounds: None,
@@ -939,9 +1021,10 @@ impl TextData {
             text,
             format,
             is_buffer_backed: false,
-            base_span_colors: None,
+            base_span_colors,
             span_opacity: 1.0,
             shadow_sigma: 0.0,
+            spans,
         }
     }
 
@@ -955,7 +1038,7 @@ impl TextData {
         line_limit: TextLineLimit,
     ) {
         let resources = compost_ui::runtime_resource::<TextResources>();
-        let key = (self.text.len() <= SHORT_TEXT_BYTES)
+        let key = (self.text.len() <= SHORT_TEXT_BYTES && self.spans.is_empty())
             .then(|| TextLayoutKey::new(&self.text, self.format, constraint, line_limit));
         self.layout = resources.cached_layout(key.as_ref()).unwrap_or_else(|| {
             resources.create_layout(key, |fonts, revision| {
@@ -969,6 +1052,7 @@ impl TextData {
                         fonts,
                         revision,
                         &self.text,
+                        &self.spans,
                         self.format,
                         constraint,
                         line_limit,
@@ -976,26 +1060,51 @@ impl TextData {
                 }
             })
         });
+        if !self.spans.is_empty() {
+            self.base_span_colors = span_colors(&self.layout.buffer);
+            self.span_opacity = 1.0;
+        }
+    }
+
+    pub(crate) fn spans(&self) -> &Arc<[TextSpan]> {
+        &self.spans
+    }
+
+    /// An editor's text, its lines standing as they do in a paragraph of the same height.
+    pub(crate) fn from_editor_buffer(
+        mut text_buffer: glyphon::Buffer,
+        fonts: &mut glyphon::FontSystem,
+    ) -> Self {
+        let line_height = text_buffer.metrics().line_height;
+        let mut faces = super::font_metrics::LineFaces::default();
+        let mut line_bottom = None;
+        for paragraph in &mut text_buffer.lines {
+            paragraph.set_layout_line_metrics(|line| {
+                let (mut ascent, mut descent) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+                let mut reach = f32::NEG_INFINITY;
+                if !faces.for_each(line, fonts, |above, below| {
+                    let leading = shared_leading(line_height, above, below);
+                    ascent = ascent.max(above + leading);
+                    descent = descent.max(below + leading);
+                    // The line ends where the face's own height puts it, not the height it rounds down to.
+                    reach = reach.max(below + (line_height - above - below) * 0.5);
+                }) {
+                    line_bottom.get_or_insert(line_height);
+                    return None;
+                }
+                let height = (ascent + descent).round();
+                line_bottom.get_or_insert((height - descent + reach.min(descent)).floor());
+                Some((height, ascent))
+            });
+        }
+        let mut data = Self::from_buffer(text_buffer);
+        Arc::make_mut(&mut data.layout).line_bottom = line_bottom;
+        data
     }
 
     /// Builds [`TextData`] directly from a pre-shaped glyphon buffer.
     pub fn from_buffer(text_buffer: glyphon::Buffer) -> Self {
-        let has_span_colors = text_buffer
-            .lines
-            .iter()
-            .flat_map(|line| line.layout_opt().into_iter().flatten())
-            .flat_map(|line| line.glyphs.iter())
-            .any(|glyph| glyph.color_opt.is_some());
-        let base_span_colors = has_span_colors.then(|| {
-            Arc::new(
-                text_buffer
-                    .lines
-                    .iter()
-                    .flat_map(|line| line.layout_opt().into_iter().flatten())
-                    .flat_map(|line| line.glyphs.iter().map(|glyph| glyph.color_opt))
-                    .collect(),
-            )
-        });
+        let base_span_colors = span_colors(&text_buffer);
         let metrics = text_buffer.metrics();
         Self {
             layout: Arc::new(ShapedText::new(text_buffer, 0)),
@@ -1018,6 +1127,7 @@ impl TextData {
             base_span_colors,
             span_opacity: 1.0,
             shadow_sigma: 0.0,
+            spans: Arc::from([]),
         }
     }
 
@@ -1091,6 +1201,7 @@ impl TextData {
         font_system: &mut glyphon::FontSystem,
         font_revision: u32,
         text: &str,
+        spans: &[TextSpan],
         format: TextFormat,
         constraint: &TextConstraint,
         line_limit: TextLineLimit,
@@ -1116,6 +1227,7 @@ impl TextData {
             glyphon::Shaping::Advanced,
             format.align.and_then(TextAlign::shaping_alignment),
         );
+        super::spans::apply(&mut text_buffer, spans, &attrs, font_size);
         text_buffer.shape_until_scroll(font_system, false);
         if line_limit.ellipsis == Some(true) && !constraint.single_line {
             ellipsize_last_paragraph(&mut text_buffer, font_system, &attrs, line_limit.max_lines);
@@ -1133,13 +1245,33 @@ impl TextData {
         self.current_color = color;
     }
 
-    pub(crate) fn editor_height(&self, format: TextFormat) -> u32 {
+    /// How tall an editor of this text stands. With a single line it ends where that line does, as Compose has it.
+    pub(crate) fn editor_height(&self, format: TextFormat, single_line: bool) -> u32 {
         let height = self.layout.measure.size[1];
-        if self.layout.buffer.lines.len() == 1 && self.layout.buffer.lines[0].text().is_empty() {
-            height.max(format.empty_line_bottom().ceil() as u32)
-        } else {
-            height
+        if !single_line {
+            return height;
         }
+        let empty =
+            self.layout.buffer.lines.len() == 1 && self.layout.buffer.lines[0].text().is_empty();
+        let bottom = if empty {
+            Some(format.empty_line_bottom())
+        } else {
+            self.layout.line_bottom
+        };
+        bottom.map_or(height, |bottom| bottom.max(0.0) as u32)
+    }
+
+    /// How wide the widest part of this text is that a line may not break within.
+    pub(crate) fn widest_unbroken(&self) -> f32 {
+        let lines = self.layout.buffer.lines.iter();
+        let size = self.layout.buffer.metrics().font_size;
+        lines
+            .filter_map(|line| line.shape_opt())
+            .flat_map(|line| &line.spans)
+            .flat_map(|span| &span.words)
+            .map(|word| word.width(size))
+            .fold(0.0, f32::max)
+            .ceil()
     }
 
     pub(crate) fn measure_info(&self) -> TextMeasureInfo {
@@ -1321,6 +1453,7 @@ mod tests {
                 &mut fonts,
                 0,
                 "MMMM\nM",
+                &[],
                 super::TextFormat::from(style).with_alignment(Some(align)),
                 &TextConstraint {
                     max_width: Some(width),
@@ -1357,6 +1490,7 @@ mod tests {
                 fonts,
                 0,
                 text,
+                &[],
                 format,
                 &TextConstraint::default(),
                 TextLineLimit::default(),
@@ -1372,7 +1506,7 @@ mod tests {
         assert_eq!(empty.first_baseline, 15.203125);
         let two = shape(&mut fonts, "FIRE\nWATER");
         assert_eq!(two.size[1], 28);
-        assert_eq!(two.first_baseline, 15.6015625);
+        assert_eq!(two.first_baseline, 15.5);
         assert_eq!(two.last_baseline, 24.0);
     }
 
@@ -1388,15 +1522,16 @@ mod tests {
             &mut fonts,
             0,
             "FIRE\nWATER",
+            &[],
             format,
             &TextConstraint::default(),
             TextLineLimit::default(),
         );
         assert_eq!(layout.measure.size[1], 44);
-        assert_eq!(layout.measure.first_baseline, 15.6015625);
+        assert_eq!(layout.measure.first_baseline, 15.5);
         assert_eq!(layout.measure.last_baseline, 40.0);
         let runs: Vec<_> = layout.buffer.layout_runs().collect();
-        assert_eq!((runs[0].line_y, runs[1].line_y), (15.6015625, 40.0));
+        assert_eq!((runs[0].line_y, runs[1].line_y), (15.203125, 39.703125));
         assert_eq!((runs[0].line_height, runs[1].line_height), (22.0, 22.0));
     }
 
@@ -1438,6 +1573,7 @@ mod tests {
             &mut fonts,
             0,
             "Wi",
+            &[],
             style.into(),
             &TextConstraint::default(),
             TextLineLimit::default(),
@@ -1457,6 +1593,7 @@ mod tests {
         let limit = TextLineLimit {
             max_lines: Some(2),
             ellipsis: Some(true),
+            middle: false,
         };
         let narrow = TextConstraint {
             max_width: Some(240.0),
@@ -1488,6 +1625,34 @@ mod tests {
         let runs: Vec<_> = data.layout.buffer.layout_runs().collect();
         assert_eq!(runs.len(), 3);
         assert_eq!(runs[2].text, "Third");
+    }
+
+    #[test]
+    fn cut_text_takes_its_room_and_shows_only_whole_lines() {
+        let session = compost_ui::RuntimeSession::new();
+        let _session = session.enter();
+        let mut style = MaterialTypography::default().body_large;
+        style.line_height = Some(compost_ui::Dp(20.0));
+        let words = "Several words that are far too long for the room they get here";
+        crate::fonts::prepare(words, style.font_family);
+        let limit = TextLineLimit {
+            max_lines: Some(4),
+            ellipsis: Some(true),
+            middle: false,
+        };
+        let measured = |words: &str, max_height| {
+            let room = TextConstraint {
+                max_width: Some(120.0),
+                max_height,
+                ..Default::default()
+            };
+            TextData::shape_prepared(words.into(), Color::BLACK, style.into(), room, limit)
+                .measure_info()
+                .size
+        };
+        assert_eq!(measured(words, Some(30.0)), [120, 20]);
+        assert_eq!(measured(words, Some(45.0)), [120, 40]);
+        assert!(measured("Some", Some(30.0))[0] < 120);
     }
 
     #[test]
