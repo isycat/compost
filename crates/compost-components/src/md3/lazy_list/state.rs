@@ -48,8 +48,16 @@ impl LazyListState {
         self.list
     }
 
-    /// The items of which some shows, in order.
+    /// The items of which some shows, in order. One that has not been laid out yet is not among them.
     pub fn visible_items(self) -> Vec<VisibleItem> {
+        let mut items = self.items_in_sight();
+        self.list
+            .with(|list| items.retain(|item| list.is_measured(item.index)));
+        items
+    }
+
+    /// Those that lie in the room as far as is known, some with an estimated size.
+    fn items_in_sight(self) -> Vec<VisibleItem> {
         let scroll = ScrollState::from(self);
         let (top, room) = (scroll.value(), scroll.viewport_size());
         self.list.with(|list| {
@@ -85,12 +93,12 @@ impl LazyListState {
 
     /// The first item of which some shows, or 0 where there is none.
     pub fn first_visible_item_index(self) -> usize {
-        self.visible_items().first().map_or(0, |item| item.index)
+        self.items_in_sight().first().map_or(0, |item| item.index)
     }
 
     /// How much of the first item that shows is scrolled away, in pixels.
     pub fn first_visible_item_scroll_offset(self) -> f32 {
-        self.visible_items()
+        self.items_in_sight()
             .first()
             .map_or(0.0, |item| -item.offset)
     }

@@ -897,6 +897,9 @@ pub trait FocusModifierExt {
 
     /// Registers a callback invoked with this node's window rectangle after
     /// attachment and whenever the rectangle changes.
+    ///
+    /// Like the other observers here, it reports what lies inside the layout
+    /// modifiers before it: after padding, the rectangle within that padding.
     fn on_globally_positioned<F>(self, handler: F) -> Modifier
     where
         F: Into<CallbackWith<crate::PxRect>>;
@@ -975,8 +978,8 @@ impl Modifier {
         self
     }
 
-    /// Observes measured dimensions in local layout units after initial
-    /// placement and size changes. Moving or scaling an ancestor does not
+    /// Observes measured dimensions in local layout units, inside the layout
+    /// modifiers before this one, after initial placement and size changes. Moving or scaling an ancestor does not
     /// trigger a callback unless the local measured size changes. Hidden
     /// layouts resume observation when placed again.
     pub fn on_layout_size_changed<F>(self, handler: F) -> Self
@@ -1364,8 +1367,10 @@ impl Modifier {
         let materialized = self.materialize(instance, &crate::runtime::modifier_attachment_path());
         let effects = materialized.clone();
 
-        CompostRuntime::with_mut(|runtime| {
+        let mut inside_layouts = CompostRuntime::with_mut(|runtime| {
+            let before = runtime.current_modifier_layout_count();
             runtime.append_current_modifier(materialized);
+            before
         });
         crate::nested_scroll::attachment_changed();
 
@@ -1379,6 +1384,7 @@ impl Modifier {
             let mut leading_focus_properties = None;
             let mut leading_policy = None;
             effects.element.fold_actions(&mut |effect| match effect {
+                ModifierAction::Layout(_) => inside_layouts += 1,
                 ModifierAction::Build(node) => {
                     CompostRuntime::with_mut(|runtime| node.apply(runtime));
                 }
@@ -1422,7 +1428,12 @@ impl Modifier {
                 }
                 ModifierAction::GloballyPositioned(handler) => {
                     CompostRuntime::with_mut(|runtime| {
-                        runtime.push_current_globally_positioned_handler(*handler);
+                        runtime.push_current_globally_positioned_handler(
+                            crate::component_tree::PositionObserver {
+                                handler: *handler,
+                                inside_layouts,
+                            },
+                        );
                     });
                 }
                 _ => {}
@@ -1462,6 +1473,14 @@ impl Modifier {
     {
         self.attach();
         child();
+    }
+
+    pub(crate) fn layout_count(&self) -> usize {
+        if !self.element.kinds().intersects(ActionKinds::LAYOUT) {
+            return 0;
+        }
+        let layouts = |action: &&ModifierAction| matches!(action, ModifierAction::Layout(_));
+        self.element.actions().filter(layouts).count()
     }
 
     /// Returns true when the modifier has no actions.

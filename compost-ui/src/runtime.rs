@@ -2242,9 +2242,15 @@ impl CompostRuntime {
         }
     }
 
+    pub(crate) fn current_modifier_layout_count(&mut self) -> usize {
+        self.component_tree
+            .current_node_mut()
+            .map_or(0, |node| node.modifier.layout_count())
+    }
+
     pub(crate) fn push_current_globally_positioned_handler(
         &mut self,
-        handler: crate::component_tree::GloballyPositionedHandler,
+        handler: crate::component_tree::PositionObserver,
     ) {
         if let Some(node) = self.component_tree.current_node_mut() {
             node.interaction_mut()

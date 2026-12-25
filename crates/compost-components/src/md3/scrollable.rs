@@ -2838,6 +2838,48 @@ mod scroll_tests {
                 });
         }
 
+        /// Shows 400 dp of something that is no taller than its room, as a drawing of rows is.
+        #[compost]
+        fn scrollable_modifier_case(
+            output: compost_ui::testing::TestProbe<Option<State<ScrollableController>>>,
+        ) {
+            let controller = remember(ScrollableController::new);
+            output.set(Some(controller));
+            controller.with_mut(|controller| {
+                controller.override_child_size(compost_ui::ComputedData {
+                    width: Px(100),
+                    height: Px(400),
+                });
+            });
+            layout(compost_ui::layout::Stack)
+                .modifier(Modifier::new().scrollable(controller, true, false))
+                .child(|| {
+                    let tag = SemanticsArgs {
+                        test_tag: Some("inner".to_string()),
+                        ..SemanticsArgs::clear()
+                    };
+                    let size = Modifier::new().size(Dp(100.0), Dp(100.0));
+                    spacer().modifier(size.semantics(tag));
+                });
+        }
+
+        #[test]
+        fn a_scrollable_node_moves_its_controller_and_leaves_its_content() {
+            let output = compost_ui::testing::TestProbe::default();
+            let mut session = UiTest::new()
+                .content(|| scrollable_modifier_case(output.clone()))
+                .viewport(100, 100);
+            session.frames(2);
+            let at = PxPosition::new(Px(50), Px(50));
+            session.pointer_move(compost_ui::MOUSE_POINTER_ID, at);
+            session.pointer_scroll(compost_ui::MOUSE_POINTER_ID, at, 0.0, -80.0);
+            let snapshot = session.frames(60);
+            let controller = output.get().expect("scroll controller");
+            let position = session.run(|| controller.with(|c| c.child_position().y));
+            assert!((-300.0..0.0).contains(&position), "{position}");
+            snapshot.node("inner").y(0);
+        }
+
         #[test]
         fn cached_viewport_publishes_updated_scroll_extent() {
             let output = compost_ui::testing::TestProbe::default();

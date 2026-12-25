@@ -611,11 +611,13 @@ fn apply_slider_pointer_modifier(
     } else {
         base
     };
-    modifier
-        .minimum_interactive_component_size()
-        .on_layout_coordinates(move |coordinates: compost_ui::LayoutCoordinates| {
-            size.set_if_changed(coordinates.local_size);
+    // Its semantics stand out from the whole node, whatever `modifier` lays out within that.
+    Modifier::new()
+        .on_layout_size_changed(move |whole: PxSize| {
+            size.set_if_changed(whole);
         })
+        .then(modifier)
+        .minimum_interactive_component_size()
         .push_keyboard_input(SliderKeyboardModifierNode {
             axis: args.axis,
             model: keyboard_model,

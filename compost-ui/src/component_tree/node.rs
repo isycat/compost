@@ -138,7 +138,7 @@ pub(crate) struct NodeInteraction {
     pub(crate) focus_event_handlers: Vec<FocusEventHandler>,
     pub(crate) focus_beyond_bounds_handler: Option<FocusBeyondBoundsHandler>,
     pub(crate) focus_reveal_handler: Option<FocusRevealHandler>,
-    pub(crate) globally_positioned_handlers: Vec<GloballyPositionedHandler>,
+    pub(crate) globally_positioned_handlers: Vec<PositionObserver>,
 }
 
 impl NodeInteraction {
@@ -197,7 +197,7 @@ pub(crate) struct ComponentNodeMetaData {
     pub(super) geometry_initialized: bool,
     pub(super) observes_geometry: bool,
     pub(super) observes_size: bool,
-    pub(super) observes_content_coordinates: bool,
+    pub(super) observes_inner_layout: bool,
     pub(super) paint_dirty: bool,
     accessibility_written: bool,
     pub computed_data: Option<ComputedData>,
@@ -249,7 +249,7 @@ impl ComponentNodeMetaData {
             geometry_initialized: false,
             observes_geometry: false,
             observes_size: false,
-            observes_content_coordinates: false,
+            observes_inner_layout: false,
             paint_dirty: true,
             accessibility_written: false,
             computed_data: None,
@@ -602,6 +602,14 @@ pub enum GloballyPositionedHandler {
     Visible(CallbackWith<Option<crate::FloatRect>>),
     InSpace(CallbackWith<crate::FloatRect>),
     Size(CallbackWith<PxSize>),
+}
+
+/// A handler, and how many layout modifiers of its node come before it: it reports what lies
+/// inside those.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct PositionObserver {
+    pub handler: GloballyPositionedHandler,
+    pub inside_layouts: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -1734,9 +1742,8 @@ pub(crate) fn measure_node(
                         if component_node_metadatas
                             .get(&node_id)
                             .is_some_and(|metadata| {
-                                metadata.observes_content_coordinates
-                                    && metadata.draw_layout.content_bounds()
-                                        != draw_layout.content_bounds()
+                                metadata.observes_inner_layout
+                                    && metadata.draw_layout != draw_layout
                             })
                         {
                             component_node_metadatas.geometry_changed.insert(node_id);
@@ -1851,8 +1858,7 @@ pub(crate) fn measure_node(
     if component_node_metadatas
         .get(&node_id)
         .is_some_and(|metadata| {
-            metadata.observes_content_coordinates
-                && metadata.draw_layout.content_bounds() != measured.draw_layout.content_bounds()
+            metadata.observes_inner_layout && metadata.draw_layout != measured.draw_layout
         })
     {
         component_node_metadatas.geometry_changed.insert(node_id);
