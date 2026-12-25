@@ -58,7 +58,8 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     // `in.position` is the unit quad vertex (0,0 to 1,1).
     let instance_pos = in.rect.xy;
     let instance_size = in.rect.zw;
-    let aa_pad = select(0.0, 0.5, render_mode == MODE_FILL && in.corner_radii.x < 0.0);
+    // A whole pixel around the shape keeps the quad's own edge out of partly covered pixels.
+    let aa_pad = select(1.0, 0.0, render_mode == MODE_SCALED_FILL || render_mode == MODE_FRACTIONAL_RECT);
     let gaussian_pad = select(aa_pad, 3.0 * border_width, render_mode == MODE_SHADOW);
     let pad = select(gaussian_pad, border_width, render_mode == MODE_ELEVATION_SHADOW);
 
@@ -461,7 +462,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     // Analytic gradients keep coverage independent of screen derivative-quad alignment.
     let dist_aa = max(0.5 * (abs(shape_sample.y) + abs(shape_sample.z)), EPS_DISCARD);
     let circle = is_ellipse(instance.corner_radii) && size.x == size.y;
-    let circular_corners = circle || (instance.corner_radii.x > 0.0
+    let circular_corners = circle || all(instance.corner_radii == vec4f(0.0)) || (instance.corner_radii.x > 0.0
         && all(instance.corner_radii == vec4f(instance.corner_radii.x)) && all(instance.corner_g2 == vec4f(2.0)));
     let uniform_scale = mode != MODE_SCALED_FILL || all(instance.ripple_params.xy == vec2f(1.0));
     let fill_mask = edge_coverage(dist, dist_aa, circular_corners && uniform_scale);

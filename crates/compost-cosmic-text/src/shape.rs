@@ -2603,8 +2603,12 @@ impl ShapeLine {
 
                                 for (glyph_i, glyph) in word.glyphs.iter().enumerate().rev() {
                                     let glyph_width = glyph.width(font_size);
-                                    if current_visual_line.w + (word_range_width + glyph_width)
-                                        <= width_opt.unwrap_or(f32::INFINITY)
+                                    // A glyph wider than the whole line still takes its place on it.
+                                    let first_on_line = current_visual_line.ranges.is_empty()
+                                        && word_range_width == 0.0;
+                                    if first_on_line
+                                        || current_visual_line.w + (word_range_width + glyph_width)
+                                            <= width_opt.unwrap_or(f32::INFINITY)
                                     {
                                         word_range_width += glyph_width;
                                     } else {
@@ -2886,8 +2890,12 @@ impl ShapeLine {
 
                                 for (glyph_i, glyph) in word.glyphs.iter().enumerate() {
                                     let glyph_width = glyph.width(font_size);
-                                    if current_visual_line.w + (word_range_width + glyph_width)
-                                        <= width_opt.unwrap_or(f32::INFINITY)
+                                    // A glyph wider than the whole line still takes its place on it.
+                                    let first_on_line = current_visual_line.ranges.is_empty()
+                                        && word_range_width == 0.0;
+                                    if first_on_line
+                                        || current_visual_line.w + (word_range_width + glyph_width)
+                                            <= width_opt.unwrap_or(f32::INFINITY)
                                     {
                                         word_range_width += glyph_width;
                                     } else {
