@@ -1,3 +1,19 @@
+# Changelog
+
+## [v0.3.0] - 2026-12-25
+
+- **Breaking:** `LazyListState::visible_items` leaves out items that have not been laid out yet.
+- **Breaking:** `FocusProperties`, `SemanticsArgs`, `TextSpanStyle` and `TextInputProps` have new fields: `keeps_focus`, `on_click`, `font_family` and `leave_on_submit`. Parent coordinates in `LayoutCoordinates` count from inside what the parent scrolls or moves.
+- `ModifierExt::scrollable` scrolls a controller over a node whose content shows for itself where it is scrolled to.
+- Lines, outlines and shapes between two pixels cover their exact share of each, and a letter wider than its room is drawn whole.
+- Basic text fields whose caller holds the value, with undo, transformations that style what is typed, and styled spans.
+- Scroll, list and grid states that tell what shows and can be scrolled, bringing nodes into view, and edge fades.
+- Canvases draw past their node, take painters, outlined letters and slanted drawing, and keep text sharp at any place.
+- File drops, backdrop blur, outer shadows, gradients with transparency, graphics layers, animated values, and gestures for several touches and double taps.
+- Text wraps, truncates and falls back to other fonts where Compose does.
+
+[v0.3.0]: https://github.com/isycat/compost/releases/tag/compost-ui-components-v0.3.0
+
 # Upstream release history
 
 This is the historical changelog imported from upstream. See the [Compost changelog](../../CHANGELOG.md) for Compost releases.

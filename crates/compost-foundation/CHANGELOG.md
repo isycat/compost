@@ -1,3 +1,13 @@
+# Changelog
+
+## [v0.3.0] - 2026-12-25
+
+- Two corners of one side share the length of the shortest edge at most, so that a low shape with large corners is round and not pointed.
+- Key and focus handling closer to Compose: key events by modifier, focus groups with exits, and focus on every press.
+- Gestures for several touches and double taps, and semantics that several modifiers add to one node.
+
+[v0.3.0]: https://github.com/isycat/compost/releases/tag/compost-ui-foundation-v0.3.0
+
 # Upstream release history
 
 This is the historical changelog imported from upstream. See the [Compost changelog](../../CHANGELOG.md) for Compost releases.

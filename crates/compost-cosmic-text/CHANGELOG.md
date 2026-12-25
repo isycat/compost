@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.2.0] - 2026-12-25
+
+- **Breaking:** `ShapeGlyph` has a `space`, and `LayoutLine` and `LayoutRun` have a `selection_top`.
+- Lines break and part as Compose breaks them, font axes can be set, and color emoji are scaled to their exact size.
+
+[v0.2.0]: https://github.com/isycat/compost/releases/tag/compost-ui-cosmic-text-v0.2.0
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),

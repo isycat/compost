@@ -1,3 +1,23 @@
+# Changelog
+
+## [v0.3.0] - 2026-12-25
+
+- **Breaking:** observers of a node's place and size, such as `on_layout_coordinates`, `on_globally_positioned` and `on_layout_size_changed`, report what lies inside the layout modifiers before them, as in Compose. After padding they leave that padding out. Put the observer first to hear of the whole node.
+- **Breaking:** `CompostConfig::sample_count` is 4 unless set, so that clips and slanted shapes have smooth edges.
+- **Breaking:** `FileDrag::files` holds `DraggedFile`s, which a browser gives without a path. `LayoutCoordinates` and `TextStyle` have new fields.
+- **Breaking:** compute filters get the scene in the encoding of `GraphicsDevice::scene_blend_space`, so blurs average encoded color as Compose does. `AlphaMask` has a new `Kept` variant, and `viewport_end_offset` tells the offered room.
+- **Breaking:** `FocusProperties`, `SemanticsArgs`, `TextSpanStyle` and `TextInputProps` have new fields: `keeps_focus`, `on_click`, `font_family` and `leave_on_submit`. Parent coordinates in `LayoutCoordinates` count from inside what the parent scrolls or moves.
+- **Breaking:** a focus callback on a node that takes no focus itself hears of the focus nearest below it.
+- A focus group can keep the focus while it has it, as an open dialog does.
+- A component that called a `Callback` while it was built is built again when that callback changes.
+- What a node draws beyond itself shows even where the node is out of sight or has no size.
+- Lines, outlines and shapes between two pixels cover their exact share of each, and a letter wider than its room is drawn whole.
+- A page that is left ends its work and keeps its saveable state.
+- Key and focus handling closer to Compose: key events by modifier, focus groups with exits, and focus on every press.
+- File drops, backdrop blur, outer shadows, gradients with transparency, graphics layers, animated values, and gestures for several touches and double taps.
+
+[v0.3.0]: https://github.com/isycat/compost/releases/tag/compost-ui-v0.3.0
+
 # Upstream release history
 
 This is the historical changelog imported from upstream. See the [Compost changelog](../CHANGELOG.md) for Compost releases.

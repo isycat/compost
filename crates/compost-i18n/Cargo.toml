@@ -1,6 +1,6 @@
 [package]
 name = "compost-ui-i18n"
-version = "0.2.0"
+version = "0.3.0"
 description = "Reactive Fluent localization for Compost applications"
 edition.workspace = true
 license.workspace = true

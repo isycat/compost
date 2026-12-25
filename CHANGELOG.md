@@ -1,14 +1,20 @@
 # Changelog
 
-## Unreleased
+## 2026-12-25
 
-### 0.2.0 of compost-ui, compost-ui-components, compost-ui-foundation, compost-ui-platform and compost-ui-i18n
+### 0.3.0 of compost-ui, compost-ui-components, compost-ui-foundation, compost-ui-platform and compost-ui-i18n
 
+These follow 0.1. There is no 0.2 of them on crates.io.
+
+- **Breaking:** observers of a node's place and size, such as `on_layout_coordinates`, `on_globally_positioned` and `on_layout_size_changed`, report what lies inside the layout modifiers before them, as in Compose. After padding they leave that padding out. Put the observer first to hear of the whole node.
+- **Breaking:** `LazyListState::visible_items` leaves out items that have not been laid out yet.
 - **Breaking:** `CompostConfig::sample_count` is 4 unless set, so that clips and slanted shapes have smooth edges.
 - **Breaking:** `FileDrag::files` holds `DraggedFile`s, which a browser gives without a path. `LayoutCoordinates` and `TextStyle` have new fields.
 - **Breaking:** compute filters get the scene in the encoding of `GraphicsDevice::scene_blend_space`, so blurs average encoded color as Compose does. `AlphaMask` has a new `Kept` variant, and `viewport_end_offset` tells the offered room.
 - **Breaking:** `FocusProperties`, `SemanticsArgs`, `TextSpanStyle` and `TextInputProps` have new fields: `keeps_focus`, `on_click`, `font_family` and `leave_on_submit`. Parent coordinates in `LayoutCoordinates` count from inside what the parent scrolls or moves.
 - **Breaking:** a focus callback on a node that takes no focus itself hears of the focus nearest below it.
+- Two corners of one side share the length of the shortest edge at most, so that a low shape with large corners is round and not pointed.
+- `ModifierExt::scrollable` scrolls a controller over a node whose content shows for itself where it is scrolled to.
 - A focus group can keep the focus while it has it, as an open dialog does.
 - A component that called a `Callback` while it was built is built again when that callback changes.
 - What a node draws beyond itself shows even where the node is out of sight or has no size.
@@ -23,8 +29,13 @@
 
 ### 0.2.0 of compost-ui-cosmic-text and compost-ui-glyphon, 0.31.1 of compost-winit
 
-- **Breaking:** cosmic-text's `ShapeGlyph` has a `space`, `LayoutLine` and `LayoutRun` have a `selection_top`, glyphon's `RectDef` can be `bare`, and winit tells of files moved over a window by `HoveredFileMoved`.
+- **Breaking:** cosmic-text's `ShapeGlyph` has a `space`, `LayoutLine` and `LayoutRun` have a `selection_top`, the components' `RectDef` can be `bare`, and winit tells of files moved over a window by `HoveredFileMoved`.
 - Lines break and part as Compose breaks them, font axes can be set, and color emoji are scaled to their exact size.
+
+### 0.1.2 of cargo-compost-ui
+
+- New projects start with the 0.3.0 crates.
+- The component checker reports animations that are remembered or run outside a component.
 
 ### Import
 

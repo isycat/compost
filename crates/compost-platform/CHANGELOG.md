@@ -1,3 +1,11 @@
+# Changelog
+
+## [v0.3.0] - 2026-12-25
+
+- Built against compost-ui 0.3.
+
+[v0.3.0]: https://github.com/isycat/compost/releases/tag/compost-ui-platform-v0.3.0
+
 # Upstream release history
 
 This is the historical changelog imported from upstream. See the [Compost changelog](../../CHANGELOG.md) for Compost releases.
