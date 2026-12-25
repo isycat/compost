@@ -80,14 +80,6 @@ fn fs_encoded_to_srgb_attachment(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_encoded_to_linear(in: VertexOutput) -> @location(0) vec4<f32> {
-    let color = sample_source(in);
-    // Scene filters receive linear premultiplied samples.
-    let straight = color.rgb / max(color.a, 0.000001);
-    return vec4<f32>(srgb_to_linear(straight) * color.a, color.a);
-}
-
-@fragment
 fn fs_encoded_straight(in: VertexOutput) -> @location(0) vec4<f32> {
     let color = sample_source(in);
     return vec4<f32>(color.rgb / max(color.a, 0.000001), color.a);

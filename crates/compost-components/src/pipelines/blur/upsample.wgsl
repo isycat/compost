@@ -33,7 +33,8 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
     let thread_f = vec2<f32>(thread_coord);
     let sample_pos = (thread_f + vec2<f32>(0.5)) / scale_f;
-    let uv = sample_pos * tex_size_inv;
+    let covered = ceil(vec2<f32>(f32(uniforms.area_width), f32(uniforms.area_height)) / scale_f);
+    let uv = min(sample_pos, covered - 0.5) * tex_size_inv;
     let color = textureSampleLevel(source_texture, linear_sampler, uv, 0.0);
 
     textureStore(dest_texture, coord, color);

@@ -321,5 +321,13 @@ mod tests {
         assert_eq!(away.len(), 6);
         ui.frame();
         assert!(told(&heard).is_empty());
+
+        // A browser names files only as they are let go.
+        ui.unnamed_files_over(at(80.0, 80.0));
+        ui.frame();
+        assert!(told(&heard).contains(&("outer", Entered, 0)));
+        ui.drop_files(&[Path::new("a.step")]);
+        ui.frame();
+        assert_eq!(told(&heard)[0], ("outer", Dropped(at(80.0, 80.0)), 1));
     }
 }

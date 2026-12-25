@@ -1,5 +1,5 @@
 use compost_ui::{
-    render::{ComputablePipeline, ComputeContext},
+    render::{ComputablePipeline, ComputeContext, SceneBlendSpace},
     wgpu,
 };
 
@@ -13,6 +13,7 @@ struct Uniforms {
     area_y: u32,
     area_width: u32,
     area_height: u32,
+    encoded: u32,
 }
 
 /// Measures the mean luminance of each command's area and scales its colors
@@ -121,6 +122,7 @@ impl ComputablePipeline<ContrastCommand> for ContrastPipeline {
                 area_y: area.y.0 as u32,
                 area_width: area.width.0 as u32,
                 area_height: area.height.0 as u32,
+                encoded: u32::from(context.graphics.scene_blend_space() == SceneBlendSpace::Srgb),
             };
             let uniform_buffer = context
                 .graphics

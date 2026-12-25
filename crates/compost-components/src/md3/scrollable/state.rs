@@ -62,6 +62,14 @@ impl ScrollState {
         })
     }
 
+    /// How much of the content there is room for, in pixels, though there may be less of it.
+    pub(crate) fn offered_size(self) -> f32 {
+        self.along(|now, vertical| {
+            let size = now.offered_size();
+            (if vertical { size.height } else { size.width }).to_f32()
+        })
+    }
+
     /// Whether there is more before what shows.
     pub fn can_scroll_backward(self) -> bool {
         self.value() > 0.5

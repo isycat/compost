@@ -358,8 +358,18 @@ struct KeepBackdrop;
 
 impl DrawModifierNode for KeepBackdrop {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
-        content.draw(ctx.render_input);
-        ctx.render_input.metadata_mut().fragment_mut().keep_scene();
+        let mut kept = KeptContent(content);
+        (ctx.render_input).draw_layer(compost_ui::render::AlphaMask::Kept, &mut kept);
+    }
+}
+
+/// Content whose pixels are kept once it is drawn.
+struct KeptContent<'a>(&'a mut dyn DrawModifierContent);
+
+impl DrawModifierContent for KeptContent<'_> {
+    fn draw(&mut self, input: &mut RenderInput<'_>) {
+        self.0.draw(input);
+        input.metadata_mut().fragment_mut().keep_scene();
     }
 }
 
@@ -529,7 +539,7 @@ mod gradient_tests {
 
     #[test]
     #[ignore = "requires a native GPU adapter for backdrop readback"]
-    fn a_kept_backdrop_is_blurred_without_what_was_laid_over_it() {
+    fn kept_content_is_blurred_alone_over_what_was_laid_on_it() {
         let mut ui = UiTest::new()
             .viewport(100, 100)
             .rendered(crate::CompostComponents)
@@ -538,8 +548,10 @@ mod gradient_tests {
                     .modifier(Modifier::new().fill_max_size())
                     .children(|| {
                         let whole = Modifier::new().size(Dp(100.0), Dp(100.0));
-                        let content = keep_backdrop(whole.clone()).background(Color::WHITE);
-                        boxed().modifier(content);
+                        let content = Modifier::new().size(Dp(40.0), Dp(100.0));
+                        boxed().modifier(keep_backdrop(whole.clone())).children(move || {
+                            boxed().modifier(content.clone().background(Color::WHITE));
+                        });
                         boxed().modifier(whole.background(Color::BLACK));
                         boxed().modifier(kept_backdrop_blur(
                             Modifier::new().size(Dp(100.0), Dp(50.0)),
@@ -549,6 +561,9 @@ mod gradient_tests {
                     });
             });
         ui.frames(2);
-        assert_eq!((ui.pixel(50, 20)[0], ui.pixel(50, 80)[0]), (255, 0));
+        let white = |x, y| ui.pixel(x, y)[0];
+        assert_eq!((white(5, 20), white(5, 80)), (255, 0));
+        assert!((80..=175).contains(&white(40, 20)));
+        assert_eq!(white(95, 20), 0, "nothing was kept there");
     }
 }

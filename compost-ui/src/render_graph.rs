@@ -951,6 +951,9 @@ impl RenderGraph {
                             unsupported_shape_clip = true;
                             region.bounds()
                         }
+                        Command::AlphaMaskPush(crate::render::AlphaMask::Kept) => {
+                            clip.geometry.window_bounds().outward()
+                        }
                         Command::AlphaMaskPush(crate::render::AlphaMask::Uniform(value)) => {
                             opacity *= value;
                             clip.geometry.window_bounds().outward()

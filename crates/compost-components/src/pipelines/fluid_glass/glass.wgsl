@@ -231,6 +231,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let px_to_uv = (instance.rect_uv_bounds.zw - rect_uv_start) / instance.rect_size_px;
     let sample_uv = rect_uv_start + sample_coord * px_to_uv;
     var color: vec3<f32>;
+    var opacity = instance.opacity;
     let tint_weight = instance.tint_color.a;
     if material {
         color = blurred_material_backdrop(instance, sample_uv, instance.blur_sigma_px * px_to_uv);
@@ -250,6 +251,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             color = mix(color, tint, smoothstep(0.35, 1.0, tint_weight));
         }
         color = from_srgb(clamp(color, vec3(0.0), vec3(1.0)));
+    } else if instance.material_mode == 3u {
+        // What was blurred may be clear in part, and then shows what lies under it.
+        let backdrop = textureSampleLevel(t_diffuse, s_diffuse, scene_sample_uv(instance, sample_uv), 0.0);
+        let encoded = instance.scene_encoded != 0u;
+        color = linear_backdrop(vec4(backdrop.rgb / max(backdrop.a, 0.000001), 1.0), encoded);
+        opacity *= backdrop.a;
     } else {
         color = linear_backdrop(textureSampleLevel(t_diffuse, s_diffuse, scene_sample_uv(instance, sample_uv), 0.0), instance.scene_encoded != 0u);
         if tint_weight > 0.0 {
@@ -283,5 +290,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    return compost_scene_output(vec4(color, shape_alpha * instance.opacity));
+    return compost_scene_output(vec4(color, shape_alpha * opacity));
 }

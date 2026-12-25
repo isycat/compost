@@ -3926,8 +3926,9 @@ fn measured_editor_size(
     let height = constraint
         .max_height
         .map_or(height, |max| height.min(Px::from_f32(max).abs()));
-    // The caret has no room of its own: at the end of the text it stands back inside it.
-    let width = Px::from(width);
+    // The caret has no room of its own: at the end of the text it stands back inside it. Only
+    // where there is no text does it need some, or it would be clipped away.
+    let width = Px::from(width).max(cursor_width());
     let width = if single_line {
         constraint
             .max_width

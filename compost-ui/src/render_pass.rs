@@ -249,10 +249,13 @@ pub(crate) enum RenderPassPlan {
     KeepScene,
 }
 
-/// Leaves out the keeps that no compute reads, and joins the draws they parted.
+/// Leaves out the keeps that no compute reads, with the layers made for them, and joins the
+/// draws they parted.
 fn drop_unread_keeps(passes: &mut Vec<RenderPassPlan>, computes: &[ComputePlanItem<'_>]) {
     let mut read = false;
     let mut kept = Vec::with_capacity(passes.len());
+    // Where the end of each layer around stands in `kept`, and whether what is kept in it is read.
+    let mut layers = Vec::new();
     for pass in passes.drain(..).rev() {
         match &pass {
             RenderPassPlan::Compute(range) => {
@@ -262,6 +265,19 @@ fn drop_unread_keeps(passes: &mut Vec<RenderPassPlan>, computes: &[ComputePlanIt
             }
             RenderPassPlan::KeepScene => {
                 if !std::mem::take(&mut read) {
+                    continue;
+                }
+                if let Some((_, is_read)) = layers.last_mut() {
+                    *is_read = true;
+                }
+            }
+            RenderPassPlan::AlphaMaskPop => layers.push((kept.len(), false)),
+            RenderPassPlan::AlphaMaskPush(_, mask) => {
+                let layer = layers.pop();
+                if let Some((end, false)) = layer
+                    && *mask == crate::render::AlphaMask::Kept
+                {
+                    kept.remove(end);
                     continue;
                 }
             }

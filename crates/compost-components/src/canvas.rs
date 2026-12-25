@@ -816,6 +816,8 @@ mod tests {
     use compost_foundation::modifier::ModifierExt as _;
     use compost_ui::{Dp, RuntimeSession, testing::UiTest};
 
+    use crate::md3::theme::TextStyle;
+
     use super::*;
 
     #[test]
@@ -868,6 +870,47 @@ mod tests {
                 assert_eq!(changed.data, paint(label, x, ink, true).data);
             }
         });
+    }
+
+    #[test]
+    fn canvas_text_is_as_sharp_at_any_height_as_on_a_whole_pixel() {
+        RuntimeSession::new().run(|| {
+            let text = MeasuredText::new("Text", Dp(11.0), 400);
+            let at = |y| rasterize(48, |scope| scope.draw_text(&text, [2.0, y], Color::WHITE)).data;
+            let whole = at(0.0);
+            assert_eq!(at(0.3), whole);
+            assert_ne!(at(1.0), whole);
+        });
+    }
+
+    #[test]
+    fn a_measured_line_ends_in_an_ellipsis_where_it_is_too_wide() {
+        RuntimeSession::new().run(|| {
+            let measurer = TextMeasurer::keeping(2);
+            let style = TextStyle::default();
+            let natural = measurer.measure_style("A rather long name", style);
+            let [wide, tall] = natural.metrics().size;
+            let roomy = measurer.measure_line("A rather long name", style, wide as f32 + 1.0);
+            assert_eq!(roomy.metrics().size, [wide, tall]);
+            let cut = measurer.measure_line("A rather long name", style, wide as f32 / 2.0);
+            assert!(cut.metrics().size[0] <= wide / 2);
+            assert_eq!(cut.metrics().size[1], tall);
+        });
+    }
+
+    #[test]
+    fn drawing_is_slanted_by_where_its_steps_go_and_kept_inside_a_rectangle() {
+        let image = rasterize(16, |scope| {
+            scope.clipped_rect([0.0, 0.0], [16.0, 8.0], |scope| {
+                // A step to the right goes down, and a step down goes to the left.
+                let turned = scope.mapped([0.0, 1.0], [-1.0, 0.0], [10.0, 2.0]);
+                turned.draw_rect([0.0, 0.0], [12.0, 4.0], Color::RED);
+            });
+        });
+        let filled = |x: usize, y: usize| image.data[(y * 16 + x) * 4 + 3] == 255;
+        assert!(filled(6, 2) && filled(9, 7));
+        assert!(!filled(5, 4) && !filled(10, 4) && !filled(8, 1));
+        assert!(!filled(8, 8), "it is cut off below the rectangle");
     }
 
     fn rasterize(width: u32, paint: impl FnOnce(&DrawScope)) -> crate::image::ImageData {
@@ -1111,6 +1154,36 @@ mod tests {
         assert_eq!(pixel(8, 3), [255, 0, 0, 255]);
         assert_eq!(pixel(6, 2), [0, 0, 0, 255]);
         assert_eq!(pixel(3, 8), [0, 0, 0, 255]);
+    }
+
+    #[test]
+    #[ignore = "Requires a native GPU adapter for canvas compositing"]
+    fn a_canvas_shows_what_it_draws_past_its_node_unless_something_clips_it() {
+        let outlined = |clips: bool| {
+            let mut view = UiTest::new()
+                .viewport(16, 16)
+                .rendered(crate::CompostComponents)
+                .content(move || {
+                    let ground = Modifier::new().fill_max_size().background(Color::BLACK);
+                    boxed().modifier(ground).children(move || {
+                        let small = Modifier::new()
+                            .offset(Dp(4.0), Dp(4.0))
+                            .size(Dp(8.0), Dp(8.0));
+                        let small = if clips { small.clip_to_bounds() } else { small };
+                        canvas(|scope: DrawScope| {
+                            scope.draw_rect([-2.0, -2.0], [12.0, 12.0], Color::RED);
+                        })
+                        .modifier(small);
+                    });
+                });
+            view.frames(4);
+            view.read_pixels()
+        };
+        let red = |pixels: &[u8], x: usize, y: usize| pixels[(y * 16 + x) * 4] == 255;
+        let (free, clipped) = (outlined(false), outlined(true));
+        assert!(red(&free, 2, 2) && red(&free, 13, 13) && !red(&free, 1, 8));
+        assert!(red(&clipped, 4, 4) && red(&clipped, 11, 11));
+        assert!(!red(&clipped, 3, 8) && !red(&clipped, 12, 8));
     }
 
     #[test]

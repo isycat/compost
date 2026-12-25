@@ -1047,7 +1047,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.2.3",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -1195,7 +1195,7 @@ dependencies = [
 
 [[package]]
 name = "compost-ui"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "accesskit",
  "bumpalo",
@@ -1274,7 +1274,7 @@ dependencies = [
 
 [[package]]
 name = "compost-ui-components"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "compost-ui",
@@ -1312,7 +1312,7 @@ dependencies = [
 
 [[package]]
 name = "compost-ui-cosmic-text"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitflags 2.13.2",
  "compost-ui-windows-glyf",
@@ -1344,14 +1344,14 @@ dependencies = [
 
 [[package]]
 name = "compost-ui-foundation"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "compost-ui",
 ]
 
 [[package]]
 name = "compost-ui-glyphon"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "compost-ui-cosmic-text",
  "criterion",
@@ -1366,7 +1366,7 @@ dependencies = [
 
 [[package]]
 name = "compost-ui-i18n"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "compost-ui",
  "fluent-bundle",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "compost-ui-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "compost-ui",
@@ -1436,7 +1436,7 @@ dependencies = [
 
 [[package]]
 name = "compost-winit"
-version = "0.31.0"
+version = "0.31.1"
 dependencies = [
  "ahash",
  "atomic-waker",
@@ -8855,7 +8855,7 @@ dependencies = [
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "once_cell",
- "ordered-float 5.4.0",
+ "ordered-float 4.6.0",
  "parking_lot 0.12.5",
  "portable-atomic",
  "portable-atomic-util",

@@ -3168,12 +3168,33 @@ mod tests {
         ui.frames(4);
         assert_eq!(shown(state)[0], (20, 0.0));
 
+        assert_eq!(state.viewport_end_offset(), 100.0);
         let scroll = crate::md3::scrollable::ScrollState::from(state);
         assert!(scroll.can_scroll_backward() && scroll.can_scroll_forward());
         ui.run(|| scroll.scroll_by(1e6));
         ui.frames(4);
         assert_eq!(shown(state).last(), Some(&(39, 70.0)));
         assert!(!scroll.can_scroll_forward());
+    }
+
+    #[test]
+    fn a_short_list_tells_how_much_room_there_was_for_items() {
+        let mut ui = compost_ui::testing::UiTest::new().viewport(100, 100);
+        let kept = ui.state(None);
+        ui = ui.content(move || {
+            material_theme().child(move || {
+                let state = super::remember_lazy_list_state();
+                compost_ui::launch((), async move { kept.set(Some(state)) });
+                lazy_column().state(state).items(2, |_| {
+                    fixed_test_box().width(20).height(30);
+                });
+            });
+        });
+        ui.frames(4);
+        let state = kept.get().expect("built");
+        assert_eq!(state.viewport_end_offset(), 100.0);
+        let scroll = crate::md3::scrollable::ScrollState::from(state);
+        assert_eq!(scroll.viewport_size(), 60.0);
     }
 
     #[test]

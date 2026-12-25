@@ -721,3 +721,96 @@ fn the_pointer_goes_to_what_is_drawn_above() {
     }
     assert_eq!(*told.borrow(), ["first", "second", "first"]);
 }
+
+type Followed = Rc<RefCell<Vec<(usize, TouchMove)>>>;
+
+#[compost_ui::compost]
+fn followed_touches(#[prop(skip_eq)] log: Followed) {
+    let modifier = Modifier::new().size(Dp(100.0), Dp(100.0));
+    layout(Stack).modifier(modifier.pointer_input_once(move |mut scope| {
+        let log = log.clone();
+        async move {
+            let mut touches = Touches::default();
+            loop {
+                let event = scope.await_pointer_event(PointerEventPass::Main).await;
+                let went = touches.follow(&event);
+                let held = touches.positions().count();
+                assert_eq!(touches.is_empty(), held == 0);
+                log.borrow_mut().push((held, went));
+            }
+        }
+    }));
+}
+
+#[test]
+fn two_touches_pan_by_their_middle_and_zoom_by_their_spread() {
+    let moves = Rc::new(RefCell::new(Vec::new()));
+    let log = moves.clone();
+    let mut test = UiTest::new()
+        .content(move || followed_touches(log.clone()))
+        .viewport(100, 100);
+    let at = PxPosition::from_f32_xy;
+    test.frame();
+    test.touch_start(1, at(20.0, 50.0));
+    test.frame();
+    test.touch_start(2, at(40.0, 50.0));
+    test.frame();
+    test.touch_move(2, at(80.0, 50.0));
+    test.frame();
+    test.touch_end(1);
+    test.frame();
+    test.touch_end(2);
+    test.frame();
+    let moves = moves.borrow();
+    let (held, went) = (moves.iter().rev())
+        .find(|(_, went)| went.zoom != 1.0)
+        .expect("the touches parted");
+    assert_eq!(*held, 2);
+    assert_eq!(went.zoom, 3.0);
+    assert_eq!(went.pan, at(20.0, 0.0));
+    assert_eq!(went.centroid, at(50.0, 50.0));
+    assert_eq!(moves.last().map(|(held, _)| *held), Some(0));
+}
+
+#[compost_ui::compost]
+fn scaled_layer(#[prop(skip_eq)] log: Rc<RefCell<Vec<Option<PxPosition>>>>) {
+    let layered = Modifier::new()
+        .size(Dp(20.0), Dp(20.0))
+        .graphics_layer(|| crate::modifier::GraphicsLayer {
+            scale: 2.0,
+            translation: PxPosition::from_f32_xy(10.0, 0.0),
+            origin: [0.0, 0.0],
+        })
+        .pointer_input_once(move |mut scope| {
+            let log = log.clone();
+            async move {
+                loop {
+                    let event = scope.await_pointer_event(PointerEventPass::Main).await;
+                    if event.is_press() {
+                        log.borrow_mut().push(event.cursor_position);
+                    }
+                }
+            }
+        });
+    layout(Stack).child(move || {
+        layout(Stack).modifier(layered.clone());
+    });
+}
+
+#[test]
+fn a_scaled_layer_is_pressed_where_it_is_drawn() {
+    let presses = Rc::new(RefCell::new(Vec::new()));
+    let log = presses.clone();
+    let mut test = UiTest::new()
+        .content(move || scaled_layer(log.clone()))
+        .viewport(100, 100);
+    test.frame();
+    for x in [5.0, 40.0, 55.0] {
+        let at = PxPosition::from_f32_xy(x, 30.0);
+        test.pointer_press(MOUSE_POINTER_ID, at, PressKeyEventType::Left);
+        test.frame();
+        test.pointer_release(MOUSE_POINTER_ID, at, PressKeyEventType::Left);
+        test.frame();
+    }
+    assert_eq!(*presses.borrow(), [Some(PxPosition::from_f32_xy(15.0, 15.0))]);
+}

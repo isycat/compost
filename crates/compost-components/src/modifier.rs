@@ -61,7 +61,7 @@ pub trait ModifierExt {
     /// Only what was drawn before it is seen: the window's content beneath a dialog, or a page beneath a bar.
     fn backdrop_blur(self, radius: Dp, shape: Shape) -> Modifier;
 
-    /// Keeps what is drawn up to the end of the node as the backdrop that
+    /// Keeps the node as drawn, clear where it draws nothing, as the backdrop that
     /// [`kept_backdrop_blur`](Self::kept_backdrop_blur) draws, whatever is laid between the two.
     ///
     /// For a window's content, under a shade and a dialog that shows the content through it

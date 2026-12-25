@@ -438,7 +438,8 @@ impl WebConfig {
 /// Configuration for the UI runtime, window, and renderer.
 #[derive(Debug, Clone)]
 pub struct CompostConfig {
-    /// MSAA sample count; defaults to `1` (disabled). The GPU must support the chosen count.
+    /// MSAA sample count; defaults to `4`, which every GPU supports and which smooths the edges of clips and
+    /// slanted shapes. `1` turns it off.
     pub sample_count: u32,
     /// Positive D3D12 non-sampler binding capacity; defaults to 65,536. Larger budgets use more memory.
     pub max_non_sampler_bindings: u32,
@@ -457,7 +458,7 @@ pub struct CompostConfig {
 impl Default for CompostConfig {
     fn default() -> Self {
         Self {
-            sample_count: 1,
+            sample_count: 4,
             max_non_sampler_bindings: DEFAULT_MAX_NON_SAMPLER_BINDINGS,
             window_title: "Compost".to_string(),
             window: WindowConfig::default(),

@@ -27,7 +27,17 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
     let coord_f = vec2<f32>(coord);
     let src_center = area_origin + (coord_f + vec2<f32>(0.5)) * scale_f;
-    let uv = src_center / tex_size;
-    let color = textureSampleLevel(source_texture, linear_sampler, uv, 0.0);
+    // Each tap averages two by two pixels, and together they take in every pixel once. A
+    // single one would leave out most of what is thin, such as text.
+    let taps = max(scale / 2u, 1u);
+    let apart = scale_f / f32(taps);
+    var color = vec4<f32>(0.0);
+    for (var y = 0u; y < taps; y = y + 1u) {
+        for (var x = 0u; x < taps; x = x + 1u) {
+            let tap = (vec2<f32>(f32(x), f32(y)) - 0.5 * f32(taps - 1u)) * apart;
+            color = color + textureSampleLevel(source_texture, linear_sampler, (src_center + tap) / tex_size, 0.0);
+        }
+    }
+    color = color / f32(taps * taps);
     textureStore(dest_texture, coord, color);
 }

@@ -33,6 +33,10 @@ fn gaussian_blur(coord: vec2<u32>, direction: vec2<f32>, texture_size: vec2<u32>
 
     let coord_uv = (vec2<f32>(coord) + vec2<f32>(0.5)) / vec2<f32>(texture_size);
     let tex_size_inv = vec2<f32>(1.0) / vec2<f32>(texture_size);
+    // The texture may be larger than what is blurred, whose edge goes on past it.
+    let area = vec2<f32>(vec2<u32>(uniforms.area_x, uniforms.area_y));
+    let first = (area + 0.5) * tex_size_inv;
+    let last = (area + vec2<f32>(vec2<u32>(uniforms.area_width, uniforms.area_height)) - 0.5) * tex_size_inv;
 
     var total = textureSampleLevel(source_texture, linear_sampler, coord_uv, 0.0) * weights_and_offsets.weights[0].x;
 
@@ -42,8 +46,8 @@ fn gaussian_blur(coord: vec2<u32>, direction: vec2<f32>, texture_size: vec2<u32>
         let offset = direction * offset_pixels * tex_size_inv;
         let weight = weights_and_offsets.weights[i].x;
 
-        total = total + textureSampleLevel(source_texture, linear_sampler, coord_uv + offset, 0.0) * weight;
-        total = total + textureSampleLevel(source_texture, linear_sampler, coord_uv - offset, 0.0) * weight;
+        total = total + textureSampleLevel(source_texture, linear_sampler, clamp(coord_uv + offset, first, last), 0.0) * weight;
+        total = total + textureSampleLevel(source_texture, linear_sampler, clamp(coord_uv - offset, first, last), 0.0) * weight;
     }
 
     return total;

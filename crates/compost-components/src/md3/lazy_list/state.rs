@@ -76,9 +76,9 @@ impl LazyListState {
         })
     }
 
-    /// Where what shows ends, in the pixels of [`VisibleItem::offset`].
+    /// Where the room for items ends, in the pixels of [`VisibleItem::offset`]. A few items may end before it.
     pub fn viewport_end_offset(self) -> f32 {
-        ScrollState::from(self).viewport_size()
+        ScrollState::from(self).offered_size()
     }
 
     /// The first item of which some shows, or 0 where there is none.

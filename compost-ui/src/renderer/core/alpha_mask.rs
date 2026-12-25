@@ -192,9 +192,9 @@ impl MaskLayer {
             }
             crate::render::AlphaMask::Vertical(stops) => (stops, 1.0),
             crate::render::AlphaMask::Uniform(opacity) => ([0.0, 1.0], opacity),
-            crate::render::AlphaMask::Blur { .. } | crate::render::AlphaMask::Transformed => {
-                ([0.0, 1.0], 1.0)
-            }
+            crate::render::AlphaMask::Blur { .. }
+            | crate::render::AlphaMask::Kept
+            | crate::render::AlphaMask::Transformed => ([0.0, 1.0], 1.0),
         };
         let filtered = self.filtered.clone().or_else(|| {
             (sigma > 0.0).then(|| {

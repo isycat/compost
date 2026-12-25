@@ -64,9 +64,9 @@ impl LazyGridState {
         })
     }
 
-    /// Where what shows ends, in the pixels of [`VisibleItem::offset`].
+    /// Where the room for items ends, in the pixels of [`VisibleItem::offset`]. A few items may end before it.
     pub fn viewport_end_offset(self) -> f32 {
-        ScrollState::from(self).viewport_size()
+        ScrollState::from(self).offered_size()
     }
 
     /// Scrolls so that the line of item `index` is the first that shows, at once.

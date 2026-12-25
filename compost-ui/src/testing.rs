@@ -374,6 +374,15 @@ impl<'a> UiTest<'a> {
         drag.move_to(position);
     }
 
+    /// Carries files over a window position that the host does not name yet, as browsers don't.
+    #[cfg(test)]
+    pub(crate) fn unnamed_files_over(&mut self, position: PxPosition) {
+        let _session = self.session.enter();
+        let drag = crate::file_drag::window_file_drag();
+        drag.enter();
+        drag.move_to(position);
+    }
+
     /// Lets carried files go where they are.
     pub fn drop_files(&mut self, files: &[&std::path::Path]) {
         let _session = self.session.enter();
