@@ -96,7 +96,7 @@ programming contract; the guidelines below also govern framework implementation.
 - Prefer `#[prop(into)]` for public `Option<T>` fields whose inner type has a useful conversion surface.
 - Reserve `#[prop(skip_setter)]` for internal plumbing fields; `Option<T>` setters already accept `T`.
 - Exception: when a public builder needs a deliberately custom semantic surface (for example, mutually exclusive modes such as `title(...)` vs `label(...)`), use hidden backing fields with `#[prop(skip_setter)]` and expose explicit hand-written semantic setters instead of leaking mechanical field setters.
-- `Callback`/`RenderSlot` are immutable handles; do not rely on closure hot-swap semantics.
+- `Callback`/`RenderSlot` are immutable handles; do not rely on closure hot-swap semantics. A component that calls a callback while it is built is built again once that callback changes.
 - If callback behavior depends on changing values, capture `State<T>` (or other stable handles) and read latest values at call time.
 - Construct handles with `Callback::new`, `CallbackWith::new`, `RenderSlot::new`, and `RenderSlotWith::new`; do not add helper wrappers.
 
@@ -156,6 +156,8 @@ programming contract; the guidelines below also govern framework implementation.
   - **PipelineRegistry**: Registers all pipelines at startup
 - Components set draw/compute commands through `RenderInput`, `RenderMetadataMut`, and draw modifiers (`DrawModifierNode`, `LayoutNode::draw`)
 - Draw commands use the measured bounds at their position in the modifier chain.
+- `DrawCommand::draw_region` decides whether a node is drawn, not the node's own bounds: a shadow or an outline shows beyond a node that is out of sight or has no size. Declare a region that holds everything the command touches.
+- Shape quads reach one pixel beyond the shape. The fragment shader works out the coverage of edge pixels, so the quad's own edge must stay out of them when multisampling.
 - The components crate provides common pipelines; applications register them by adding `compost_components::ComponentsPackage` to their `EntryPoint`
 
 ### Shape clipping
@@ -201,6 +203,7 @@ programming contract; the guidelines below also govern framework implementation.
 - Treat input contexts as event/consumption surfaces, not generic renderer request bags. Cursor changes, semantics, IME publication, and window-side effects must use their dedicated modifier/controller/session APIs.
 - Mouse, keyboard, and IME events are processed via event queues and must be consumed promptly.
 - Use `focus::request_move_focus` when traversal may need lazy content to be revealed; it runs after layout and before following keys. `move_focus` is immediate on attached targets.
+- A focus callback on a node without a focus registration reports the nearest focus node below it, up to a popup. `FocusProperties::keeps_focus` holds the focus within a group while the group has it; popups are exempt.
 - Focus cleanup must detach all removed handles before selecting a restoration target. Removing focus must not activate an unrelated control.
 - Preserve each pointer sample's position when queuing it. Dispatch each sample's
   Initial, Main, and Final passes in order before processing the next sample.
