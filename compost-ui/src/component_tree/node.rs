@@ -130,12 +130,12 @@ pub(crate) struct NodeInteraction {
     pub(crate) keyboard_handlers: Vec<Box<KeyboardInputHandlerFn>>,
     pub(crate) ime_preview_handlers: Vec<Box<ImeInputHandlerFn>>,
     pub(crate) ime_handlers: Vec<Box<ImeInputHandlerFn>>,
-    pub(crate) focus_requester_binding: Option<FocusRequester>,
+    pub(crate) focus_requester_bindings: Vec<FocusRequester>,
     pub(crate) focus_registration: Option<FocusRegistration>,
     pub(crate) focus_restorer_fallback: Option<FocusRequester>,
     pub(crate) focus_traversal_policy: Option<FocusTraversalPolicy>,
-    pub(crate) focus_changed_handler: Option<FocusChangedHandler>,
-    pub(crate) focus_event_handler: Option<FocusEventHandler>,
+    pub(crate) focus_changed_handlers: Vec<FocusChangedHandler>,
+    pub(crate) focus_event_handlers: Vec<FocusEventHandler>,
     pub(crate) focus_beyond_bounds_handler: Option<FocusBeyondBoundsHandler>,
     pub(crate) focus_reveal_handler: Option<FocusRevealHandler>,
     pub(crate) globally_positioned_handlers: Vec<GloballyPositionedHandler>,
@@ -150,12 +150,12 @@ impl NodeInteraction {
         keyboard_handlers: Vec::new(),
         ime_preview_handlers: Vec::new(),
         ime_handlers: Vec::new(),
-        focus_requester_binding: None,
+        focus_requester_bindings: Vec::new(),
         focus_registration: None,
         focus_restorer_fallback: None,
         focus_traversal_policy: None,
-        focus_changed_handler: None,
-        focus_event_handler: None,
+        focus_changed_handlers: Vec::new(),
+        focus_event_handlers: Vec::new(),
         focus_beyond_bounds_handler: None,
         focus_reveal_handler: None,
         globally_positioned_handlers: Vec::new(),
@@ -386,6 +386,21 @@ pub(crate) fn sibling_index(id: NodeId, tree: &ComponentNodeTree) -> usize {
         || id.preceding_siblings(tree).skip(1).count(),
         |index| index.get() - 1,
     )
+}
+
+/// Where a node is drawn among the children of its layout.
+pub(super) fn z_index(node: &ComponentNode) -> crate::modifier::ZIndex {
+    node.modifier.parent_data().unwrap_or_default()
+}
+
+/// The children of a layout from the one drawn first to the one drawn last.
+pub(super) fn stacked_children(node_id: NodeId, tree: &ComponentNodeTree) -> SmallVec<[NodeId; 4]> {
+    let mut children = SmallVec::from_slice(&direct_layout_children(node_id, tree));
+    let at = |id: &NodeId| z_index(tree[*id].get()).order();
+    if children.iter().any(|id| at(id) != at(&children[0])) {
+        children.sort_by_cached_key(at);
+    }
+    children
 }
 
 #[derive(Clone)]

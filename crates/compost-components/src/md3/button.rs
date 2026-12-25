@@ -21,7 +21,7 @@ use compost_ui::{
 
 use crate::{
     alignment::{Alignment, CrossAxisAlignment, MainAxisAlignment},
-    animation::{Animatable, Motion, animate_to},
+    animation::{Motion, SpringValue, animate_to},
     boxed::boxed,
     md3::{
         icon::IconSize,
@@ -233,20 +233,20 @@ impl ButtonMotionTarget {
 }
 
 struct ButtonMotion {
-    fraction: Animatable,
-    radius: Animatable,
-    elevation: Animatable,
-    outline: Animatable,
+    fraction: SpringValue,
+    radius: SpringValue,
+    elevation: SpringValue,
+    outline: SpringValue,
     target: ButtonMotionTarget,
     last_frame: Option<Instant>,
 }
 
 impl ButtonMotion {
-    fn spatial(value: f32, toggle: bool) -> Animatable {
+    fn spatial(value: f32, toggle: bool) -> SpringValue {
         if toggle {
-            Animatable::spring(value, 800.0_f32.sqrt(), 0.6)
+            SpringValue::spring(value, 800.0_f32.sqrt(), 0.6)
         } else {
-            Animatable::spring(value, 40.0, 1.0)
+            SpringValue::spring(value, 40.0, 1.0)
         }
     }
 
@@ -254,7 +254,7 @@ impl ButtonMotion {
         Self {
             fraction: Self::spatial(target.fraction, target.toggle),
             radius: Self::spatial(target.radius, target.toggle),
-            elevation: Animatable::spring(target.elevation, 40.0, 1.0),
+            elevation: SpringValue::spring(target.elevation, 40.0, 1.0),
             outline: Self::spatial(target.outline, true),
             target,
             last_frame: None,
@@ -1005,7 +1005,7 @@ mod tests {
             .modifier(Modifier::new().semantics(SemanticsArgs {
                 role: Some(Role::Image),
                 label: Some(format!("Icon {index}")),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }))
             .children(|| {
                 icon().painter(filled::ADD_SVG);
@@ -1155,7 +1155,7 @@ mod tests {
                                     SemanticsArgs {
                                         role: Some(Role::Image),
                                         label: Some(name.into()),
-                                        ..Default::default()
+                                        ..SemanticsArgs::clear()
                                     },
                                 ),
                             );

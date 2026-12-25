@@ -924,7 +924,7 @@ mod tests {
                             .height(compost_ui::Dp(40.0))
                             .semantics(compost_foundation::modifier::SemanticsArgs {
                                 test_tag: Some("search-results".into()),
-                                ..Default::default()
+                                ..compost_foundation::modifier::SemanticsArgs::clear()
                             }),
                     );
                 });
@@ -944,7 +944,7 @@ mod tests {
                                     .size(compost_ui::Dp(48.0), compost_ui::Dp(48.0))
                                     .semantics(compost_foundation::modifier::SemanticsArgs {
                                         test_tag: Some(tag.into()),
-                                        ..Default::default()
+                                        ..compost_foundation::modifier::SemanticsArgs::clear()
                                     }),
                             );
                         }

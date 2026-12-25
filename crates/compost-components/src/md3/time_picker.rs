@@ -629,7 +629,7 @@ fn time_number(state: State<TimePickerController>, field: TimePickerSelection, i
                         .semantics(SemanticsArgs {
                             value: Some(format_two_digit(value)),
                             selected: Some(selected),
-                            ..Default::default()
+                            ..SemanticsArgs::clear()
                         }),
                 )
                 .style(background.into())
@@ -1357,7 +1357,7 @@ fn clock_value(
                 .size(Dp(48.0), Dp(48.0))
                 .semantics(SemanticsArgs {
                     selected: Some(selected),
-                    ..Default::default()
+                    ..SemanticsArgs::clear()
                 })
                 .on_focus_event(move |state: compost_ui::FocusState| {
                     if state.is_focused() && focus.with(|focus| focus.anchor != index) {

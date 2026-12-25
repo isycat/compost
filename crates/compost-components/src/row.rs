@@ -123,7 +123,7 @@ mod tests {
             .draw(NoopDrawModifier)
             .modifier(Modifier::new().semantics(SemanticsArgs {
                 test_tag: Some(tag),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }));
     }
 
@@ -136,7 +136,7 @@ mod tests {
             .draw(NoopDrawModifier)
             .modifier(Modifier::new().semantics(SemanticsArgs {
                 test_tag: Some(tag),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }));
     }
 
@@ -215,7 +215,7 @@ mod tests {
                     .size(Dp(10.0), Dp(18.0))
                     .semantics(SemanticsArgs {
                         test_tag: Some(tag),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }),
             );
     }
@@ -303,7 +303,7 @@ mod tests {
     fn intrinsic_portrait_row(capped: bool) {
         let tag = |name: &str| SemanticsArgs {
             test_tag: Some(name.to_string()),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         };
         let modifier = Modifier::new().fill_max_width();
         let modifier = if capped {
@@ -346,7 +346,7 @@ mod tests {
                                 .max_intrinsic_width()
                                 .semantics(SemanticsArgs {
                                     test_tag: Some("menu".into()),
-                                    ..Default::default()
+                                    ..SemanticsArgs::clear()
                                 }),
                         )
                         .children(|| {
@@ -360,7 +360,7 @@ mod tests {
                                             Modifier::new().size(Dp(key), Dp(10.0)).semantics(
                                                 SemanticsArgs {
                                                     test_tag: Some(format!("key {key}")),
-                                                    ..Default::default()
+                                                    ..SemanticsArgs::clear()
                                                 },
                                             ),
                                         );

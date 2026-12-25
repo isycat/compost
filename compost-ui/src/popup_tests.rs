@@ -163,7 +163,7 @@ fn panel(log: Log) {
         Modifier::new()
             .push_semantics(Label("Panel"))
             .push_pointer_input(Press("panel", log))
-            .focusable(),
+            .focus_target(),
     );
 }
 
@@ -212,7 +212,7 @@ fn sibling(probe: Probe) {
             .push_semantics(Label("Sibling"))
             .push_pointer_input(Press("sibling", probe.log.clone()))
             .push_pointer_input(Hover(probe.hover.clone()))
-            .focusable()
+            .focus_target()
             .focus_requester(background),
     );
 }
@@ -408,7 +408,7 @@ fn keyboard_routing_anchor(probe: RoutingProbe) {
     layout(Fixed(100, 25)).modifier(
         Modifier::new()
             .focus_requester(requester)
-            .focusable()
+            .focus_target()
             .push_semantics(Label("Anchor")),
     );
 }
@@ -446,7 +446,7 @@ fn keyboard_routing_popup(open: State<bool>, probe: RoutingProbe, settings: Rout
             layout(Fixed(60, 25)).modifier(
                 Modifier::new()
                     .focus_requester(requester)
-                    .focusable()
+                    .focus_target()
                     .push_semantics(Label("Popup field"))
                     .push_keyboard_preview_input(child.clone()),
             );
@@ -502,7 +502,7 @@ fn effect_focused_popup(observed: Log) {
         .modifier(
             Modifier::new()
                 .focus_requester(anchor)
-                .focusable()
+                .focus_target()
                 .push_keyboard_input(OpenOnEnter(open)),
         )
         .child(move || {
@@ -522,7 +522,7 @@ fn effect_focused_popup(observed: Log) {
                     layout(Fixed(60, 25)).modifier(
                         Modifier::new()
                             .focus_requester(field)
-                            .focusable()
+                            .focus_target()
                             .push_keyboard_input(key.clone()),
                     );
                 });

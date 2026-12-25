@@ -118,6 +118,10 @@ pub enum Command {
     /// Composites the most recently opened masked layer.
     #[doc(hidden)]
     AlphaMaskPop,
+    /// Keeps the scene as drawn so far, for compute commands that read it from there
+    /// whatever is drawn over it in the meantime.
+    #[doc(hidden)]
+    KeepScene,
 }
 
 impl Command {
@@ -141,7 +145,8 @@ impl Command {
             | Self::ClipPop
             | Self::PlatformView(_)
             | Self::AlphaMaskPush(_)
-            | Self::AlphaMaskPop => None,
+            | Self::AlphaMaskPop
+            | Self::KeepScene => None,
         }
     }
 }
@@ -157,6 +162,7 @@ impl Clone for Command {
             Self::ClipPop => Self::ClipPop,
             Self::AlphaMaskPush(stops) => Self::AlphaMaskPush(*stops),
             Self::AlphaMaskPop => Self::AlphaMaskPop,
+            Self::KeepScene => Self::KeepScene,
         }
     }
 }

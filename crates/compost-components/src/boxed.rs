@@ -354,7 +354,7 @@ mod tests {
             .draw(NoopDrawModifier)
             .modifier(modifier.then(Modifier::new().semantics(SemanticsArgs {
                 test_tag: Some(tag),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             })));
     }
 
@@ -430,7 +430,7 @@ mod tests {
         use compost_ui::{Dp, testing::UiTest};
         let tag = |name: &str| SemanticsArgs {
             test_tag: Some(name.to_string()),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         };
         for (factor, width, height) in [(1.0, 43, 27), (1.5, 65, 41)] {
             let ui = UiTest::new()
@@ -469,7 +469,7 @@ mod tests {
 
         let tag = |name: &str| SemanticsArgs {
             test_tag: Some(name.to_string()),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         };
         for (factor, panel, corner, cells) in [
             (

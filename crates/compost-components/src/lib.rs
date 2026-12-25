@@ -50,8 +50,9 @@
 #![recursion_limit = "512"]
 
 pub mod animated_visibility;
-mod animation;
+pub mod animation;
 pub mod boxed;
+pub mod bring_into_view;
 pub mod canvas;
 pub mod column;
 pub mod experiment;
@@ -60,6 +61,7 @@ pub mod flow_row;
 pub mod fonts;
 pub mod image;
 pub mod image_vector;
+pub mod kept_content;
 mod layout_flex;
 mod lazy_shared;
 pub mod md3;
@@ -72,6 +74,7 @@ mod padding_utils;
 pub mod pager;
 pub mod painter;
 pub mod pipelines;
+pub mod popup_alignment;
 pub mod pos_misc;
 pub mod res;
 pub mod row;

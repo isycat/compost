@@ -13,7 +13,7 @@ use compost_ui::{
 
 use crate::{
     alignment::{Alignment, CrossAxisAlignment},
-    animation::{Animatable, FrameDelta, Motion, animate_to},
+    animation::{FrameDelta, Motion, SpringValue, animate_to},
     md3::{
         icon::{IconRotation, IconSize},
         surface::{SurfaceStyle, surface},
@@ -34,10 +34,10 @@ struct MotionTarget {
 }
 
 struct SplitMotion {
-    fraction: Animatable,
-    radius: Animatable,
-    elevation: Animatable,
-    rotation: Animatable,
+    fraction: SpringValue,
+    radius: SpringValue,
+    elevation: SpringValue,
+    rotation: SpringValue,
     target: MotionTarget,
     delta: FrameDelta,
 }
@@ -61,8 +61,8 @@ impl Motion for SplitMotion {
     fn retarget(&mut self, (target, fixed_shape): (MotionTarget, bool), now: Instant) {
         self.advance(now);
         if fixed_shape {
-            self.fraction = Animatable::spring(target.fraction, 40.0, 1.0);
-            self.radius = Animatable::spring(target.radius, 40.0, 1.0);
+            self.fraction = SpringValue::spring(target.fraction, 40.0, 1.0);
+            self.radius = SpringValue::spring(target.radius, 40.0, 1.0);
         } else {
             self.fraction.set_target(target.fraction);
             self.radius.set_target(target.radius);
@@ -76,10 +76,10 @@ impl Motion for SplitMotion {
 impl SplitMotion {
     fn new(target: MotionTarget) -> Self {
         Self {
-            fraction: Animatable::spring(target.fraction, 40.0, 1.0),
-            radius: Animatable::spring(target.radius, 40.0, 1.0),
-            elevation: Animatable::spring(target.elevation, 40.0, 1.0),
-            rotation: Animatable::spring(target.rotation, 40.0, 1.0),
+            fraction: SpringValue::spring(target.fraction, 40.0, 1.0),
+            radius: SpringValue::spring(target.radius, 40.0, 1.0),
+            elevation: SpringValue::spring(target.elevation, 40.0, 1.0),
+            rotation: SpringValue::spring(target.rotation, 40.0, 1.0),
             target,
             delta: FrameDelta::default(),
         }

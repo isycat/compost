@@ -1401,6 +1401,16 @@ impl ComponentTree {
         self.refresh_layout_children(node_id)
     }
 
+    /// Draws and hit-tests `node_id` at its current place among its siblings.
+    fn refresh_stacking(&mut self, node_id: NodeId) {
+        if let Some(parent) = geometry_parent(&self.tree, node_id) {
+            self.frame_scene.invalidate_structure(parent);
+        }
+        let within = node_id.descendants(&self.tree).collect();
+        self.pointer_index
+            .invalidate(&self.tree, &within, &HashSet::default());
+    }
+
     fn refresh_layout_children(&mut self, node_id: indextree::NodeId) -> bool {
         #[cfg(feature = "profiling")]
         let previous_subtree_len = self.tree[node_id].get().subtree_len;
@@ -1739,6 +1749,19 @@ impl ComponentTree {
                 coordinates: crate::LayoutCoordinates {
                     local_size: PxSize::new(size.width, size.height),
                     local_to_window: transform,
+                    clip: metadata.event_clip_bounds,
+                    parent: geometry_parent(&self.tree, node_id).and_then(|parent| {
+                        let parent = self.metadatas.get(&parent)?;
+                        let size = parent.computed_data?;
+                        let transform = parent.local_to_window.or_else(|| {
+                            crate::LocalToWindow::new(1.0, parent.abs_position?)
+                        })?;
+                        Some(crate::ParentCoordinates {
+                            local_size: PxSize::new(size.width, size.height),
+                            local_to_window: transform,
+                            clip: parent.event_clip_bounds,
+                        })
+                    }),
                 },
                 content_coordinates: if metadata.observes_content_coordinates {
                     metadata
@@ -1747,6 +1770,8 @@ impl ComponentTree {
                         .map(|bounds| crate::LayoutCoordinates {
                             local_size: bounds.size.into(),
                             local_to_window: transform.with_local_origin(bounds.position),
+                            clip: metadata.event_clip_bounds,
+                            parent: None,
                         })
                 } else {
                     None
@@ -1819,16 +1844,15 @@ impl ComponentTree {
             };
             let node = node_ref.get();
 
-            if notification.changed
-                && let Some(handler) = &node.interaction().focus_changed_handler
+            let interaction = node.interaction();
+            let changed = notification
+                .changed
+                .then_some(&interaction.focus_changed_handlers);
+            for handler in changed
+                .into_iter()
+                .flatten()
+                .chain(&interaction.focus_event_handlers)
             {
-                invocations.push(PendingFocusCallbackInvocation::new(
-                    *handler,
-                    notification.state,
-                    notification.direction,
-                ));
-            }
-            if let Some(handler) = &node.interaction().focus_event_handler {
                 invocations.push(PendingFocusCallbackInvocation::new(
                     *handler,
                     notification.state,
@@ -1891,7 +1915,8 @@ impl ComponentTree {
                 self.tree.get(**id).is_some_and(|node| {
                     let mut actions = node.get().modifier.ordered_actions();
                     node.get().role == NodeRole::Layout
-                        && actions.any(|action| matches!(action, OrderedModifierAction::FileDrop(_)))
+                        && actions
+                            .any(|action| matches!(action, OrderedModifierAction::FileDrop(_)))
                 })
             })
             .map(|(key, id)| (*key, *id))
@@ -1950,7 +1975,7 @@ impl ComponentTree {
         &mut self,
         node_id: NodeId,
         step: crate::file_drag::FileDragStep,
-        files: &std::rc::Rc<[std::path::PathBuf]>,
+        files: &std::rc::Rc<[crate::file_drag::DraggedFile]>,
     ) {
         let Some(context) = resolve_node_input_context(&self.tree, &self.metadatas, node_id) else {
             return;
@@ -2896,6 +2921,7 @@ impl ComponentTree {
         let mut measure_self_nodes = layout_dirty_nodes.measure_self_nodes;
         for key in &layout_dirty_nodes.parent_data_nodes {
             if let Some(&node_id) = self.node_ids_by_instance_key.get(key) {
+                self.refresh_stacking(node_id);
                 let mut parent = self.tree.get(node_id).and_then(|node| node.parent());
                 while let Some(parent_id) = parent {
                     let node = &self.tree[parent_id];
@@ -4966,7 +4992,16 @@ pub(crate) fn layer_order_prefix(
 pub(crate) fn layer_order_path(tree: &ComponentNodeTree, node_id: NodeId) -> Vec<usize> {
     let mut path = layer_order_prefix(tree, node_id).to_vec();
     let start = path.len();
-    path.extend(layer_ancestors(tree, node_id).map(|id| sibling_index(id, tree)));
+    // Compared before the siblings, whatever groups lie between.
+    let mut stacked = None;
+    for id in layer_ancestors(tree, node_id) {
+        let node = tree[id].get();
+        if node.role == NodeRole::Layout {
+            path.extend(stacked.replace(node::z_index(node).order()));
+        }
+        path.push(sibling_index(id, tree));
+    }
+    path.extend(stacked);
     path[start..].reverse();
     path
 }
@@ -5205,6 +5240,8 @@ fn popup_position(
     let anchor = crate::LayoutCoordinates {
         local_size: prepared.size,
         local_to_window: prepared.local_to_window,
+        clip: anchor_metadata.event_clip_bounds,
+        parent: None,
     };
     let bounds = crate::FloatRect::from_position_size(PxPosition::ZERO, window_size);
     let anchor_bounds = anchor.window_bounds();
@@ -7284,7 +7321,7 @@ mod tests {
         let mut target = node("survivor", 4, 4);
         target.interaction_mut().focus_registration =
             Some(FocusRegistration::target(FocusNode::new()));
-        target.interaction_mut().focus_requester_binding = Some(fallback);
+        target.interaction_mut().focus_requester_bindings = vec![fallback];
         let survivor = tree.add_node(target);
         tree.pop_node();
         tree.pop_node();

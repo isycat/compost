@@ -25,7 +25,7 @@ impl LayoutPolicy for Constrained {
 fn tagged() -> Modifier {
     Modifier::new().semantics(SemanticsArgs {
         test_tag: Some("divider".into()),
-        ..Default::default()
+        ..SemanticsArgs::clear()
     })
 }
 

@@ -3,6 +3,10 @@
 //! ## Usage
 //!
 //! Collect short-form input when the full text field decoration is not needed.
+mod basic;
+
+pub use basic::{TextFieldLayout, TextTransformation, VisualTransformation, basic_text_field};
+
 use compost_foundation::modifier::{
     InteractionState, InteractionVisualState, ModifierExt as _, Padding,
 };
@@ -569,7 +573,7 @@ pub fn text_input(
     let modifier = apply_text_input_input_modifiers(
         Modifier::new()
             .focus_requester(focus)
-            .focusable()
+            .focus_target()
             .focus_properties(
                 compost_ui::FocusProperties::new()
                     .can_focus(editor_args.enabled)
@@ -637,7 +641,7 @@ fn text_input_editor(props: TextInputProps) {
         editor_args.modifier.clone().then(
             Modifier::new()
                 .focus_requester(focus)
-                .focusable()
+                .focus_target()
                 .focus_properties(
                     compost_ui::FocusProperties::new()
                         .can_focus(editor_args.enabled)
@@ -794,6 +798,7 @@ pub(crate) fn text_input_core(args: TextInputProps, controller: State<TextInputC
 }
 
 fn sync_text_input_controller(controller: &State<TextInputController>, args: &TextInputProps) {
+    controller.with(|c| c.remember_if_due());
     if let Some(style) = args.style
         && controller.with(|c| c.text_style()) != style
     {
@@ -1212,7 +1217,12 @@ fn handle_text_input_keyboard(
     let is_shift = input.key_modifiers.shift_key();
     let mut all_actions = Vec::new();
     let mut unused = Vec::new();
+    let mut undoable = false;
     for key_event in input.keyboard_events.drain(..) {
+        undoable |= key_event.state.is_pressed()
+            && (is_ctrl
+                || matches!(key_event.logical_key, winit::keyboard::Key::Named(key)
+                    if key != winit::keyboard::NamedKey::Space));
         if key_event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) {
             if key_event.state.is_pressed() {
                 let composing = controller.with(|c| c.composition().is_some());
@@ -1301,6 +1311,22 @@ fn handle_text_input_keyboard(
         };
 
         match shortcut.as_deref() {
+            Some(key @ ("z" | "y")) => {
+                let value = controller.with(|s| {
+                    if args.read_only || s.composition().is_some() {
+                        None
+                    } else if key == "z" && !is_shift {
+                        s.undone()
+                    } else {
+                        s.redone()
+                    }
+                });
+                if let Some(mut value) = value {
+                    value.text = on_change.call(value.text);
+                    controller.with_mut(|s| s.set_value(&value));
+                }
+                continue;
+            }
             Some("a") => {
                 controller.with_mut(|s| s.select_all());
                 continue;
@@ -1356,6 +1382,9 @@ fn handle_text_input_keyboard(
             .update(current_ime_request(args, controller, computed_data));
     }
 
+    if undoable {
+        controller.with(|s| s.remember_next());
+    }
     *input.keyboard_events = unused;
 }
 

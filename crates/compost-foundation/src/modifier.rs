@@ -7,6 +7,7 @@
 mod activation;
 mod insets;
 mod interaction;
+mod keys;
 mod layout;
 mod semantics;
 mod visual;
@@ -22,14 +23,15 @@ use layout::{
     WrapContentHeightModifierNode,
 };
 use visual::{
-    AlphaModifierNode, BlurModifierNode, ClipModifierNode, EdgeFadeModifierNode,
-    ShapeClipModifierNode,
+    AlphaGradientModifierNode, AlphaModifierNode, BlurModifierNode, ClipModifierNode,
+    LayerModifierNode, ShapeClipModifierNode,
 };
 
 pub use interaction::{
     ClickableArgs, CombinedClickableArgs, DragDelta, DraggableArgs, InteractionState,
     InteractionVisualState, PointerEventContext, SelectableArgs, ToggleableArgs,
 };
+pub use keys::KeyEvent;
 pub use layout::{
     AlignmentParentData, MatchParentSize, MinimumInteractiveComponentEnforcement, Padding,
     WeightParentData,
@@ -68,16 +70,40 @@ pub trait ModifierExt {
     /// Offsets the content without affecting layout size.
     fn offset(self, x: Dp, y: Dp) -> Modifier;
 
+    /// Draws this node over the siblings with a lower index, and over those with the same
+    /// one before it, and offers it the pointer first. It is 0 unless said otherwise.
+    fn z_index(self, z_index: f32) -> Modifier;
+
     /// Multiplies the opacity of the subtree by `alpha`.
     fn alpha(self, alpha: f32) -> Modifier;
+
+    /// Draws the node `scale` times as large about its center, as laid out otherwise.
+    /// The pointer, focus, and accessibility bounds follow what is drawn.
+    ///
+    /// `scale` must be finite and above 0.
+    fn scale(self, scale: f32) -> Modifier;
+
+    /// Draws the node turned clockwise by `degrees` about its center, as laid out
+    /// otherwise. The pointer, focus, and accessibility bounds follow what is drawn.
+    ///
+    /// `degrees` must be finite.
+    fn rotate(self, degrees: f32) -> Modifier;
+
+    /// Hears each key while the node or anything within it has the keyboard, after what
+    /// is within it. `handler` answers whether it had a use for the key, which nothing
+    /// around the node hears then.
+    fn on_key_event(self, handler: impl Fn(&KeyEvent) -> bool + 'static) -> Modifier;
+
+    /// [`on_key_event`](Self::on_key_event) before what is within the node hears the key.
+    fn on_preview_key_event(self, handler: impl Fn(&KeyEvent) -> bool + 'static) -> Modifier;
 
     /// Masks the enclosed drawing with a vertical fade, opaque between the two fractional stops.
     fn vertical_alpha_mask(self, fade_in_end: f32, fade_out_start: f32) -> Modifier;
 
-    /// Fades the enclosed drawing at its top and bottom edges, each by its own strength from 0 to 1,
-    /// over `length` or half the height where that is less. The drawing keeps 1 − `strength` of its
-    /// opacity at the edge and 1 − 0.85 × `strength` halfway in.
-    fn edge_fade(self, length: Dp, top: f32, bottom: f32) -> Modifier;
+    /// Masks the enclosed drawing from top to bottom by the opacity between stops, each a
+    /// share of the height and the opacity there, in order. `stops` is given the height in
+    /// pixels, and where it answers with full opacity throughout nothing is masked.
+    fn vertical_alpha_gradient(self, stops: impl Fn(f32) -> [[f32; 2]; 6] + 'static) -> Modifier;
 
     /// Gaussian-blurs an isolated layer without clipping the effect to its bounds.
     ///
@@ -246,6 +272,10 @@ impl ModifierExt for Modifier {
         self.push_placement(OffsetModifierNode { x, y })
     }
 
+    fn z_index(self, z_index: f32) -> Modifier {
+        self.push_parent_value(compost_ui::modifier::ZIndex(z_index))
+    }
+
     fn alpha(self, alpha: f32) -> Modifier {
         let alpha = alpha.clamp(0.0, 1.0);
         if alpha == 1.0 {
@@ -257,6 +287,28 @@ impl ModifierExt for Modifier {
         )))
     }
 
+    fn scale(self, scale: f32) -> Modifier {
+        if scale == 1.0 {
+            return self;
+        }
+        self.push_placement(LayerModifierNode::Scale(scale))
+    }
+
+    fn rotate(self, degrees: f32) -> Modifier {
+        if degrees == 0.0 {
+            return self;
+        }
+        self.push_placement(LayerModifierNode::Rotate(degrees))
+    }
+
+    fn on_key_event(self, handler: impl Fn(&KeyEvent) -> bool + 'static) -> Modifier {
+        keys::on_key_event(self, handler)
+    }
+
+    fn on_preview_key_event(self, handler: impl Fn(&KeyEvent) -> bool + 'static) -> Modifier {
+        keys::on_preview_key_event(self, handler)
+    }
+
     fn vertical_alpha_mask(self, fade_in_end: f32, fade_out_start: f32) -> Modifier {
         assert!(0.0 <= fade_in_end && fade_in_end <= fade_out_start && fade_out_start <= 1.0);
         self.push_draw(AlphaModifierNode(compost_ui::render::AlphaMask::Vertical(
@@ -264,14 +316,8 @@ impl ModifierExt for Modifier {
         )))
     }
 
-    fn edge_fade(self, length: Dp, top: f32, bottom: f32) -> Modifier {
-        if top <= 0.0 && bottom <= 0.0 {
-            return self;
-        }
-        self.push_draw(EdgeFadeModifierNode {
-            length,
-            strengths: [top.clamp(0.0, 1.0), bottom.clamp(0.0, 1.0)],
-        })
+    fn vertical_alpha_gradient(self, stops: impl Fn(f32) -> [[f32; 2]; 6] + 'static) -> Modifier {
+        self.push_draw(AlphaGradientModifierNode(stops))
     }
 
     fn blur_unbounded(self, radius: Dp) -> Modifier {

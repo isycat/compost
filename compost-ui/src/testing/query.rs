@@ -103,6 +103,8 @@ impl ComponentSnapshot {
                         Some(LayoutCoordinates {
                             local_size: PxSize::new(size.width, size.height),
                             local_to_window: transform,
+                            clip: None,
+                            parent: None,
                         })
                     });
                     ComponentSnapshotNode {

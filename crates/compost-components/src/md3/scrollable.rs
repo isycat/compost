@@ -6,6 +6,7 @@
 //! or `Modifier::horizontal_scroll` to display content that overflows its
 //! bounds.
 pub mod scrollbar;
+mod state;
 use std::time::Duration;
 
 use compost_foundation::{
@@ -32,6 +33,8 @@ use crate::{
     nested_scroll::{NestedScrollConnection, ScrollDelta, ScrollVelocity},
     pos_misc::is_position_inside_bounds,
 };
+
+pub use state::{ScrollState, remember_scroll_state};
 
 pub use crate::md3::scrollable::scrollbar::{
     ScrollBarController, ScrollbarDefaults, scrollbar_h, scrollbar_v,
@@ -984,8 +987,13 @@ impl BuildModifierNode for ScrollBuild {
             context.launch(run_scroll_frames(controller, DEFAULT_SCROLL_SMOOTHING));
         }
         let nested_scroll_connection = context.nested_scroll_parent();
+        let brings = NestedScrollConnection::new()
+            .with_parent(nested_scroll_connection.clone())
+            .with_bring_into_view_handler(compost_ui::CallbackWith::new(move |bounds| {
+                bring_into_view(controller, bounds, vertical, horizontal)
+            }));
         let modifier = apply_scrollable_viewport_input_modifier(ScrollableViewportInputArgs {
-            base: Modifier::new(),
+            base: Modifier::new().nested_scroll(brings),
             controller,
             vertical,
             horizontal,
@@ -2098,6 +2106,42 @@ fn apply_scrollable_focus_reveal_modifier(
     })
 }
 
+/// Glides no further than it takes for `bounds` to be seen, and returns where they lie then.
+fn bring_into_view(
+    controller: State<ScrollableController>,
+    bounds: compost_ui::FloatRect,
+    vertical: bool,
+    horizontal: bool,
+) -> compost_ui::FloatRect {
+    let Some(viewport) = controller.with(|now| now.selection_viewport) else {
+        return bounds;
+    };
+    let mut local = viewport.local_to_window.inverse_rect(bounds);
+    let by = |start: f32, length: f32, room: f32, scrolls: bool| {
+        let over = start + length - room;
+        if !scrolls || (start >= 0.0 && over <= 0.0) || (start < 0.0 && over > 0.0) {
+            0.0
+        } else if start.abs() < over.abs() {
+            start
+        } else {
+            over
+        }
+    };
+    let room = viewport.local_size;
+    let x = by(local.x, local.width, room.width.to_f32(), horizontal);
+    let y = by(local.y, local.height, room.height.to_f32(), vertical);
+    if x == 0.0 && y == 0.0 {
+        return bounds;
+    }
+    controller.with_mut(|now| {
+        let at = now.child_position();
+        now.animate_scroll_to(PxPosition::from_f32_xy(at.x - x, at.y - y));
+    });
+    local.x -= x;
+    local.y -= y;
+    viewport.local_to_window.map_rect(local)
+}
+
 fn reveal_axis_position(
     current: f32,
     target_start: f32,
@@ -2759,7 +2803,7 @@ mod scroll_tests {
                     column().children(move || {
                         let modifier = Modifier::new().height(Dp(400.0)).semantics(SemanticsArgs {
                             test_tag: Some("inner".to_string()),
-                            ..Default::default()
+                            ..SemanticsArgs::clear()
                         });
                         let modifier = if let Some(positioned_y) = positioned_y.clone() {
                             modifier.on_layout_coordinates(move |coords: LayoutCoordinates| {

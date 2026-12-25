@@ -450,7 +450,8 @@ impl FocusProperties {
         self
     }
 
-    /// Sets the explicit requester used when moving focus out of a group.
+    /// Sets the explicit requester used when moving focus out of a group, and as what
+    /// has the focus within the group lets it go.
     pub fn exit(mut self, requester: FocusRequester) -> Self {
         self.exit = Some(requester);
         self
@@ -1468,7 +1469,7 @@ impl FocusOwner {
                 .or_default()
                 .insert((order, registration.id), registration.id);
             self.children_by_parent.entry(registration.id).or_default();
-            if let Some(requester) = interaction.focus_requester_binding {
+            for requester in &interaction.focus_requester_bindings {
                 let requester = requester.requester_id();
                 let previous = self.requester_bindings.insert(requester, registration.id);
                 requesters.entry(requester).or_insert(previous);
@@ -1652,9 +1653,8 @@ impl FocusOwner {
         }
         let previous_states = self.snapshot_live_states();
         let cleared = if self.active.is_some() && (force || self.captured.is_none()) {
-            self.active = None;
-            self.captured = None;
-            self.pending_reveal = None;
+            let kept = (!force).then(|| self.exit_target()).flatten();
+            self.release_active(kept);
             true
         } else {
             false
@@ -2000,10 +2000,32 @@ impl FocusOwner {
             return false;
         }
 
+        let kept = self.exit_target();
+        self.release_active(kept);
+        true
+    }
+
+    /// Where the focus goes as the active target lets it go: what the nearest group or
+    /// scope around it names as its exit.
+    fn exit_target(&self) -> Option<FocusHandleId> {
+        let active = self.active?;
+        let mut within = self.nodes.get(&active)?.attachment.map(|at| at.parent);
+        while let Some(id) = within.filter(|id| *id != ROOT_SCOPE_ID) {
+            if let Some(target) = self.resolve_explicit_direction_target(id, FocusDirection::Exit) {
+                return (target != active).then_some(target);
+            }
+            within = self.nodes.get(&id)?.attachment.map(|at| at.parent);
+        }
+        None
+    }
+
+    fn release_active(&mut self, target: Option<FocusHandleId>) {
         self.active = None;
         self.captured = None;
         self.pending_reveal = None;
-        true
+        if let Some(target) = target {
+            self.set_active(target);
+        }
     }
 
     fn resolve_move_target(&self, direction: FocusDirection) -> Option<FocusHandleId> {

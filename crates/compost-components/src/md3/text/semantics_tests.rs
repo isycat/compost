@@ -41,7 +41,7 @@ fn fixture(probe: Option<TestProbe<Option<State<bool>>>>) {
             label: Some("Caller heading".into()),
             description: Some("Caller description".into()),
             tooltip: Some("Heading tooltip".into()),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         }))
         .accessibility_label_optional(if changed.get() {
             Some("Explicit heading".into())
@@ -58,7 +58,7 @@ fn fixture(probe: Option<TestProbe<Option<State<bool>>>>) {
             role: Some(Role::ListBoxOption),
             selected: Some(true),
             disabled: true,
-            ..Default::default()
+            ..SemanticsArgs::clear()
         }));
         text(PlainLabel(if changed.get() {
             "Changed text"
@@ -67,12 +67,12 @@ fn fixture(probe: Option<TestProbe<Option<State<bool>>>>) {
         }))
         .modifier(Modifier::new().semantics(SemanticsArgs {
             test_tag: Some("plain".into()),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         }));
         text("Hidden text").modifier(Modifier::new().semantics(SemanticsArgs {
             test_tag: Some("hidden".into()),
             hidden: true,
-            ..Default::default()
+            ..SemanticsArgs::clear()
         }));
     });
 }

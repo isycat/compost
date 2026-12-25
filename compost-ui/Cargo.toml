@@ -98,7 +98,7 @@ parking_lot.workspace = true
 tracing-subscriber = { workspace = true, features = ["fmt", "tracing-log"] }
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
-web-sys = { workspace = true, features = ["console", "CssStyleDeclaration", "Document", "Element", "HtmlCanvasElement", "Window", "Response", "Url", "HtmlElement", "Event", "EventTarget", "DomRect", "VisualViewport", "Node"] }
+web-sys = { workspace = true, features = ["console", "CssStyleDeclaration", "Document", "Element", "HtmlCanvasElement", "Window", "Response", "Url", "HtmlElement", "Event", "EventTarget", "DomRect", "VisualViewport", "Node", "DataTransfer", "DragEvent", "File", "FileList", "MouseEvent"] }
 web-time.workspace = true
 wgpu = { workspace = true, features = ["webgl"] }
 

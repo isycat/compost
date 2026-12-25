@@ -83,6 +83,8 @@ struct ShapingStyleKey {
     font_weight: u16,
     letter_spacing: u64,
     font_family: Option<&'static str>,
+    italic: bool,
+    font_features: Option<&'static str>,
 }
 
 impl From<TextStyle> for ShapingStyleKey {
@@ -93,6 +95,8 @@ impl From<TextStyle> for ShapingStyleKey {
             font_weight: style.font_weight,
             letter_spacing: style.letter_spacing.0.to_bits(),
             font_family: style.font_family,
+            italic: style.italic,
+            font_features: style.font_features,
         }
     }
 }

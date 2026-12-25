@@ -602,7 +602,7 @@ fn checkbox_inner(
             role: Some(Role::CheckBox),
             label: accessibility_label,
             description: accessibility_description,
-            ..Default::default()
+            ..SemanticsArgs::clear()
         });
     }
     let modifier = modifier.push_semantics(CheckboxValueSemantics {

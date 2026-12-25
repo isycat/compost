@@ -9,7 +9,7 @@ use compost_ui::{
 };
 
 use crate::{
-    animation::{Animatable, FrameDelta, Motion},
+    animation::{FrameDelta, Motion, SpringValue},
     shape_def::{RoundedCorner, Shape},
 };
 
@@ -25,7 +25,7 @@ pub(super) fn resting_corners(position: MenuPosition) -> [f32; 4] {
 }
 
 pub(super) struct MenuShapeMotion {
-    corners: [Animatable; 4],
+    corners: [SpringValue; 4],
     target: [f32; 4],
     delta: FrameDelta,
     hovered: bool,
@@ -38,7 +38,7 @@ impl MenuShapeMotion {
     pub fn new(position: MenuPosition) -> Self {
         let target = resting_corners(position);
         Self {
-            corners: target.map(|value| Animatable::spring(value, 800.0_f32.sqrt(), 0.6)),
+            corners: target.map(|value| SpringValue::spring(value, 800.0_f32.sqrt(), 0.6)),
             target,
             delta: FrameDelta::default(),
             hovered: false,
@@ -77,7 +77,7 @@ impl MenuShapeMotion {
     }
 
     fn is_idle(&self) -> bool {
-        self.corners.iter().all(Animatable::is_idle)
+        self.corners.iter().all(SpringValue::is_idle)
     }
 
     pub fn shape(&self) -> Shape {

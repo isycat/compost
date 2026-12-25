@@ -127,13 +127,13 @@ pub use crate::{
     dp::Dp,
     entry_point::EntryPoint,
     entry_registry::{CompostPackage, EntryRegistry},
-    file_drag::{FileDrag, FileDragStep, FileDropModifierExt},
+    file_drag::{DraggedFile, FileDrag, FileDragStep, FileDropModifierExt},
     focus::{
         FocusDirection, FocusGroupNode, FocusProperties, FocusRequester, FocusRestorationTarget,
         FocusScopeNode, FocusState, FocusTraversalPolicy, FocusTraversalStrategy,
     },
-    geometry::{FloatRect, LayoutCoordinates, LocalToWindow, scaled_box},
-    keyboard_state::{KeyboardEvent, window_key_handler},
+    geometry::{FloatRect, LayoutCoordinates, LocalToWindow, ParentCoordinates, scaled_box},
+    keyboard_state::{KeyboardEvent, keyboard_modifiers, window_key_handler},
     layout::{LayoutResult, NoopDrawModifier, RenderInput, RenderMetadataMut, Stack},
     modifier::{
         BuildModifierNode, CursorModifierNode, DrawModifierContent, DrawModifierContext,
@@ -145,8 +145,8 @@ pub use crate::{
     platform_view::{PlatformViewFactory, platform_view},
     plugin::{DesktopPlatformContext, Plugin, PluginContext, PluginResult, with_plugin},
     pointer_input::{
-        DownRequirement, GestureEnd, LongPressResult, PointerDown, PointerEvent, PointerInputScope,
-        PointerWait,
+        DownRequirement, GestureEnd, LongPressResult, PointerDown, PointerDrag, PointerEvent,
+        PointerInputScope, PointerWait,
     },
     prop::{Callback, CallbackWith, RenderSlot, RenderSlotWith},
     px::{Px, PxPosition, PxRect, PxSize},

@@ -503,7 +503,7 @@ fn switch_content(
             label: accessibility_label,
             description: accessibility_description,
             disabled: !enabled,
-            ..Default::default()
+            ..SemanticsArgs::clear()
         });
     }
 
@@ -622,7 +622,7 @@ fn switch_content(
             #[cfg(test)]
             let modifier = modifier.semantics(compost_foundation::modifier::SemanticsArgs {
                 test_tag: Some(THUMB_TEST_TAG.to_string()),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             });
             modifier
         })

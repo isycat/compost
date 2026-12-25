@@ -27,7 +27,7 @@ fn aligned_children_fixture(
             }
             boxed().modifier(frame.semantics(SemanticsArgs {
                 test_tag: Some(tag.into()),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }));
         }
     });
@@ -159,7 +159,7 @@ fn leaf(id: Option<u32>, weight: Option<f32>) {
             .weight(weight.unwrap_or(0.0))
             .semantics(SemanticsArgs {
                 test_tag: Some(format!("flex-{}", id.unwrap_or(0))),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }),
     );
 }
@@ -310,7 +310,7 @@ fn one_child_with_space_between_stands_at_the_start() {
                 .size(Dp(30.0), Dp(10.0))
                 .semantics(SemanticsArgs {
                     test_tag: Some("only".into()),
-                    ..Default::default()
+                    ..SemanticsArgs::clear()
                 }),
         );
     };

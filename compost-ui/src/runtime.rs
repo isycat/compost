@@ -2249,7 +2249,10 @@ impl CompostRuntime {
 
     pub(crate) fn bind_current_focus_requester(&mut self, requester: FocusRequester) {
         if let Some(current) = self.component_tree.current_node_mut() {
-            current.interaction_mut().focus_requester_binding = Some(requester);
+            current
+                .interaction_mut()
+                .focus_requester_bindings
+                .push(requester);
         } else {
             debug_assert!(
                 false,
@@ -2260,9 +2263,16 @@ impl CompostRuntime {
 
     pub(crate) fn ensure_current_focus_target(&mut self, node: FocusNode) {
         if let Some(current) = self.component_tree.current_node_mut() {
-            if current.interaction().focus_registration.is_none() {
-                current.interaction_mut().focus_registration =
-                    Some(FocusRegistration::target(node));
+            match &mut current.interaction_mut().focus_registration {
+                // A group that can have the focus itself, as a dialog before anything
+                // in it does.
+                Some(registration) if registration.kind == FocusRegistrationKind::Group => {
+                    let properties = registration.properties;
+                    *registration = FocusRegistration::target(node);
+                    registration.properties = properties;
+                }
+                Some(_) => {}
+                registration @ None => *registration = Some(FocusRegistration::target(node)),
             }
         } else {
             debug_assert!(
@@ -2410,7 +2420,10 @@ impl CompostRuntime {
 
     pub(crate) fn set_current_focus_changed_handler(&mut self, handler: CallbackWith<FocusState>) {
         if let Some(current) = self.component_tree.current_node_mut() {
-            current.interaction_mut().focus_changed_handler = Some(handler);
+            current
+                .interaction_mut()
+                .focus_changed_handlers
+                .push(handler);
         } else {
             debug_assert!(
                 false,
@@ -2421,7 +2434,7 @@ impl CompostRuntime {
 
     pub(crate) fn set_current_focus_event_handler(&mut self, handler: CallbackWith<FocusState>) {
         if let Some(current) = self.component_tree.current_node_mut() {
-            current.interaction_mut().focus_event_handler = Some(handler);
+            current.interaction_mut().focus_event_handlers.push(handler);
         } else {
             debug_assert!(
                 false,

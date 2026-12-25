@@ -506,7 +506,7 @@ pub fn snackbar(
                             .modifier(Modifier::new().semantics(SemanticsArgs {
                                 role: Some(Role::Status),
                                 live: Some(Live::Polite),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             }))
                             .color(content_color);
                     }

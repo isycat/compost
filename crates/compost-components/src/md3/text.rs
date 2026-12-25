@@ -6,14 +6,15 @@
 use std::sync::Arc;
 
 use compost_ui::{
-    AccessibilityActionHandler, AccessibilityNode, Color, ComputedData, Dp, LayoutResult,
-    MeasurementError, Modifier, Px, PxPosition, SemanticsModifierNode,
+    AccessibilityActionHandler, AccessibilityNode, CallbackWith, Color, ComputedData, Dp,
+    LayoutResult, MeasurementError, Modifier, Px, PxPosition, SemanticsModifierNode,
     accesskit::Role,
-    compost,
+    compost, launch,
     layout::MeasureScope,
     modifier::{CursorModifierExt as _, FocusModifierExt as _, ModifierCapabilityExt as _},
     remember, use_context,
     winit::window::CursorIcon,
+    with_frame_time,
 };
 use parking_lot::Mutex;
 
@@ -93,6 +94,8 @@ pub enum TextOverflow {
 /// - `single_line` — keep text on one line and ellipsize overflow.
 /// - `max_lines` — optional maximum number of displayed lines, at least one.
 /// - `overflow` — optional rule for text that exceeds the available space.
+/// - `on_text_layout` — is given what became of the text once it is laid out, and again when that
+///   changes.
 /// - `accessibility_label` — optional label override, taking precedence over
 ///   modifier semantics and displayed content.
 /// - `accessibility_description` — optional description override, taking
@@ -131,6 +134,7 @@ pub fn text(
     single_line: Option<bool>,
     max_lines: Option<usize>,
     overflow: Option<TextOverflow>,
+    on_text_layout: Option<CallbackWith<TextLayoutResult>>,
     #[prop(into)] accessibility_label: Option<String>,
     #[prop(into)] accessibility_description: Option<String>,
 ) {
@@ -194,9 +198,37 @@ pub fn text(
     } else {
         (modifier, None)
     };
+    let spans: Arc<[TextSpan]> = spans.map_or_else(|| Arc::from([]), Arc::from);
+    let modifier = match on_text_layout {
+        Some(on_text_layout) => {
+            let last = remember(|| None::<TextLayoutResult>);
+            let shaped = shaped.clone();
+            let report = CallbackWith::new(move |_: compost_ui::PxSize| {
+                let now = shaped.lock().as_ref().map(|cached| {
+                    let (line_count, has_visual_overflow) = cached.data.outcome();
+                    TextLayoutResult {
+                        line_count,
+                        has_visual_overflow,
+                    }
+                });
+                if let Some(now) = now.filter(|now| last.with(|last| last.as_ref() != Some(now))) {
+                    last.set(Some(now));
+                    on_text_layout.call(now);
+                }
+            });
+            // Other words can take the same room.
+            let shown = (content.clone(), spans.clone(), resolved_style, max_lines);
+            launch(shown, async move {
+                with_frame_time(|_| ()).await;
+                report.call(compost_ui::PxSize::ZERO);
+            });
+            modifier.on_layout_size_changed(report)
+        }
+        None => modifier,
+    };
     compost_ui::layout::layout(TextLayout {
         text: content,
-        spans: spans.map_or_else(|| Arc::from([]), Arc::from),
+        spans,
         single_line: single_line.unwrap_or(false),
         line_limit: TextLineLimit {
             max_lines: max_lines.map(|lines| lines.max(1)),
@@ -221,6 +253,15 @@ pub fn text(
         paint_revision,
     })
     .modifier(modifier.push_semantics(semantics));
+}
+
+/// What became of a [`text`] as it was laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextLayoutResult {
+    /// How many lines it shows.
+    pub line_count: usize,
+    /// Whether some of it had no room.
+    pub has_visual_overflow: bool,
 }
 
 #[derive(Clone)]
@@ -560,6 +601,30 @@ mod tests {
     }
 
     #[test]
+    fn a_text_tells_whether_all_of_it_had_room() {
+        let mut ui = UiTest::new().viewport(80, 40);
+        let (words, told) = (ui.state("short"), ui.state(None::<TextLayoutResult>));
+        ui = ui.content(move || {
+            material_theme().child(move || {
+                text(words.get())
+                    .single_line(true)
+                    .overflow(TextOverflow::Ellipsis)
+                    .modifier(Modifier::new().width(Dp(80.0)))
+                    .on_text_layout(move |now| told.set(Some(now)));
+            });
+        });
+        for (given, cut) in [
+            ("short", false),
+            ("words that have no room in here", true),
+            ("other", false),
+        ] {
+            words.set(given);
+            ui.frames(4);
+            assert_eq!(told.get().map(|now| now.has_visual_overflow), Some(cut));
+        }
+    }
+
+    #[test]
     fn pending_font_keeps_fallback_glyphs_drawable() {
         let ui = UiTest::new();
         let paint_revision = ui.state(0);
@@ -616,7 +681,7 @@ mod tests {
                         text("Cell").modifier(Modifier::new().weight(1.0).semantics(
                             SemanticsArgs {
                                 test_tag: Some(format!("weighted-label-{index}")),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             },
                         ));
                     }
@@ -654,7 +719,7 @@ mod tests {
                 boxed()
                     .modifier(Modifier::new().width(width.get()).semantics(SemanticsArgs {
                         test_tag: Some("wrapped-text".into()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }))
                     .children(|| {
                         text("Material labels stay readable when their containers resize.");
@@ -699,7 +764,7 @@ mod tests {
         boxed()
             .modifier(Modifier::new().semantics(SemanticsArgs {
                 test_tag: Some("color-text".into()),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }))
             .children(move || {
                 text("Accent label").color(color.get());
@@ -726,13 +791,13 @@ mod tests {
             column().children(|| {
                 text("Title").modifier(Modifier::new().semantics(SemanticsArgs {
                     test_tag: Some("inherited-style".into()),
-                    ..Default::default()
+                    ..SemanticsArgs::clear()
                 }));
                 text("Title")
                     .style(TextStyle::default())
                     .modifier(Modifier::new().semantics(SemanticsArgs {
                         test_tag: Some("explicit-style".into()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }));
             });
         });

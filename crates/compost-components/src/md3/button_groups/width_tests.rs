@@ -71,7 +71,7 @@ fn fixture(settings_observed: TestProbe<Option<State<Settings>>>, clicks: TestPr
                         layout(Stack).modifier(Modifier::new().size(Dp(68.0), Dp(20.0)).semantics(
                             SemanticsArgs {
                                 label: Some(format!("Item {index}")),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             },
                         ))
                     },

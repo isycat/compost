@@ -11,7 +11,7 @@ use compost_ui::{
 };
 
 use crate::{
-    animation::{Animatable, run_frames},
+    animation::{SpringValue, run_frames},
     md3::{
         surface::{SurfaceStyle, surface},
         theme::{ContentColor, MaterialAlpha, MaterialTheme, content_color_for},
@@ -28,14 +28,14 @@ mod tests;
 #[derive(Clone, PartialEq, Debug)]
 struct CardElevationSpring {
     last_frame: Option<Instant>,
-    spring: Animatable,
+    spring: SpringValue,
 }
 
 impl CardElevationSpring {
     fn new(initial: Dp) -> Self {
         Self {
             last_frame: None,
-            spring: Animatable::spring(
+            spring: SpringValue::spring(
                 initial.0 as f32,
                 DEFAULT_SPATIAL_STIFFNESS.sqrt(),
                 DEFAULT_SPATIAL_DAMPING_RATIO,

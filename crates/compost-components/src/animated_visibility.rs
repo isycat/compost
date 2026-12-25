@@ -12,7 +12,10 @@ use compost_ui::{
 
 use crate::{
     alignment::Alignment,
-    animation::material_motion::{Scalar, Spec},
+    animation::{
+        AnimationSpec,
+        material_motion::{Scalar, Spec},
+    },
     boxed::boxed,
 };
 
@@ -22,6 +25,7 @@ pub struct VisibilityTransition {
     alpha: Option<f32>,
     vertical_fraction: f32,
     resize: Option<VerticalResize>,
+    spec: Option<AnimationSpec>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -32,12 +36,33 @@ struct VerticalResize {
 }
 
 impl VisibilityTransition {
+    /// Opens from nothing, or closes to it, with `edge` staying where it is and the rest clipped.
+    pub fn resize_from(edge: Alignment) -> Self {
+        Self::default().resize_vertically(0.0, edge, true)
+    }
+
+    /// Moves as `spec` says, instead of on a spring.
+    pub fn animate_with(self, spec: AnimationSpec) -> Self {
+        Self {
+            spec: Some(spec),
+            ..self
+        }
+    }
+
+    fn spec(self, threshold: f64) -> Spec {
+        self.spec
+            .map_or(Spec::VisibilitySpring { threshold }, |spec| {
+                spec.within(threshold)
+            })
+    }
+
     /// Fades between zero opacity and full opacity.
     pub const fn fade() -> Self {
         Self {
             alpha: Some(0.0),
             vertical_fraction: 0.0,
             resize: None,
+            spec: None,
         }
     }
 
@@ -129,7 +154,7 @@ pub fn animated_visibility(
                 mounted.set(true);
             }
             let (sample, height, animating) = motion.with_mut(|motion| {
-                motion.advance(visible, exit, height, now);
+                motion.advance(visible, if visible { enter } else { exit }, height, now);
                 let animating = motion.is_animating();
                 if visible && !animating {
                     motion.height = None;
@@ -216,19 +241,17 @@ impl TransitionMotion {
     fn advance(
         &mut self,
         visible: bool,
-        exit: VisibilityTransition,
+        transition: VisibilityTransition,
         height: Px,
         now: compost_ui::time::Instant,
     ) {
         let (alpha, slide) = if visible {
             (1.0, 0.0)
         } else {
-            (exit.alpha(), exit.offset(height))
+            (transition.alpha(), transition.offset(height))
         };
-        self.opacity
-            .retarget(alpha, Spec::VisibilitySpring { threshold: 0.01 }, now);
-        self.slide
-            .retarget(slide, Spec::VisibilitySpring { threshold: 1.0 }, now);
+        self.opacity.retarget(alpha, transition.spec(0.01), now);
+        self.slide.retarget(slide, transition.spec(1.0), now);
         self.opacity.advance(now);
         self.slide.advance(now);
         let (full, target) = (
@@ -236,18 +259,14 @@ impl TransitionMotion {
             if visible {
                 height
             } else {
-                exit.hidden_height(height).unwrap_or(height)
+                transition.hidden_height(height).unwrap_or(height)
             },
         );
         if self.height.is_some() || target != full {
             let size = self
                 .height
                 .get_or_insert_with(|| Scalar::new(f64::from(full.0)));
-            size.retarget(
-                f64::from(target.0),
-                Spec::VisibilitySpring { threshold: 1.0 },
-                now,
-            );
+            size.retarget(f64::from(target.0), transition.spec(1.0), now);
             size.advance(now);
         }
     }

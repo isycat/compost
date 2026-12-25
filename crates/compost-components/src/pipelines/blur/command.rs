@@ -36,6 +36,8 @@ impl BlurCommand {
 pub struct DualBlurCommand {
     /// Ordered blur passes to execute.
     pub passes: [BlurCommand; 2],
+    /// Whether it blurs the scene as last kept, and not as it stands.
+    pub kept: bool,
 }
 
 /// Choose a downscale factor that balances quality and performance for a blur
@@ -59,7 +61,15 @@ impl DualBlurCommand {
                 BlurCommand::horizontal(radius),
                 BlurCommand::vertical(radius),
             ],
+            kept: false,
         }
+    }
+
+    /// Blurs the scene as [`keep_scene`](compost_ui::RenderFragment::keep_scene) last
+    /// kept it.
+    pub fn of_kept_scene(mut self) -> Self {
+        self.kept = true;
+        self
     }
 }
 
@@ -86,5 +96,9 @@ impl ComputeCommand for DualBlurCommand {
         // dependency checks, so orthogonal blur components can batch
         // even if their sampling regions overlap.
         SampleRegion::uniform_padding_local(Px(sampling_padding))
+    }
+
+    fn reads_kept_scene(&self) -> bool {
+        self.kept
     }
 }

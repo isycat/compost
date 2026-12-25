@@ -304,6 +304,25 @@ impl PxRect {
         }
     }
 
+    /// Returns the x-coordinate of the right edge.
+    pub fn right(&self) -> Px {
+        self.x + self.width
+    }
+
+    /// Returns the y-coordinate of the bottom edge.
+    pub fn bottom(&self) -> Px {
+        self.y + self.height
+    }
+
+    /// Returns the rectangle moved by `by`, in whole pixels.
+    pub fn translate(&self, by: PxPosition) -> Self {
+        Self {
+            x: self.x + by.x_px(),
+            y: self.y + by.y_px(),
+            ..*self
+        }
+    }
+
     /// Returns the area, treating negative width or height as zero.
     pub fn area(&self) -> u32 {
         let width = self.width.0.max(0) as u32;
@@ -490,6 +509,21 @@ impl std::ops::Add for PxPosition {
             x: self.x + rhs.x,
             y: self.y + rhs.y,
         }
+    }
+}
+
+impl PxPosition {
+    /// The nearest whole pixel to it.
+    pub fn round(self) -> Self {
+        Self::from_f32_xy(self.x.round(), self.y.round())
+    }
+}
+
+impl std::ops::Mul<f32> for PxPosition {
+    type Output = Self;
+
+    fn mul(self, by: f32) -> Self {
+        Self::from_f32_xy(self.x * by, self.y * by)
     }
 }
 

@@ -532,3 +532,192 @@ fn stable_keys_keep_the_running_capture_while_state_reads_stay_live() {
     test.click_at(point);
     assert_eq!(values.borrow().as_slice(), [(1, 1), (1, 2), (2, 2)]);
 }
+
+#[compost_ui::compost]
+fn double_tap_fixture(#[prop(skip_eq)] told: Rc<RefCell<Vec<&'static str>>>) {
+    let tell = |what: &'static str| {
+        let told = told.clone();
+        CallbackWith::new(move |_: PxPosition| told.borrow_mut().push(what))
+    };
+    let handlers = TapHandlers {
+        on_tap: Some(tell("once")),
+        on_double_tap: Some(tell("twice")),
+    };
+    let taps =
+        Modifier::new()
+            .size(Dp(80.0), Dp(80.0))
+            .pointer_input_once(move |mut scope| async move {
+                detect_double_tap_gestures(&mut scope, handlers).await;
+            });
+    layout(Stack).modifier(taps);
+}
+
+#[test]
+fn a_second_tap_in_time_makes_one_double_tap_and_a_late_one_two_taps() {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let mut test = UiTest::new()
+        .content(|| double_tap_fixture(told.clone()))
+        .viewport(80, 80);
+    test.frame();
+    let tap = |test: &mut UiTest| {
+        for content in [
+            CursorEventContent::Pressed(PressKeyEventType::Left),
+            CursorEventContent::Released(PressKeyEventType::Left),
+        ] {
+            let now = test.frame_origin() + test.frame_time();
+            let state = compost_ui::GestureState::TapCandidate;
+            let change = PointerChange::new(now, MOUSE_POINTER_ID, content, state);
+            test.inject_pointer(change.with_position(PxPosition::from_f32_xy(9.0, 9.0)));
+            test.frame();
+        }
+    };
+    tap(&mut test);
+    test.advance(Duration::from_millis(100));
+    tap(&mut test);
+    test.advance(Duration::from_millis(400));
+    assert_eq!(*told.borrow(), ["twice"]);
+    tap(&mut test);
+    test.advance(Duration::from_millis(400));
+    tap(&mut test);
+    test.advance(Duration::from_millis(400));
+    assert_eq!(*told.borrow(), ["twice", "once", "once"]);
+}
+
+#[compost_ui::compost]
+fn followed_fixture(
+    #[prop(skip_eq)] told: Rc<RefCell<Vec<[f32; 2]>>>,
+    offset: compost_ui::State<f32>,
+) {
+    let follows = Modifier::new()
+        .offset(Dp(f64::from(offset.get())), Dp::ZERO)
+        .size(Dp(40.0), Dp(40.0))
+        .pointer_input_once(move |mut scope| {
+            let told = told.clone();
+            async move {
+                let pass = PointerEventPass::Main;
+                let left = Some(PressKeyEventType::Left);
+                let wanted = DownRequirement::Unconsumed;
+                while let Some(down) = scope.await_first_down(pass, left, wanted).await {
+                    let let_go = scope
+                        .drag(&down, |drag| {
+                            let by = drag.position_change;
+                            offset.with_mut(|offset| *offset += by.x);
+                            told.borrow_mut().push([drag.position.x, by.x]);
+                        })
+                        .await;
+                    told.borrow_mut().push([f32::from(u8::from(let_go)), 0.0]);
+                }
+            }
+        });
+    layout(Stack).modifier(follows);
+}
+
+#[test]
+fn what_moves_with_the_pointer_that_drags_it_is_told_of_the_pointers_own_way() {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let test = UiTest::new();
+    let offset = test.state(0.0);
+    let mut test = test
+        .content(|| followed_fixture(told.clone(), offset))
+        .viewport(200, 80);
+    test.frame();
+    let at = |x| PxPosition::from_f32_xy(x, 10.0);
+    test.pointer_press(MOUSE_POINTER_ID, at(10.0), PressKeyEventType::Left);
+    test.frame();
+    for x in [30.0, 60.0] {
+        test.pointer_move(MOUSE_POINTER_ID, at(x));
+        test.frame();
+    }
+    test.pointer_release(MOUSE_POINTER_ID, at(60.0), PressKeyEventType::Left);
+    test.frame();
+    assert_eq!(*told.borrow(), [[30.0, 20.0], [40.0, 30.0], [1.0, 0.0]]);
+}
+
+#[compost_ui::compost]
+fn crossed_fixture(#[prop(skip_eq)] told: Rc<RefCell<Vec<&'static str>>>) {
+    let told = told.clone();
+    let hears = Modifier::new()
+        .size(Dp(40.0), Dp(40.0))
+        .pointer_input((), move |mut scope| {
+            let told = told.clone();
+            async move {
+                loop {
+                    let event = scope.await_pointer_event(PointerEventPass::Main).await;
+                    if event.is_cancelled() {
+                        return;
+                    }
+                    if event.is_enter() {
+                        told.borrow_mut().push("enter");
+                    } else if event.is_exit() {
+                        told.borrow_mut().push("exit");
+                    }
+                }
+            }
+        });
+    layout(Stack).child(move || {
+        layout(Stack).modifier(hears.clone());
+    });
+}
+
+#[test]
+fn a_detector_hears_the_pointer_come_and_go_once_each() {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let mut test = UiTest::new()
+        .content(|| crossed_fixture(told.clone()))
+        .viewport(200, 80);
+    test.frame();
+    for x in [10.0, 30.0, 60.0, 70.0, 20.0] {
+        test.pointer_move(MOUSE_POINTER_ID, PxPosition::from_f32_xy(x, 10.0));
+        test.frame();
+    }
+    assert_eq!(*told.borrow(), ["enter", "exit", "enter"]);
+}
+
+#[compost_ui::compost]
+fn stacked_one(z: f32, on_click: compost_ui::Callback) {
+    layout(Stack).modifier(
+        Modifier::new()
+            .size(Dp(40.0), Dp(40.0))
+            .z_index(z)
+            .clickable(crate::modifier::ClickableArgs {
+                on_click,
+                ..Default::default()
+            }),
+    );
+}
+
+#[compost_ui::compost]
+fn stacked_fixture(
+    z: compost_ui::State<f32>,
+    #[prop(skip_eq)] told: Rc<RefCell<Vec<&'static str>>>,
+) {
+    let told = told.clone();
+    layout(Stack).child(move || {
+        let (first, second) = (told.clone(), told.clone());
+        stacked_one(z.get(), move || first.borrow_mut().push("first"));
+        stacked_one(0.0, move || second.borrow_mut().push("second"));
+    });
+}
+
+#[test]
+fn the_pointer_goes_to_what_is_drawn_above() {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let test = UiTest::new();
+    let z = test.state(1.0);
+    let mut test = test
+        .content({
+            let told = told.clone();
+            move || {
+                stacked_fixture(z, told.clone());
+            }
+        })
+        .viewport(80, 80);
+    test.frame();
+    for to in [1.0, -1.0, 2.0] {
+        test.run(|| z.set(to));
+        test.frame();
+        test.click_at(PxPosition::from_f32_xy(10.0, 10.0));
+        test.frame();
+    }
+    assert_eq!(*told.borrow(), ["first", "second", "first"]);
+}

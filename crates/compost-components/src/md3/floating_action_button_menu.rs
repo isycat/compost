@@ -22,7 +22,7 @@ use compost_ui::{
 
 use crate::{
     alignment::{Alignment, CrossAxisAlignment},
-    animation::{Animatable, FrameDelta, Motion, animate_to},
+    animation::{FrameDelta, Motion, SpringValue, animate_to},
     column::column,
     md3::{
         icon::icon, material_icons::filled, modifier::ModifierExt as _,
@@ -112,23 +112,23 @@ pub enum FloatingActionButtonMenuAlignment {
 }
 
 struct ItemMotion {
-    width: Animatable,
-    opacity: Animatable,
+    width: SpringValue,
+    opacity: SpringValue,
 }
 
 impl ItemMotion {
     fn new(visible: bool) -> Self {
         let value = f32::from(visible);
         Self {
-            width: Animatable::spring(value, 800.0_f32.sqrt(), 0.6),
-            opacity: Animatable::spring(value, 3800.0_f32.sqrt(), 1.0),
+            width: SpringValue::spring(value, 800.0_f32.sqrt(), 0.6),
+            opacity: SpringValue::spring(value, 3800.0_f32.sqrt(), 1.0),
         }
     }
 }
 
 struct MenuMotion {
-    count: Animatable,
-    toggle: Animatable,
+    count: SpringValue,
+    toggle: SpringValue,
     items: Vec<ItemMotion>,
     delta: FrameDelta,
 }
@@ -136,12 +136,12 @@ struct MenuMotion {
 impl MenuMotion {
     fn new(expanded: bool, count: usize) -> Self {
         Self {
-            count: Animatable::spring(
+            count: SpringValue::spring(
                 if expanded { count as f32 } else { 0.0 },
                 800.0_f32.sqrt(),
                 1.0,
             ),
-            toggle: Animatable::spring(f32::from(expanded), 3800.0_f32.sqrt(), 1.0),
+            toggle: SpringValue::spring(f32::from(expanded), 3800.0_f32.sqrt(), 1.0),
             items: (0..count).map(|_| ItemMotion::new(expanded)).collect(),
             delta: FrameDelta::default(),
         }
@@ -679,7 +679,7 @@ fn fab_menu_toggle(
             }
             .into()
         }),
-        ..Default::default()
+        ..SemanticsArgs::clear()
     };
     surface()
         .modifier(

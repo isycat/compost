@@ -319,7 +319,7 @@ pub fn date_picker_year(
                             text(label.clone())
                                 .modifier(Modifier::new().semantics(SemanticsArgs {
                                     hidden: true,
-                                    ..Default::default()
+                                    ..SemanticsArgs::clear()
                                 }))
                                 .style(theme.typography.body_large)
                                 .color(color);
@@ -360,7 +360,7 @@ fn day_circle(
         text(label.clone())
             .modifier(Modifier::new().semantics(SemanticsArgs {
                 hidden: true,
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }))
             .style(typography)
             .color(color);

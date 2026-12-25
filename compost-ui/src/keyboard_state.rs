@@ -35,6 +35,15 @@ impl Drop for WindowKeyRegistration {
     }
 }
 
+#[derive(Default)]
+struct HeldModifiers(Cell<ModifiersState>);
+
+/// Returns the modifier keys held in the window now, for a callback that isn't told them. Reading
+/// them subscribes to nothing.
+pub fn keyboard_modifiers() -> ModifiersState {
+    crate::local_runtime_resource::<HeldModifiers>().0.get()
+}
+
 /// Handles unconsumed window keys, including when no control has focus.
 /// The most recently mounted handler runs first. Return true to consume the key.
 #[compost]
@@ -188,6 +197,9 @@ impl<E> KeyboardQueue<E> {
     }
 
     pub fn update_modifiers(&mut self, new_state: ModifiersState) {
+        crate::local_runtime_resource::<HeldModifiers>()
+            .0
+            .set(new_state);
         self.modifiers = new_state;
     }
 

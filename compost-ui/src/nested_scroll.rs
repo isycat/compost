@@ -136,6 +136,7 @@ pub struct NestedScrollConnection {
     on_post_scroll: CallbackWith<PostScrollInput, ScrollDelta>,
     on_pre_fling: CallbackWith<PreFlingInput, ScrollVelocity>,
     on_post_fling: CallbackWith<ScrollVelocity, ScrollVelocity>,
+    on_bring_into_view: Option<CallbackWith<crate::FloatRect, crate::FloatRect>>,
 }
 
 impl NestedScrollConnection {
@@ -148,6 +149,7 @@ impl NestedScrollConnection {
             on_post_scroll: CallbackWith::default_value(),
             on_pre_fling: CallbackWith::default_value(),
             on_post_fling: CallbackWith::default_value(),
+            on_bring_into_view: None,
         }
     }
 
@@ -231,6 +233,28 @@ impl NestedScrollConnection {
     ) -> Self {
         self.on_post_fling = handler;
         self
+    }
+
+    /// Sets the callback that scrolls for bounds inside to be seen. It takes them in window
+    /// coordinates, and returns where they lie once it has.
+    pub fn with_bring_into_view_handler(
+        mut self,
+        handler: CallbackWith<crate::FloatRect, crate::FloatRect>,
+    ) -> Self {
+        self.on_bring_into_view = Some(handler);
+        self
+    }
+
+    /// Asks this connection and then those above it to scroll no more than it takes for
+    /// `bounds`, in window coordinates, to be seen.
+    pub fn bring_into_view(&self, bounds: crate::FloatRect) {
+        let bounds = match self.on_bring_into_view {
+            Some(handler) => handler.call(bounds),
+            None => bounds,
+        };
+        if let Some(parent) = &self.parent {
+            parent.bring_into_view(bounds);
+        }
     }
 
     /// Dispatches velocity after the child flings and returns the consumed amount.

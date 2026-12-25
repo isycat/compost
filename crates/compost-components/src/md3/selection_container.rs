@@ -61,7 +61,7 @@ pub fn selection_container(
     let modifier = modifier
         .unwrap_or_default()
         .focus_requester(focus)
-        .focusable()
+        .focus_target()
         .on_focus_changed(move |focus: FocusState| {
             if !focus.is_focused()
                 && selection

@@ -1,5 +1,6 @@
 use compost_ui::{
-    Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, render::ClipShape,
+    Dp, DrawModifierContent, DrawModifierContext, DrawModifierNode, LocalToWindow,
+    PlacementModifierNode, PxPosition, PxSize, render::ClipShape,
 };
 
 use crate::shape_def::{ResolvedShape, Shape};
@@ -13,13 +14,32 @@ impl DrawModifierNode for AlphaModifierNode {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct EdgeFadeModifierNode {
-    pub length: Dp,
-    pub strengths: [f32; 2],
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum LayerModifierNode {
+    Scale(f32),
+    Rotate(f32),
 }
 
-impl DrawModifierNode for EdgeFadeModifierNode {
+impl PlacementModifierNode for LayerModifierNode {
+    fn transform_position(&self, position: PxPosition) -> PxPosition {
+        position
+    }
+
+    fn transform_layer(&self, size: PxSize, _: PxPosition) -> LocalToWindow {
+        let center = PxPosition::from_f32_xy(size.width.to_f32() * 0.5, size.height.to_f32() * 0.5);
+        match *self {
+            Self::Scale(scale) => LocalToWindow::scale_around(scale, center)
+                .expect("scale must be finite and above 0"),
+            Self::Rotate(degrees) => {
+                LocalToWindow::rotate_around(degrees, center).expect("rotation must be finite")
+            }
+        }
+    }
+}
+
+pub(crate) struct AlphaGradientModifierNode<F>(pub F);
+
+impl<F: Fn(f32) -> [[f32; 2]; 6] + 'static> DrawModifierNode for AlphaGradientModifierNode<F> {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
         let height = ctx
             .render_input
@@ -29,20 +49,12 @@ impl DrawModifierNode for EdgeFadeModifierNode {
         if height <= 0.0 {
             return content.draw(ctx.render_input);
         }
-        let fade = (self.length.to_pixels_f32() / height).min(0.5);
-        let [top, bottom] = self.strengths;
-        let halfway = |strength: f32| 1.0 - 0.85 * strength;
-        ctx.render_input.draw_layer(
-            compost_ui::render::AlphaMask::VerticalRamp([
-                [0.0, 1.0 - top],
-                [fade / 2.0, halfway(top)],
-                [fade, 1.0],
-                [1.0 - fade, 1.0],
-                [1.0 - fade / 2.0, halfway(bottom)],
-                [1.0, 1.0 - bottom],
-            ]),
-            content,
-        );
+        let stops = (self.0)(height);
+        if stops.iter().all(|[_, opacity]| *opacity >= 1.0) {
+            return content.draw(ctx.render_input);
+        }
+        ctx.render_input
+            .draw_layer(compost_ui::render::AlphaMask::VerticalRamp(stops), content);
     }
 }
 

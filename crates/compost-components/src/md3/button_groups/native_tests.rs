@@ -38,7 +38,7 @@ fn icon_with_tag(test_tag: String) {
     layout(Stack)
         .modifier(Modifier::new().semantics(SemanticsArgs {
             test_tag: Some(test_tag),
-            ..Default::default()
+            ..SemanticsArgs::clear()
         }))
         .child(|| {
             icon().painter(filled::HOME_SVG);
@@ -147,7 +147,7 @@ fn fixture(probe: TestProbe<FixtureHandles>) {
                                     SemanticsArgs {
                                         label: Some(format!("Group {index}")),
                                         description: Some("Related choices".to_string()),
-                                        ..Default::default()
+                                        ..SemanticsArgs::clear()
                                     },
                                 ));
                             for item in 0..settings.get().items {

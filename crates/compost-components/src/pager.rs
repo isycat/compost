@@ -1035,7 +1035,7 @@ fn pager_render(args: PagerConfig, controller: State<PagerController>, axis: Pag
     }
 
     let modifier = apply_pager_input_modifiers(
-        args.modifier.clone().focusable().focus_properties(
+        args.modifier.clone().focus_target().focus_properties(
             FocusProperties::new()
                 .can_focus(args.user_scroll_enabled && args.page_count > 1)
                 .can_request_focus(args.user_scroll_enabled && args.page_count > 1),

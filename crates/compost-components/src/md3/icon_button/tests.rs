@@ -238,7 +238,7 @@ fn icon_action_centers_replacement_content_and_disables_repeat_activation() {
                         spacer().modifier(Modifier::new().size(Dp(18.0), Dp(18.0)).semantics(
                             compost_foundation::modifier::SemanticsArgs {
                                 label: Some(label.into()),
-                                ..Default::default()
+                                ..compost_foundation::modifier::SemanticsArgs::clear()
                             },
                         ));
                     });

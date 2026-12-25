@@ -117,7 +117,7 @@ mod tests {
             .draw(NoopDrawModifier)
             .modifier(Modifier::new().semantics(SemanticsArgs {
                 test_tag: Some(tag),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }));
     }
 
@@ -173,7 +173,7 @@ mod tests {
                     .size(width, height)
                     .semantics(SemanticsArgs {
                         test_tag: Some(tag),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     }),
             );
     }

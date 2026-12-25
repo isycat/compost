@@ -364,7 +364,7 @@ mod tests {
                     .modifier(Modifier::new().semantics(
                         compost_foundation::modifier::SemanticsArgs {
                             test_tag: Some("toolbar".into()),
-                            ..Default::default()
+                            ..compost_foundation::modifier::SemanticsArgs::clear()
                         },
                     ))
                     .children(move || {
@@ -376,7 +376,7 @@ mod tests {
                                     Modifier::new().size(Dp(48.0), Dp(48.0)).semantics(
                                         compost_foundation::modifier::SemanticsArgs {
                                             test_tag: Some("leading-action".into()),
-                                            ..Default::default()
+                                            ..compost_foundation::modifier::SemanticsArgs::clear()
                                         },
                                     ),
                                 );
@@ -388,7 +388,7 @@ mod tests {
                                     Modifier::new().size(size.get(), size.get()).semantics(
                                         compost_foundation::modifier::SemanticsArgs {
                                             test_tag: Some("content-action".into()),
-                                            ..Default::default()
+                                            ..compost_foundation::modifier::SemanticsArgs::clear()
                                         },
                                     ),
                                 );
@@ -398,7 +398,7 @@ mod tests {
                                     Modifier::new().size(Dp(48.0), Dp(48.0)).semantics(
                                         compost_foundation::modifier::SemanticsArgs {
                                             test_tag: Some("trailing-action".into()),
-                                            ..Default::default()
+                                            ..compost_foundation::modifier::SemanticsArgs::clear()
                                         },
                                     ),
                                 );
@@ -605,7 +605,7 @@ mod tests {
                     .modifier(Modifier::new().semantics(
                         compost_foundation::modifier::SemanticsArgs {
                             test_tag: Some("docked".into()),
-                            ..Default::default()
+                            ..compost_foundation::modifier::SemanticsArgs::clear()
                         },
                     ))
                     .children(|| {
@@ -613,13 +613,13 @@ mod tests {
                             spacer().modifier(Modifier::new().size(Dp(48.0), Dp(48.0)).semantics(
                                 compost_foundation::modifier::SemanticsArgs {
                                     test_tag: Some("first-action".into()),
-                                    ..Default::default()
+                                    ..compost_foundation::modifier::SemanticsArgs::clear()
                                 },
                             ));
                             spacer().modifier(Modifier::new().size(Dp(48.0), Dp(48.0)).semantics(
                                 compost_foundation::modifier::SemanticsArgs {
                                     test_tag: Some("second-action".into()),
-                                    ..Default::default()
+                                    ..compost_foundation::modifier::SemanticsArgs::clear()
                                 },
                             ));
                         });

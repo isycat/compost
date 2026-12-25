@@ -100,6 +100,14 @@ impl<'a> RenderPassGraph<'a> {
                 }
                 Command::Compute(cmd) => {
                     flush_draw_pass(&mut passes, &draws, &mut draw_builder);
+                    if computes[compute_start..]
+                        .last()
+                        .is_some_and(|last: &ComputePlanItem<'_>| {
+                            last.command.reads_kept_scene() != cmd.reads_kept_scene()
+                        })
+                    {
+                        flush_compute_pass(&mut passes, &computes, &mut compute_start);
+                    }
                     let sampling_rect =
                         extract_sampling_rect(Some(cmd.barrier()), geometry, texture_size);
                     let target_rect = extract_target_rect(geometry, texture_size);
@@ -109,6 +117,11 @@ impl<'a> RenderPassGraph<'a> {
                         target_rect,
                         sampling_rect,
                     });
+                }
+                Command::KeepScene => {
+                    flush_compute_pass(&mut passes, &computes, &mut compute_start);
+                    flush_draw_pass(&mut passes, &draws, &mut draw_builder);
+                    passes.push(RenderPassPlan::KeepScene);
                 }
                 Command::PlatformView(_) => {
                     flush_compute_pass(&mut passes, &computes, &mut compute_start);
@@ -163,6 +176,7 @@ impl<'a> RenderPassGraph<'a> {
 
         flush_draw_pass(&mut passes, &draws, &mut draw_builder);
         flush_compute_pass(&mut passes, &computes, &mut compute_start);
+        drop_unread_keeps(&mut passes, &computes);
 
         Self {
             passes,
@@ -199,6 +213,7 @@ impl<'a> RenderPassGraph<'a> {
                 RenderPassRef::AlphaMaskPush(*geometry, *stops)
             }
             RenderPassPlan::AlphaMaskPop => RenderPassRef::AlphaMaskPop,
+            RenderPassPlan::KeepScene => RenderPassRef::KeepScene,
         })
     }
 
@@ -217,6 +232,7 @@ pub(crate) enum RenderPassRef<'p, 'a> {
     Compute(&'p [ComputePlanItem<'a>]),
     AlphaMaskPush(DrawGeometry, crate::render::AlphaMask),
     AlphaMaskPop,
+    KeepScene,
 }
 
 pub(crate) enum RenderPassPlan {
@@ -229,6 +245,48 @@ pub(crate) enum RenderPassPlan {
     Compute(Range<usize>),
     AlphaMaskPush(DrawGeometry, crate::render::AlphaMask),
     AlphaMaskPop,
+    /// Keeps the scene as it is for computes that read it from there.
+    KeepScene,
+}
+
+/// Leaves out the keeps that no compute reads, and joins the draws they parted.
+fn drop_unread_keeps(passes: &mut Vec<RenderPassPlan>, computes: &[ComputePlanItem<'_>]) {
+    let mut read = false;
+    let mut kept = Vec::with_capacity(passes.len());
+    for pass in passes.drain(..).rev() {
+        match &pass {
+            RenderPassPlan::Compute(range) => {
+                read |= computes[range.clone()]
+                    .iter()
+                    .any(|item| item.command.reads_kept_scene());
+            }
+            RenderPassPlan::KeepScene => {
+                if !std::mem::take(&mut read) {
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        kept.push(pass);
+    }
+    for pass in kept.into_iter().rev() {
+        if let (
+            Some(RenderPassPlan::Draw {
+                draws: before,
+                reads_scene: false,
+            }),
+            RenderPassPlan::Draw {
+                draws,
+                reads_scene: false,
+            },
+        ) = (passes.last_mut(), &pass)
+            && before.end == draws.start
+        {
+            before.end = draws.end;
+            continue;
+        }
+        passes.push(pass);
+    }
 }
 
 #[derive(Default)]

@@ -33,7 +33,7 @@ fn fixture(probe: compost_ui::testing::TestProbe<Option<State<Counts>>>) {
             .leading_icon(filled::PERSON_SVG)
             .modifier(Modifier::new().semantics(SemanticsArgs {
                 test_tag: Some("removable-chip".into()),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }))
             .on_click(move || {
                 counts.with_mut(|value| {

@@ -308,7 +308,7 @@ pub fn segmented_button(
     {
         let is_selected = selected;
         modifier = modifier
-            .focusable()
+            .focus_target()
             .preferred_tab_stop(selected)
             .on_focus_event(move |focus_state: FocusState| {
                 let directional = matches!(

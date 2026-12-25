@@ -556,7 +556,7 @@ fn range_calendar(
                     Modifier::new()
                         .fill_max_width()
                         .height(height)
-                        .focusable()
+                        .focus_target()
                         .focus_requester(viewport_focus)
                         .focus_properties(FocusProperties::new().skip_traversal(true))
                         .semantics(SemanticsArgs {

@@ -1050,7 +1050,7 @@ mod tests {
                 spacer().modifier(Modifier::new().width(Dp(10.0)).height(Dp(10.0)).semantics(
                     SemanticsArgs {
                         test_tag: Some("rail-search-active".to_string()),
-                        ..Default::default()
+                        ..SemanticsArgs::clear()
                     },
                 ));
             }

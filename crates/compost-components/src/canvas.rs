@@ -566,10 +566,15 @@ struct CanvasDraw {
     draws: CallbackWith<DrawScope>,
     /// How far past the bounds it may draw.
     reach: Dp,
+    /// Over the content, and not behind it.
+    over: bool,
 }
 
 impl DrawModifierNode for CanvasDraw {
     fn draw(&self, ctx: &mut DrawModifierContext<'_, '_>, content: &mut dyn DrawModifierContent) {
+        if self.over {
+            content.draw(ctx.render_input);
+        }
         let input = &mut *ctx.render_input;
         if let Some(size) = input.metadata_mut().computed_data() {
             let w = size.width.positive();
@@ -613,7 +618,9 @@ impl DrawModifierNode for CanvasDraw {
                 }
             }
         }
-        content.draw(input);
+        if !self.over {
+            content.draw(input);
+        }
     }
 }
 
@@ -633,6 +640,19 @@ pub fn draw_behind_reaching(
     modifier.push_draw(CanvasDraw {
         draws: on_draw.into(),
         reach,
+        over: false,
+    })
+}
+
+/// [`draw_behind`], over the wrapped content.
+pub(crate) fn draw_over(
+    modifier: Modifier,
+    on_draw: impl Into<CallbackWith<DrawScope>>,
+) -> Modifier {
+    modifier.push_draw(CanvasDraw {
+        draws: on_draw.into(),
+        reach: Dp::ZERO,
+        over: true,
     })
 }
 

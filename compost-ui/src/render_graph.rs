@@ -230,6 +230,12 @@ impl RenderFragment {
         self.push_op(Command::PlatformView(id), TypeId::of::<Command>())
     }
 
+    /// Keeps the scene as drawn up to here, for the compute commands after it that
+    /// read the kept scene. It costs nothing while there are none.
+    pub fn keep_scene(&mut self) {
+        self.push_op(Command::KeepScene, TypeId::of::<Command>());
+    }
+
     pub(crate) fn push_layer_boundary(&mut self, command: Command) {
         self.push_op(command, TypeId::of::<Command>());
     }
@@ -1300,6 +1306,7 @@ impl OpInfo {
             | Command::ClipPop
             | Command::AlphaMaskPush(_)
             | Command::AlphaMaskPop
+            | Command::KeepScene
             | Command::PlatformView(_) => OpCategory::StateChange,
         };
 
@@ -1325,6 +1332,7 @@ fn scene_read_rect(op: &RenderGraphOp<impl std::borrow::Borrow<Command>>) -> Opt
         | Command::ClipPop
         | Command::AlphaMaskPush(_)
         | Command::AlphaMaskPop
+        | Command::KeepScene
         | Command::PlatformView(_) => None,
     }
 }
@@ -1342,6 +1350,7 @@ fn scene_write_rect(op: &RenderGraphOp<impl std::borrow::Borrow<Command>>) -> Op
         | Command::ClipPop
         | Command::AlphaMaskPush(_)
         | Command::AlphaMaskPop
+        | Command::KeepScene
         | Command::PlatformView(_) => None,
     }
 }
@@ -1370,6 +1379,7 @@ fn is_state_change(op: &RenderGraphOp<impl std::borrow::Borrow<Command>>) -> boo
             | Command::ClipPop
             | Command::AlphaMaskPush(_)
             | Command::AlphaMaskPop
+            | Command::KeepScene
             | Command::PlatformView(_)
     )
 }

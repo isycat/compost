@@ -223,7 +223,7 @@ pub fn circular_wavy_progress_indicator(
                     description: accessibility_description,
                     numeric_value: progress.map(f64::from),
                     numeric_range: progress.map(|_| (0.0, 1.0)),
-                    ..Default::default()
+                    ..SemanticsArgs::clear()
                 })
                 .on_layout_coordinates(move |coordinates: compost_ui::LayoutCoordinates| {
                     let size = [
@@ -525,7 +525,7 @@ pub fn linear_wavy_progress_indicator(
         numeric_value: progress.map(f64::from),
         numeric_range: progress.map(|_| (0.0, 1.0)),
         bounds_padding: Some(Padding::vertical(Dp(10.0))),
-        ..Default::default()
+        ..SemanticsArgs::clear()
     };
     compost_ui::layout::layout(LinearWaveLayout)
         .modifier(

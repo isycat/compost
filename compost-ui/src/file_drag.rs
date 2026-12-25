@@ -6,13 +6,40 @@ use rustc_hash::FxHashSet as HashSet;
 
 use crate::{CallbackWith, Modifier, PxPosition};
 
+#[cfg(target_family = "wasm")]
+pub(crate) mod web;
+
+/// A file that is carried over the window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DraggedFile {
+    /// Its name.
+    pub name: String,
+    /// Where it lies on this computer. A browser does not tell.
+    pub path: Option<PathBuf>,
+    /// In a browser, the browser's own `File`.
+    #[cfg(target_family = "wasm")]
+    pub handle: Option<web_sys::File>,
+}
+
+impl From<PathBuf> for DraggedFile {
+    fn from(path: PathBuf) -> Self {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        Self {
+            name: name.to_string_lossy().into_owned(),
+            path: Some(path),
+            #[cfg(target_family = "wasm")]
+            handle: None,
+        }
+    }
+}
+
 /// One step of files being carried over the window, as a target hears it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileDrag {
     /// What happened.
     pub step: FileDragStep,
-    /// The files carried, or those let go.
-    pub files: Rc<[PathBuf]>,
+    /// The files carried, or those let go. A browser names none until they are let go.
+    pub files: Rc<[DraggedFile]>,
 }
 
 /// What happened to files that are carried over the window.
@@ -51,7 +78,7 @@ impl FileDropModifierNode for FileDropTarget {
 pub trait FileDropModifierExt {
     /// Hears files being carried over this and let go on it.
     ///
-    /// Windows, macOS and X11 report them. Other hosts never do.
+    /// Windows, macOS, X11 and browsers report them. Other hosts never do.
     fn file_drop_target(self, on_drag: impl Into<CallbackWith<FileDrag>>) -> Modifier;
 }
 
@@ -67,8 +94,9 @@ pub(crate) struct WindowFileDrag(RefCell<Told>);
 
 #[derive(Default)]
 pub(crate) struct Told {
-    hovered: Vec<PathBuf>,
-    dropped: Vec<PathBuf>,
+    entered: bool,
+    hovered: Vec<DraggedFile>,
+    dropped: Vec<DraggedFile>,
     position: Option<PxPosition>,
     left: bool,
     pub(crate) session: Option<FileDragSession>,
@@ -77,7 +105,7 @@ pub(crate) struct Told {
 /// Files over the window, and which targets know of them, by their instance keys.
 #[derive(Default)]
 pub(crate) struct FileDragSession {
-    pub(crate) files: Rc<[PathBuf]>,
+    pub(crate) files: Rc<[DraggedFile]>,
     pub(crate) knowing: HashSet<u64>,
     pub(crate) over: Option<u64>,
     pub(crate) last: Option<PxPosition>,
@@ -87,21 +115,27 @@ pub(crate) struct FileDragSession {
 pub(crate) struct FileDragFrame {
     pub(crate) session: FileDragSession,
     pub(crate) position: Option<PxPosition>,
-    pub(crate) dropped: Option<Rc<[PathBuf]>>,
+    pub(crate) dropped: Option<Rc<[DraggedFile]>>,
     pub(crate) ends: bool,
 }
 
 impl WindowFileDrag {
     pub(crate) fn hover(&self, file: PathBuf) {
-        self.0.borrow_mut().hovered.push(file);
+        self.0.borrow_mut().hovered.push(file.into());
+    }
+
+    /// Files came that the host does not name yet.
+    #[cfg(any(target_family = "wasm", test))]
+    pub(crate) fn enter(&self) {
+        self.0.borrow_mut().entered = true;
     }
 
     pub(crate) fn move_to(&self, position: PxPosition) {
         self.0.borrow_mut().position = Some(position);
     }
 
-    pub(crate) fn drop_file(&self, file: PathBuf) {
-        self.0.borrow_mut().dropped.push(file);
+    pub(crate) fn drop_file(&self, file: impl Into<DraggedFile>) {
+        self.0.borrow_mut().dropped.push(file.into());
     }
 
     pub(crate) fn leave(&self) {
@@ -111,11 +145,12 @@ impl WindowFileDrag {
     /// Takes what this frame has to tell, or `None` while nothing is carried.
     pub(crate) fn begin(&self) -> Option<FileDragFrame> {
         let mut told = self.0.borrow_mut();
+        let entered = std::mem::take(&mut told.entered);
         let hovered = std::mem::take(&mut told.hovered);
         let dropped = std::mem::take(&mut told.dropped);
         let left = std::mem::take(&mut told.left);
         let mut session = told.session.take();
-        if session.is_none() && !(hovered.is_empty() && dropped.is_empty()) {
+        if session.is_none() && (entered || !(hovered.is_empty() && dropped.is_empty())) {
             session = Some(FileDragSession::default());
         }
         let Some(mut session) = session else {
@@ -243,18 +278,21 @@ mod tests {
         ui.frame();
         let first = told(&heard);
         assert!(first.contains(&("outer", Started, 2)) && first.contains(&("inner", Started, 2)));
-        assert_eq!(first[2..], [
-            ("outer", Entered, 2),
-            ("outer", Moved(at(80.0, 80.0)), 2)
-        ]);
+        assert_eq!(
+            first[2..],
+            [("outer", Entered, 2), ("outer", Moved(at(80.0, 80.0)), 2)]
+        );
 
         ui.files_over(&[], at(20.0, 30.0));
         ui.frame();
-        assert_eq!(told(&heard), [
-            ("outer", Exited, 2),
-            ("inner", Entered, 2),
-            ("inner", Moved(at(20.0, 30.0)), 2)
-        ]);
+        assert_eq!(
+            told(&heard),
+            [
+                ("outer", Exited, 2),
+                ("inner", Entered, 2),
+                ("inner", Moved(at(20.0, 30.0)), 2)
+            ]
+        );
 
         late.with_mut(|late| late.expect("built")).set(true);
         ui.frame();
@@ -265,10 +303,13 @@ mod tests {
         ui.drop_files(&[Path::new("a.step")]);
         ui.frame();
         let last = told(&heard);
-        assert_eq!(last[..2], [
-            ("inner", Moved(at(30.0, 30.0)), 2),
-            ("inner", Dropped(at(30.0, 30.0)), 1)
-        ]);
+        assert_eq!(
+            last[..2],
+            [
+                ("inner", Moved(at(30.0, 30.0)), 2),
+                ("inner", Dropped(at(30.0, 30.0)), 1)
+            ]
+        );
         assert_eq!(last.iter().filter(|told| told.1 == Ended).count(), 3);
 
         ui.files_over(&[Path::new("c.png")], at(150.0, 150.0));

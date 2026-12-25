@@ -6,8 +6,8 @@ mod tests;
 use std::time::Duration;
 
 use compost_ui::{
-    CursorEventContent, DownRequirement, GestureEnd, LongPressResult, PointerChange, PointerDown,
-    PointerEvent, PointerEventPass, PointerInputScope, PressKeyEventType, PxPosition,
+    CallbackWith, CursorEventContent, DownRequirement, GestureEnd, LongPressResult, PointerChange,
+    PointerDown, PointerEvent, PointerEventPass, PointerInputScope, PressKeyEventType, PxPosition,
     ScrollEventContent,
 };
 
@@ -190,6 +190,97 @@ async fn wait_for_tap(
             {
                 return LongPressResult::Cancelled;
             }
+        }
+    }
+}
+
+/// How soon after a tap a second one makes a double tap of the two.
+pub const DOUBLE_TAP_TIMEOUT: Duration = Duration::from_millis(300);
+
+/// How soon after a tap a press is a bounce of the button rather than a second one.
+pub const DOUBLE_TAP_MIN_TIME: Duration = Duration::from_millis(40);
+
+/// What [`detect_double_tap_gestures`] tells, with the position in local coordinates.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct TapHandlers {
+    /// A tap. Where double taps are heard too, it waits until none can follow.
+    pub on_tap: Option<CallbackWith<PxPosition>>,
+    /// The second of two taps soon after each other.
+    pub on_double_tap: Option<CallbackWith<PxPosition>>,
+}
+
+/// Detects taps and double taps of the primary button, and takes every press that no
+/// other handler took, so that what lies behind hears none.
+pub async fn detect_double_tap_gestures(scope: &mut PointerInputScope, handlers: TapHandlers) {
+    let config = TapGestureConfig {
+        slop_px: f32::INFINITY,
+        ..TapGestureConfig::default()
+    };
+    let first = async |scope: &mut PointerInputScope| {
+        let mut down = scope
+            .await_first_down(
+                config.pass,
+                Some(config.button),
+                DownRequirement::Unconsumed,
+            )
+            .await?;
+        down.change.consume();
+        Some(down)
+    };
+    let tapped = async |scope: &mut PointerInputScope, down: &PointerDown| match wait_for_tap(
+        scope, down, config,
+    )
+    .await
+    {
+        LongPressResult::Released(mut up) => {
+            up.consume();
+            let at = up.position().or(down.position);
+            let at = at.map(|at| down.local_to_window.inverse_point(at));
+            Some((at.unwrap_or(PxPosition::ZERO), up.timestamp))
+        }
+        _ => None,
+    };
+    loop {
+        let Some(down) = first(scope).await else {
+            return;
+        };
+        let Some((at, up)) = tapped(scope, &down).await else {
+            continue;
+        };
+        let tap = move || {
+            if let Some(on_tap) = handlers.on_tap {
+                on_tap.call(at);
+            }
+        };
+        let Some(on_double_tap) = handlers.on_double_tap else {
+            tap();
+            continue;
+        };
+        let second = loop {
+            let event = scope
+                .await_pointer_event_until(config.pass, up + DOUBLE_TAP_TIMEOUT)
+                .await;
+            let Some(event) = event else {
+                break None;
+            };
+            if event.is_cancelled() {
+                return;
+            }
+            let pressed = scope.down_in(event, config.button, DownRequirement::Unconsumed);
+            if let Some(mut down) = pressed
+                && down.change.timestamp >= up + DOUBLE_TAP_MIN_TIME
+            {
+                down.change.consume();
+                break Some(down);
+            }
+        };
+        let Some(second) = second else {
+            tap();
+            continue;
+        };
+        match tapped(scope, &second).await {
+            Some((at, _)) => on_double_tap.call(at),
+            None => tap(),
         }
     }
 }

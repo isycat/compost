@@ -126,7 +126,7 @@ fn clipped_scene_fixture(observed: compost_ui::testing::TestProbe<FixtureHandles
                             })
                             .semantics(SemanticsArgs {
                                 label: Some(format!("Clipped row {index}")),
-                                ..Default::default()
+                                ..SemanticsArgs::clear()
                             });
                         let observed = observed.clone();
                         boxed().modifier(modifier).children(move || {
@@ -236,7 +236,7 @@ fn tile(index: u32, observed: compost_ui::testing::TestProbe<FixtureHandles>) {
             .background(current.color)
             .semantics(SemanticsArgs {
                 label: Some(format!("Tile {index}")),
-                ..Default::default()
+                ..SemanticsArgs::clear()
             }),
         move |input| {
             let _ = wake.get();

@@ -8,11 +8,18 @@ pub(crate) mod color_motion;
 pub(crate) mod material_motion;
 pub(crate) mod shape_motion;
 pub(crate) mod sheet_drag;
+mod value;
 pub(crate) mod visibility_motion;
 
 use std::time::Duration;
 
 use compost_ui::{State, time::Instant, with_frame_time};
+
+pub use material_motion::Easing;
+pub use value::{
+    Animatable, AnimatedValue, AnimationSpec, InfiniteTransition, animate_color_as_state,
+    animate_dp_as_state, animate_float_as_state, remember_animatable, remember_infinite_transition,
+};
 
 pub(crate) trait Motion: 'static {
     type Target;
@@ -41,12 +48,12 @@ impl FrameDelta {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SpringMotion {
-    spring: Animatable,
+    spring: SpringValue,
     delta: FrameDelta,
 }
 
 impl SpringMotion {
-    pub(crate) fn new(spring: Animatable) -> Self {
+    pub(crate) fn new(spring: SpringValue) -> Self {
         Self {
             spring,
             delta: FrameDelta::default(),
@@ -58,7 +65,7 @@ impl SpringMotion {
     }
 
     #[cfg(test)]
-    pub(crate) fn spring(&self) -> &Animatable {
+    pub(crate) fn spring(&self) -> &SpringValue {
         &self.spring
     }
 }
@@ -167,7 +174,7 @@ pub(crate) fn easing(progress: f32) -> f32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Animatable {
+pub(crate) struct SpringValue {
     value: f32,
     velocity: f32,
     target: f32,
@@ -175,7 +182,7 @@ pub(crate) struct Animatable {
     damping: f32,
 }
 
-impl Animatable {
+impl SpringValue {
     pub(crate) fn spring(value: f32, stiffness: f32, damping: f32) -> Self {
         Self {
             value,
@@ -259,7 +266,7 @@ impl Animatable {
 
 #[cfg(test)]
 mod tests {
-    use super::{Animatable, easing};
+    use super::{SpringValue, easing};
 
     #[test]
     fn easing_clamps_progress_at_endpoints() {
@@ -272,7 +279,7 @@ mod tests {
 
     #[test]
     fn spring_keeps_velocity_when_target_reverses() {
-        let mut anim = Animatable::spring(0.0, 15.0, 0.35);
+        let mut anim = SpringValue::spring(0.0, 15.0, 0.35);
         anim.set_target(1.0);
         let dt = 1.0 / 60.0;
         for _ in 0..8 {
@@ -298,7 +305,7 @@ mod tests {
 
     #[test]
     fn large_dt_does_not_diverge_and_rest_snaps() {
-        let mut anim = Animatable::spring(0.0, 40.0, 0.15);
+        let mut anim = SpringValue::spring(0.0, 40.0, 0.15);
         anim.set_target(1.0);
         let value = anim.tick(2.0);
         assert!(value.is_finite(), "diverged to {value}");

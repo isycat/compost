@@ -2642,7 +2642,7 @@ mod native_field_behavior_tests {
                                             compost_foundation::modifier::SemanticsArgs {
                                                 role: Some(Role::Image),
                                                 label: Some("Leading search decoration".into()),
-                                                ..Default::default()
+                                                ..compost_foundation::modifier::SemanticsArgs::clear()
                                             },
                                         ))
                                         .children(|| {

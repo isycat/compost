@@ -522,6 +522,8 @@ pub struct Renderer<F> {
     web_init_epoch: u64,
     #[cfg(target_family = "wasm")]
     web_init_in_progress: bool,
+    #[cfg(target_family = "wasm")]
+    web_file_drag: Option<crate::file_drag::web::WebFileDrag>,
     #[cfg(feature = "profiling")]
     pending_redraw_reasons: BTreeSet<RedrawReason>,
 }
@@ -620,6 +622,8 @@ where
             web_init_epoch: 0,
             #[cfg(target_family = "wasm")]
             web_init_in_progress: false,
+            #[cfg(target_family = "wasm")]
+            web_file_drag: None,
             #[cfg(feature = "profiling")]
             pending_redraw_reasons: BTreeSet::new(),
         };
@@ -683,6 +687,8 @@ where
             pending_web_inits: Rc::new(RefCell::new(Vec::new())),
             web_init_epoch: 0,
             web_init_in_progress: false,
+            #[cfg(target_family = "wasm")]
+            web_file_drag: None,
             #[cfg(feature = "profiling")]
             pending_redraw_reasons: BTreeSet::new(),
         };
@@ -1718,6 +1724,26 @@ where
     }
 
     #[cfg(target_family = "wasm")]
+    fn listen_for_web_files(&mut self) {
+        use winit::platform::web::WindowExtWebSys;
+
+        let (Some(app), Some(proxy)) = (&self.app, self.event_loop_proxy.clone()) else {
+            return;
+        };
+        let window = app.window();
+        let id = window.id();
+        self.web_file_drag = window.canvas().map(|canvas| {
+            crate::file_drag::web::WebFileDrag::listen(
+                canvas,
+                crate::file_drag::window_file_drag(),
+                move || {
+                    let _ = proxy.send_event(RendererUserEvent::RuntimeRedrawWake(id));
+                },
+            )
+        });
+    }
+
+    #[cfg(target_family = "wasm")]
     fn finish_web_initialization(&mut self, event_loop: &ActiveEventLoop, epoch: u64) -> bool {
         let _session = self.session.enter();
         let pending_render_core = {
@@ -1742,6 +1768,7 @@ where
 
         self.app = Some(render_core);
         self.web_init_in_progress = false;
+        self.listen_for_web_files();
         self.apply_pending_window_size();
         self.install_runtime_redraw_waker();
         #[cfg(feature = "profiling")]
@@ -1980,6 +2007,11 @@ where
             }
             DesktopWindowAction::ToggleMaximize => {
                 window.set_maximized(!window.is_maximized());
+            }
+            DesktopWindowAction::Drag => {
+                if let Err(err) = window.drag_window() {
+                    warn!("Failed to start window drag: {}", err);
+                }
             }
             DesktopWindowAction::Close => {
                 self.pending_close_requested = true;
@@ -3446,7 +3478,7 @@ mod tests {
     #[crate::compost]
     fn frame_end_removable_target(requester: FocusRequester) {
         crate::layout::layout(FocusLeafLayout)
-            .modifier(Modifier::new().focusable().focus_requester(requester));
+            .modifier(Modifier::new().focus_target().focus_requester(requester));
     }
 
     #[crate::compost]
@@ -3473,7 +3505,7 @@ mod tests {
                 }
                 crate::layout::layout(FocusLeafLayout).modifier(
                     Modifier::new()
-                        .focusable()
+                        .focus_target()
                         .focus_requester(fallback)
                         .on_focus_changed(move |state: crate::focus::FocusState| {
                             if state.is_focused() {

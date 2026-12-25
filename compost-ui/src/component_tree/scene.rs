@@ -12,7 +12,7 @@ use crate::{
 
 use super::{
     ComponentNodeMetaData, ComponentNodeMetaDatas, ComponentNodeTree, NodeRole,
-    direct_layout_children, geometry_parent, node_map::DenseNodeMap, record_frame_stage,
+    geometry_parent, node::stacked_children, node_map::DenseNodeMap, record_frame_stage,
 };
 
 #[derive(PartialEq)]
@@ -545,7 +545,7 @@ impl FrameScene {
             branch.parent = parent;
             if change.structure {
                 branch.children.rebuild(
-                    direct_layout_children(node_id, tree).iter().copied(),
+                    stacked_children(node_id, tree).into_iter(),
                     |child| {
                         if let Some(branch) = self.branches.get_mut(child) {
                             branch.parent = Some(node_id);
@@ -849,6 +849,7 @@ fn fragment_bounds(
                 },
                 Command::Compute(_) => geometry.window_bounds().outward(),
                 Command::PlatformView(_) => geometry.window_bounds().outward(),
+                Command::KeepScene => geometry.window_bounds().outward(),
                 Command::AlphaMaskPush(crate::render::AlphaMask::Blur { sigma_px }) => {
                     use crate::renderer::core::layer_blur::{blur_bounds, device_sigma};
                     let sigma = device_sigma(*sigma_px, geometry.local_to_window.scale());
@@ -1657,6 +1658,19 @@ mod tests {
             place_node(second, translated, 0, &mut tree.metadatas);
             let moved = frame(tree, &[], &[]);
             assert_eq!(drawing(&moved), [(0, zero), (1, zero), (2, translated)]);
+
+            for (z, order) in [(1.0, [2, 1]), (0.0, [1, 2]), (-1.0, [1, 2]), (0.5, [2, 1])] {
+                tree.tree[first].get_mut().modifier = crate::modifier::ModifierCapabilityExt::push_parent_value(
+                        crate::Modifier::new(),
+                        crate::modifier::ZIndex(z),
+                    );
+                tree.refresh_stacking(first);
+                let stacked = frame(tree, &[], &[]);
+                let drawn: Vec<_> = drawing(&stacked).iter().map(|one| one.0).collect();
+                assert_eq!(drawn[1..], order);
+            }
+            tree.tree[first].get_mut().modifier = crate::Modifier::new();
+            tree.refresh_stacking(first);
 
             root.append(wrapper, &mut tree.tree);
             tree.refresh_layout_children(root);

@@ -58,7 +58,7 @@ fn fixture(probe: compost_ui::testing::TestProbe<Option<State<Settings>>>) {
                         .accessibility_label(format!("Control {label}"))
                         .modifier(Modifier::new().semantics(SemanticsArgs {
                             test_tag: Some(format!("Control {label}")),
-                            ..Default::default()
+                            ..SemanticsArgs::clear()
                         }))
                         .selected(settings.get().selected)
                         .enabled(!settings.get().disabled)
@@ -122,7 +122,7 @@ fn custom_icon_slots_keep_their_authored_sizes_and_material_content_colors() {
                                 .size(Dp(11.0), Dp(17.0))
                                 .semantics(SemanticsArgs {
                                     test_tag: Some("left".into()),
-                                    ..Default::default()
+                                    ..SemanticsArgs::clear()
                                 }),
                         );
                     })
@@ -137,7 +137,7 @@ fn custom_icon_slots_keep_their_authored_sizes_and_material_content_colors() {
                                 .size(Dp(15.0), Dp(9.0))
                                 .semantics(SemanticsArgs {
                                     test_tag: Some("right".into()),
-                                    ..Default::default()
+                                    ..SemanticsArgs::clear()
                                 }),
                         );
                     });

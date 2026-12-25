@@ -16,7 +16,7 @@ use compost_ui::{
 };
 
 use crate::{
-    animation::Animatable,
+    animation::SpringValue,
     md3::scrollable::ScrollableController,
     nested_scroll::{
         NestedScrollConnection, PostScrollInput, PreScrollInput, ScrollDelta, ScrollVelocity,
@@ -43,8 +43,8 @@ pub struct AppBarScrollController {
     enabled: bool,
     snap: bool,
     range: f64,
-    collapse: Animatable,
-    color: Animatable,
+    collapse: SpringValue,
+    color: SpringValue,
     content_offset: f64,
     last_frame: Option<Instant>,
     last_input: Option<Instant>,
@@ -60,8 +60,8 @@ impl Default for AppBarScrollController {
             enabled: true,
             snap: true,
             range: 0.0,
-            collapse: Animatable::spring(0.0, 380.0_f32.sqrt(), 0.8),
-            color: Animatable::spring(0.0, 40.0, 1.0),
+            collapse: SpringValue::spring(0.0, 380.0_f32.sqrt(), 0.8),
+            color: SpringValue::spring(0.0, 40.0, 1.0),
             content_offset: 0.0,
             last_frame: None,
             last_input: None,
@@ -96,7 +96,7 @@ impl AppBarScrollController {
         } else {
             0.0
         };
-        self.collapse = Animatable::spring(fraction, 380.0_f32.sqrt(), 0.8);
+        self.collapse = SpringValue::spring(fraction, 380.0_f32.sqrt(), 0.8);
         self.pending_snap = false;
     }
 
@@ -104,7 +104,7 @@ impl AppBarScrollController {
     pub fn reset(&mut self) {
         self.set_collapsed_fraction(0.0);
         self.content_offset = 0.0;
-        self.color = Animatable::spring(0.0, 40.0, 1.0);
+        self.color = SpringValue::spring(0.0, 40.0, 1.0);
         self.touch_active = false;
         self.last_input = None;
         self.last_frame = None;
@@ -124,7 +124,7 @@ impl AppBarScrollController {
             (expanded.0 - compact.0).max(0.0)
         };
         if self.range > 0.0 {
-            self.color = Animatable::spring(0.0, 40.0, 1.0);
+            self.color = SpringValue::spring(0.0, 40.0, 1.0);
         } else {
             self.color
                 .set_target(if self.content_offset < 0.0 { 1.0 } else { 0.0 });
