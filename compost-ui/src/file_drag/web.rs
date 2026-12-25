@@ -5,8 +5,9 @@ use std::rc::Rc;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use web_sys::{DragEvent, HtmlCanvasElement};
 
-use super::{DraggedFile, WindowFileDrag};
 use crate::PxPosition;
+
+use super::{DraggedFile, WindowFileDrag};
 
 type Heard = Closure<dyn Fn(DragEvent)>;
 

@@ -5,11 +5,6 @@
 //! Collect short-form input when the full text field decoration is not needed.
 mod basic;
 
-pub use basic::{
-    PasswordTransformation, TextFieldLayout, TextTransformation, VisualTransformation,
-    basic_text_field,
-};
-
 use compost_foundation::modifier::{
     InteractionState, InteractionVisualState, ModifierExt as _, Padding,
 };
@@ -47,6 +42,11 @@ use crate::{
 pub use crate::md3::text_edit_core::{
     DisplayTransform, TextEditorController as TextInputController, TextInputValue,
     TransformedText as DisplayTransformText,
+};
+
+pub use basic::{
+    PasswordTransformation, TextFieldLayout, TextTransformation, VisualTransformation,
+    basic_text_field,
 };
 
 pub(crate) const DISABLED_CONTENT_ALPHA: f32 = 0.38;

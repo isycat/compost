@@ -34,11 +34,11 @@ use crate::{
     pos_misc::is_position_inside_bounds,
 };
 
-pub use state::{ScrollState, remember_scroll_state};
-
 pub use crate::md3::scrollable::scrollbar::{
     ScrollBarController, ScrollbarDefaults, scrollbar_h, scrollbar_v,
 };
+
+pub use state::{ScrollState, remember_scroll_state};
 
 const SCROLL_INERTIA_DECAY_CONSTANT: f32 = 5.0;
 const SCROLL_INERTIA_MIN_VELOCITY_DP: f32 = 10.0;

@@ -9,11 +9,12 @@ use compost_ui::{
     winit::window::ImePurpose,
 };
 
-use super::{DisplayTransformText, TextInputController, TextInputValue, text_input};
 use crate::{
     md3::{text_edit_core::RectDef, theme::TextStyle},
     shape_def::Shape,
 };
+
+use super::{DisplayTransformText, TextInputController, TextInputValue, text_input};
 
 /// Where the text of a [`basic_text_field`] stands, in pixels from its top left corner. It follows
 /// the field as its text changes.

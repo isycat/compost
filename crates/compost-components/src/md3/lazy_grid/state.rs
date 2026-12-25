@@ -2,11 +2,12 @@
 
 use compost_ui::{Px, State, remember_saveable};
 
-use super::LazyGridController;
 use crate::md3::{
     lazy_list::VisibleItem,
     scrollable::{ScrollState, ScrollableController},
 };
+
+use super::LazyGridController;
 
 /// Where a lazy grid is scrolled to, and which items show.
 ///
