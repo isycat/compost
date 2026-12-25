@@ -48,17 +48,40 @@ impl Default for TextMaskTable {
             let intensity = (level << 5) | (level << 2) | (level >> 1);
             let ink = intensity as f32 / 255.0;
             let paper = 1.0 - ink;
-            let paper_linear = paper.powf(gamma);
-            let ink_linear = ink.powf(gamma);
+            let paper_linear = decoded(paper, gamma);
+            let ink_linear = decoded(ink, gamma);
             for (i, entry) in row.iter_mut().enumerate() {
                 let coverage = i as f32 / 255.0;
                 let boosted = coverage + coverage * (1.0 - coverage) * contrast * paper_linear;
                 let linear = paper_linear + boosted * (ink_linear - paper_linear);
-                let encoded = linear.max(0.0).powf(1.0 / gamma);
+                let encoded = encoded(linear.max(0.0), gamma);
                 *entry = (255.0 * (encoded - paper) / (ink - paper)).round() as u8;
             }
         }
         Self(table)
+    }
+}
+
+/// Whether text is blended along the sRGB curve, as desktop text on Linux is, instead of a gamma.
+const SRGB: bool = cfg!(target_os = "linux");
+
+fn decoded(value: f32, gamma: f32) -> f32 {
+    if !SRGB {
+        value.powf(gamma)
+    } else if value <= 0.04045 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn encoded(value: f32, gamma: f32) -> f32 {
+    if !SRGB {
+        value.powf(1.0 / gamma)
+    } else if value <= 0.003_130_8 {
+        value * 12.92
+    } else {
+        1.055 * value.powf(1.0 / 2.4) - 0.055
     }
 }
 

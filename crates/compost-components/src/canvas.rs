@@ -884,6 +884,42 @@ mod tests {
     }
 
     #[test]
+    fn a_line_on_the_edge_covers_as_much_of_a_pixel_as_one_inside() {
+        let paint = |width| CanvasPaint::stroke(Color::WHITE, width);
+        for width in [0.6, 1.0, 1.5, 2.0] {
+            let image = rasterize(16, |scope| {
+                scope.draw_line([0.0, 0.0], [0.0, 16.0], paint(width));
+                scope.draw_line([8.0, 0.0], [8.0, 16.0], paint(width));
+                scope.clipped_rect([12.0, 0.0], [4.0, 16.0], |scope| {
+                    scope.draw_line([12.0, 0.0], [12.0, 16.0], paint(width));
+                });
+            });
+            let row: Vec<u8> = image.data[8 * 64..9 * 64].iter().skip(3).step_by(4).copied().collect();
+            assert_eq!([row[0], row[12]], [row[8]; 2]);
+        }
+    }
+
+    #[test]
+    fn a_measured_line_is_as_high_as_its_style_says_with_its_text_in_the_middle() {
+        RuntimeSession::new().run(|| {
+            let measurer = TextMeasurer::keeping(2);
+            let style = TextStyle {
+                line_height: None,
+                ..TextStyle::default()
+            };
+            let natural = measurer.measure_style("Name", style).metrics();
+            let line = Dp(f64::from(natural.size[1]) + 10.0);
+            let tall = TextStyle {
+                line_height: Some(line),
+                ..style
+            };
+            let tall = measurer.measure_style("Name", tall).metrics();
+            assert_eq!(tall.size, [natural.size[0], natural.size[1] + 10]);
+            assert!((tall.first_baseline - natural.first_baseline - 5.0).abs() <= 0.5);
+        });
+    }
+
+    #[test]
     fn a_measured_line_ends_in_an_ellipsis_where_it_is_too_wide() {
         RuntimeSession::new().run(|| {
             let measurer = TextMeasurer::keeping(2);

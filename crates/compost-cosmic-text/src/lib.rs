@@ -147,6 +147,9 @@ mod windows_smoothing;
 #[cfg(all(feature = "std", feature = "swash", any(target_family = "wasm", test)))]
 mod windows_mask;
 
+#[cfg(all(target_os = "linux", feature = "std", feature = "swash"))]
+mod freetype_mask;
+
 #[cfg(all(windows, feature = "std", feature = "swash"))]
 mod directwrite;
 #[cfg(all(windows, feature = "std", feature = "swash"))]

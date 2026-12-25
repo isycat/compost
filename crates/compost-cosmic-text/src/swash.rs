@@ -13,7 +13,7 @@ use swash::zeno::{Format, Vector};
 use crate::{CacheKey, CacheKeyFlags, Color, FontSystem, HashMap};
 
 pub use swash::scale::image::{Content as SwashContent, Image as SwashImage};
-pub use swash::zeno::{Angle, Command, Placement, Transform};
+pub use swash::zeno::{Angle, Command, Mask, Origin, Placement, Transform};
 
 fn swash_image(
     font_system: &mut FontSystem,
@@ -39,6 +39,14 @@ fn swash_image(
             crate::directwrite::Face::new(font_system.db().face(font.id())?, font.data())
         });
         if let Some(image) = face.as_ref().and_then(|face| face.image(cache_key)) {
+            return Some(image);
+        }
+    }
+
+    #[cfg(all(target_os = "linux", feature = "std"))]
+    {
+        let index = font_system.db().face(font.id())?.index;
+        if let Some(image) = crate::freetype_mask::image(&font, index, cache_key) {
             return Some(image);
         }
     }
