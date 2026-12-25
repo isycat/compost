@@ -63,9 +63,7 @@ impl Drop for WebFileDrag {
     fn drop(&mut self) {
         for (name, heard) in &self.heard {
             let heard = heard.as_ref().unchecked_ref();
-            let _ = self
-                .canvas
-                .remove_event_listener_with_callback(name, heard);
+            let _ = self.canvas.remove_event_listener_with_callback(name, heard);
         }
     }
 }

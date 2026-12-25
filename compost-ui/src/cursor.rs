@@ -641,8 +641,14 @@ mod queue_tests {
             unit,
             source: ScrollEventSource::Wheel,
         };
-        assert_eq!(scroll(1.0, -2.0, ScrollDeltaUnit::Line).steps(), (1.0, -2.0));
-        assert_eq!(scroll(200.0, -100.0, ScrollDeltaUnit::Pixel).steps(), (1.0, -0.5));
+        assert_eq!(
+            scroll(1.0, -2.0, ScrollDeltaUnit::Line).steps(),
+            (1.0, -2.0)
+        );
+        assert_eq!(
+            scroll(200.0, -100.0, ScrollDeltaUnit::Pixel).steps(),
+            (1.0, -0.5)
+        );
     }
 
     #[test]

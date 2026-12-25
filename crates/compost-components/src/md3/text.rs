@@ -51,6 +51,13 @@ pub struct TextShadow {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextContent(Arc<str>);
 
+impl TextContent {
+    /// The string itself.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 impl<T: Into<String>> From<T> for TextContent {
     fn from(value: T) -> Self {
         Self(value.into().into())
@@ -321,7 +328,7 @@ impl PartialEq for TextLayout {
 
 impl TextLayout {
     fn measure_text(&self, mut constraint: TextConstraint, min_width: Px) -> TextMeasureInfo {
-        let fonts = crate::fonts::prepare(&self.text, self.style.font_family);
+        let fonts = spans::prepare(&self.text, self.style.font_family, &self.spans);
         let format = TextFormat::from(self.style)
             .with_line_height_trim(self.line_height_trim)
             .with_alignment(self.text_align);

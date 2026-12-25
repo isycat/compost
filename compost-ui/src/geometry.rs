@@ -295,6 +295,14 @@ impl LocalToWindow {
         other.inverse().compose(self)
     }
 
+    /// The same mapping into a space whose origin stands at `origin` of this one's.
+    pub(crate) fn seen_from(self, origin: PxPosition) -> Self {
+        Self {
+            translation: self.translation - origin,
+            ..self
+        }
+    }
+
     pub(crate) fn inverse(self) -> Self {
         Self {
             scale: self.scale.recip(),

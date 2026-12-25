@@ -8,7 +8,7 @@ use crate::pipelines::shape::command::ShapeCommand;
 
 use super::{
     font_metrics::LineFaces,
-    pipeline::{color_to_glyphon, shaping_fonts, shared_leading},
+    pipeline::{color_to_glyphon, font_family, shaping_fonts, shared_leading},
 };
 
 /// Overrides of a paragraph's own style. An absent value keeps the paragraph's.
@@ -16,6 +16,8 @@ use super::{
 pub struct TextSpanStyle {
     /// Glyph color.
     pub color: Option<Color>,
+    /// Font family, named as in [`TextStyle::font_family`](crate::md3::theme::TextStyle::font_family).
+    pub font_family: Option<&'static str>,
     /// Font weight.
     pub font_weight: Option<u16>,
     /// Font size. The paragraph's line height is kept.
@@ -42,6 +44,7 @@ impl TextSpanStyle {
     fn over(self, under: Self) -> Self {
         Self {
             color: self.color.or(under.color),
+            font_family: self.font_family.or(under.font_family),
             font_weight: self.font_weight.or(under.font_weight),
             font_size: self.font_size.or(under.font_size),
             letter_spacing: self.letter_spacing.or(under.letter_spacing),
@@ -70,6 +73,19 @@ impl TextSpan {
     pub fn new(range: Range<usize>, style: TextSpanStyle) -> Self {
         Self { range, style }
     }
+}
+
+/// Loads the fonts the text of the spans is set in. Changes when more have arrived, as
+/// [`prepare`](crate::fonts::prepare) does.
+pub(crate) fn prepare(text: &str, family: Option<&'static str>, spans: &[TextSpan]) -> u64 {
+    spans
+        .iter()
+        .fold(crate::fonts::prepare(text, family), |fonts, span| {
+            match (span.style.font_family, text.get(span.range.clone())) {
+                (Some(family), Some(text)) => fonts.max(crate::fonts::prepare(text, Some(family))),
+                _ => fonts,
+            }
+        })
 }
 
 /// Splits overlapping spans into consecutive ranges with one style each.
@@ -120,6 +136,9 @@ pub(crate) fn apply(
             let mut styled = attrs.clone();
             if let Some(color) = style.color {
                 styled = styled.color(color_to_glyphon(color));
+            }
+            if let Some(family) = style.font_family {
+                styled = styled.family(font_family(Some(family)));
             }
             if let Some(weight) = style.font_weight {
                 styled = styled.weight(glyphon::Weight(weight.clamp(1, 1000)));

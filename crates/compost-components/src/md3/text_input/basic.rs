@@ -4,8 +4,9 @@ use std::{any::Any, rc::Rc};
 
 use compost_foundation::modifier::{InteractionState, ModifierExt as _};
 use compost_ui::{
-    CallbackWith, Color, Dp, FocusState, Modifier, Px, PxPosition, RenderSlot, RenderSlotWith,
-    State, compost, key, modifier::FocusModifierExt as _, remember,
+    Callback, CallbackWith, Color, Dp, FocusState, Modifier, Px, PxPosition, RenderSlot,
+    RenderSlotWith, State, compost, key, modifier::FocusModifierExt as _, remember,
+    winit::window::ImePurpose,
 };
 
 use super::{DisplayTransformText, TextInputController, TextInputValue, text_input};
@@ -39,7 +40,17 @@ impl TextFieldLayout {
     fn line_edge(self, line: usize, edge: impl FnOnce(f32, f32) -> f32) -> f32 {
         self.0.with(|editor| {
             editor.with_drawn_text(|text, _| {
-                (text.layout_runs().nth(line)).map_or(0.0, |run| edge(run.line_top, run.line_height))
+                (text.layout_runs().nth(line))
+                    .map_or(0.0, |run| edge(run.line_top, run.line_height))
+            })
+        })
+    }
+
+    /// How wide the text is, as far as its longest line, also where the field is too narrow for it.
+    pub fn width(self) -> f32 {
+        self.0.with(|editor| {
+            editor.with_drawn_text(|text, _| {
+                text.layout_runs().map(|run| run.line_w).fold(0.0, f32::max)
             })
         })
     }
@@ -155,6 +166,24 @@ impl PartialEq for VisualTransformation {
     }
 }
 
+/// Draws every character as the same one, as the text of a password is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PasswordTransformation(pub char);
+
+impl Default for PasswordTransformation {
+    fn default() -> Self {
+        Self('•')
+    }
+}
+
+impl TextTransformation for PasswordTransformation {
+    fn filter(&self, text: &str) -> DisplayTransformText {
+        let drawn = |text: &str| text.chars().count() * self.0.len_utf8();
+        let masked = text.chars().map(|_| self.0).collect::<String>();
+        DisplayTransformText::from_mapping(text, masked, |at| drawn(&text[..at]))
+    }
+}
+
 /// # basic_text_field
 ///
 /// Renders text that can be typed in, with nothing drawn round it.
@@ -177,6 +206,12 @@ impl PartialEq for VisualTransformation {
 /// - `cursor_color` — color of the cursor.
 /// - `selection_color` — color behind the selected text.
 /// - `single_line` — whether the text stays on one line and scrolls sideways.
+/// - `on_done` — called for the Enter key on a single line, and for the key in its place on a
+///   screen's keyboard. The field keeps the focus. Without it the Enter key goes on to what the
+///   field stands in.
+/// - `secure` — whether the text is a secret, kept from screen readers and from what an input method
+///   learns. How it is drawn is up to `visual_transformation`.
+/// - `ime_purpose` — what is typed, for an input method to go by.
 /// - `visual_transformation` — draws the text otherwise than it is.
 /// - `interaction_source` — is told whether the field is hovered and focused.
 /// - `on_text_layout` — is given what tells where the text stands.
@@ -206,6 +241,9 @@ pub fn basic_text_field(
     cursor_color: Option<Color>,
     selection_color: Option<Color>,
     single_line: Option<bool>,
+    on_done: Option<Callback>,
+    secure: Option<bool>,
+    ime_purpose: Option<ImePurpose>,
     #[prop(into)] visual_transformation: Option<VisualTransformation>,
     interaction_source: Option<State<InteractionState>>,
     on_text_layout: Option<CallbackWith<TextFieldLayout>>,
@@ -252,6 +290,10 @@ pub fn basic_text_field(
         .read_only(read_only.unwrap_or(false))
         .single_line(single_line.unwrap_or(false))
         .leave_on_press_outside(false)
+        .leave_on_submit(false)
+        .on_submit_optional(on_done)
+        .secure(secure.unwrap_or(false))
+        .ime_purpose_optional(ime_purpose)
         .on_change_shared(CallbackWith::identity())
         .on_value_change(move |value| {
             asked.with_mut(|asked| *asked += 1);
@@ -286,7 +328,10 @@ mod tests {
     use winit::event::ElementState;
     use winit::keyboard::{Key, ModifiersState, NamedKey};
 
-    use super::{DisplayTransformText, TextInputValue, TextTransformation, basic_text_field};
+    use super::{
+        DisplayTransformText, PasswordTransformation, TextInputValue, TextTransformation,
+        basic_text_field,
+    };
     use crate::md3::theme::material_theme;
 
     struct Field {
@@ -355,6 +400,41 @@ mod tests {
         field.ui.frames(2);
         typed(&mut field, "x");
         assert_eq!(field.value.get().text, "x");
+    }
+
+    #[test]
+    fn enter_is_done_where_the_caller_hears_it_and_the_focus_stays() {
+        let mut ui = UiTest::new().viewport(200, 60);
+        let (heard, focused) = (ui.state(0), ui.state(false));
+        let requester = ui.run(FocusRequester::new);
+        ui =
+            ui.content(move || {
+                material_theme().child(move || {
+                    basic_text_field(TextInputValue::default(), |_| {})
+                        .single_line(true)
+                        .on_done(move || heard.set(heard.get() + 1))
+                        .modifier(Modifier::new().focus_requester(requester).on_focus_changed(
+                            move |now: FocusState| focused.set(now.is_focused()),
+                        ));
+                });
+            });
+        ui.frames(2);
+        ui.run(|| requester.request_focus());
+        ui.frames(2);
+        ui.inject_key_event(compost_ui::KeyboardEvent {
+            logical_key: Key::Named(NamedKey::Enter),
+            state: ElementState::Pressed,
+            ..compost_ui::KeyboardEvent::named(NamedKey::Enter, ElementState::Pressed)
+        });
+        ui.frames(2);
+        assert_eq!((heard.get(), focused.get()), (1, true));
+    }
+
+    #[test]
+    fn a_password_shows_as_dots_in_the_places_of_its_letters() {
+        let drawn = PasswordTransformation::default().filter("né");
+        assert_eq!(drawn.text(), "••");
+        assert_eq!(drawn.original_to_transformed(3), 6);
     }
 
     #[test]

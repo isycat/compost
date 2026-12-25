@@ -5,7 +5,7 @@ use std::ops::Range;
 use smallvec::SmallVec;
 
 use crate::{
-    Px, PxRect,
+    Px, PxPosition, PxRect,
     render::{Command, ComputeCommand, DrawCommand, DrawRegion, SampleRegion, SceneBlendSpace},
     render_graph::{DrawGeometry, RenderGraphOp},
 };
@@ -24,6 +24,12 @@ impl<'a> RenderPassGraph<'a> {
         blend_space: SceneBlendSpace,
         partial_damage: Option<PxRect>,
     ) -> Self {
+        let whole = PxRect::new(
+            Px::ZERO,
+            Px::ZERO,
+            Px(texture_size.width as i32),
+            Px(texture_size.height as i32),
+        );
         let ops = ops.into_iter();
         let mut passes = Vec::new();
         let mut draws = Vec::with_capacity(ops.size_hint().0);
@@ -130,7 +136,7 @@ impl<'a> RenderPassGraph<'a> {
                 Command::AlphaMaskPush(stops) => {
                     flush_compute_pass(&mut passes, &computes, &mut compute_start);
                     flush_draw_pass(&mut passes, &draws, &mut draw_builder);
-                    passes.push(RenderPassPlan::AlphaMaskPush(geometry, *stops));
+                    passes.push(RenderPassPlan::AlphaMaskPush(geometry, *stops, None));
                     target_sizes.push(texture_size);
                     if *stops == crate::render::AlphaMask::Transformed {
                         texture_size.width = geometry.local_size.width.positive().max(1);
@@ -177,6 +183,7 @@ impl<'a> RenderPassGraph<'a> {
         flush_draw_pass(&mut passes, &draws, &mut draw_builder);
         flush_compute_pass(&mut passes, &computes, &mut compute_start);
         drop_unread_keeps(&mut passes, &computes);
+        confine_layers(&mut passes, &mut draws, whole);
 
         Self {
             passes,
@@ -209,8 +216,8 @@ impl<'a> RenderPassGraph<'a> {
                 reads_scene: *reads_scene,
             },
             RenderPassPlan::Compute(range) => RenderPassRef::Compute(&self.computes[range.clone()]),
-            RenderPassPlan::AlphaMaskPush(geometry, stops) => {
-                RenderPassRef::AlphaMaskPush(*geometry, *stops)
+            RenderPassPlan::AlphaMaskPush(geometry, stops, region) => {
+                RenderPassRef::AlphaMaskPush(*geometry, *stops, *region)
             }
             RenderPassPlan::AlphaMaskPop => RenderPassRef::AlphaMaskPop,
             RenderPassPlan::KeepScene => RenderPassRef::KeepScene,
@@ -230,7 +237,7 @@ pub(crate) enum RenderPassRef<'p, 'a> {
         reads_scene: bool,
     },
     Compute(&'p [ComputePlanItem<'a>]),
-    AlphaMaskPush(DrawGeometry, crate::render::AlphaMask),
+    AlphaMaskPush(DrawGeometry, crate::render::AlphaMask, Option<PxRect>),
     AlphaMaskPop,
     KeepScene,
 }
@@ -243,7 +250,8 @@ pub(crate) enum RenderPassPlan {
     },
     /// Filters the scene for the draws that sample it next.
     Compute(Range<usize>),
-    AlphaMaskPush(DrawGeometry, crate::render::AlphaMask),
+    /// Begins a layer. With a region of what it stands in, it holds only that and has its origin there.
+    AlphaMaskPush(DrawGeometry, crate::render::AlphaMask, Option<PxRect>),
     AlphaMaskPop,
     /// Keeps the scene as it is for computes that read it from there.
     KeepScene,
@@ -272,7 +280,7 @@ fn drop_unread_keeps(passes: &mut Vec<RenderPassPlan>, computes: &[ComputePlanIt
                 }
             }
             RenderPassPlan::AlphaMaskPop => layers.push((kept.len(), false)),
-            RenderPassPlan::AlphaMaskPush(_, mask) => {
+            RenderPassPlan::AlphaMaskPush(_, mask, _) => {
                 let layer = layers.pop();
                 if let Some((end, false)) = layer
                     && *mask == crate::render::AlphaMask::Kept
@@ -302,6 +310,72 @@ fn drop_unread_keeps(passes: &mut Vec<RenderPassPlan>, computes: &[ComputePlanIt
             continue;
         }
         passes.push(pass);
+    }
+}
+
+/// Gives each layer a space of its own that holds no more than it shows, where nothing in it samples what is drawn there.
+fn confine_layers(passes: &mut [RenderPassPlan], draws: &mut [DrawOrClip<'_>], whole: PxRect) {
+    let mut open = Vec::new();
+    let mut samples_itself = vec![false; passes.len()];
+    for (index, pass) in passes.iter().enumerate() {
+        match pass {
+            RenderPassPlan::AlphaMaskPush(..) => open.push(index),
+            RenderPassPlan::AlphaMaskPop => {
+                open.pop();
+            }
+            RenderPassPlan::Compute(_)
+            | RenderPassPlan::KeepScene
+            | RenderPassPlan::Draw {
+                reads_scene: true, ..
+            } => {
+                for &layer in &open {
+                    samples_itself[layer] = true;
+                }
+            }
+            RenderPassPlan::Draw { .. } => {}
+        }
+    }
+    // Each layer's own origin in the space its content was recorded in, and what it holds of its own space.
+    let mut spaces = vec![(PxPosition::ZERO, whole)];
+    for (pass, samples_itself) in passes.iter_mut().zip(samples_itself) {
+        let &(origin, held) = spaces.last().expect("the window's own space");
+        match pass {
+            RenderPassPlan::AlphaMaskPush(geometry, mask, region) => {
+                use crate::render::AlphaMask;
+                geometry.local_to_window = geometry.local_to_window.seen_from(origin);
+                let size = |width: Px, height: Px| PxRect::new(Px::ZERO, Px::ZERO, width, height);
+                spaces.push(match mask {
+                    AlphaMask::Transformed => {
+                        let local = geometry.local_size;
+                        let one = Px(1);
+                        (
+                            PxPosition::ZERO,
+                            size(local.width.max(one), local.height.max(one)),
+                        )
+                    }
+                    AlphaMask::Uniform(_) | AlphaMask::Vertical(_) | AlphaMask::VerticalRamp(_)
+                        if !samples_itself =>
+                    {
+                        let shown = (geometry.window_bounds().outward().intersection(&held))
+                            .filter(|shown| shown.width > Px::ZERO && shown.height > Px::ZERO)
+                            .unwrap_or(size(Px(1), Px(1)));
+                        *region = Some(shown);
+                        let corner = PxPosition::new(shown.x, shown.y);
+                        (origin + corner, size(shown.width, shown.height))
+                    }
+                    _ => (origin, held),
+                });
+            }
+            RenderPassPlan::AlphaMaskPop => {
+                spaces.pop();
+            }
+            RenderPassPlan::Draw { draws: range, .. } if spaces.len() > 1 => {
+                for op in &mut draws[range.clone()] {
+                    op.move_to(origin, held);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -341,6 +415,41 @@ pub(crate) enum ClipOps {
         viewport: [f32; 2],
     },
     Pop,
+}
+
+impl DrawOrClip<'_> {
+    /// Moves this into a space of the size of `held` whose origin stands at `origin` of its own.
+    fn move_to(&mut self, origin: PxPosition, held: PxRect) {
+        let moved = |rect: PxRect| PxRect {
+            x: rect.x - Px(origin.x as i32),
+            y: rect.y - Px(origin.y as i32),
+            ..rect
+        };
+        match self {
+            Self::Draw(draw) => {
+                draw.geometry.local_to_window = draw.geometry.local_to_window.seen_from(origin);
+                draw.draw_rect = moved(draw.draw_rect);
+            }
+            Self::Clip(ClipOps::Push(rect)) => *rect = moved(*rect),
+            Self::Clip(ClipOps::CircularPush(rect, clip)) => {
+                *rect = moved(*rect);
+                let [left, top, right, bottom] = clip.inner_rect;
+                clip.inner_rect = [
+                    left - origin.x,
+                    top - origin.y,
+                    right - origin.x,
+                    bottom - origin.y,
+                ];
+            }
+            Self::Clip(ClipOps::ShapePush {
+                region, viewport, ..
+            }) => {
+                region.position = region.position - origin;
+                *viewport = [held.width.to_f32(), held.height.to_f32()];
+            }
+            Self::Clip(ClipOps::Pop) => {}
+        }
+    }
 }
 
 fn fold_circular_clip(pass: &mut [DrawOrClip<'_>]) {
@@ -478,7 +587,7 @@ mod tests {
         let passes = plan.passes();
         let [
             RenderPassPlan::Draw { draws: before, .. },
-            RenderPassPlan::AlphaMaskPush(geometry, stops),
+            RenderPassPlan::AlphaMaskPush(geometry, stops, region),
             RenderPassPlan::Draw { draws: inside, .. },
             RenderPassPlan::AlphaMaskPop,
             RenderPassPlan::Draw { draws: after, .. },
@@ -494,6 +603,12 @@ mod tests {
             )
         );
         assert_eq!([before.len(), inside.len(), after.len()], [1, 1, 1]);
+        let room = geometry.window_bounds().outward();
+        assert_eq!(*region, Some(room), "a layer holds no more than it shows");
+        let [DrawOrClip::Draw(draw)] = plan.pass_draws(inside.clone()) else {
+            panic!("one draw");
+        };
+        assert_eq!(draw.geometry.window_origin(), PxPosition::ZERO);
     }
 
     #[test]
@@ -546,7 +661,7 @@ mod tests {
         let damage = PxRect::new(Px(72), Px(0), Px(2), Px(10));
         let plan = RenderPassGraph::build(&ops, target, SceneBlendSpace::Linear, Some(damage));
         let [
-            RenderPassPlan::AlphaMaskPush(geometry, _),
+            RenderPassPlan::AlphaMaskPush(geometry, ..),
             RenderPassPlan::Draw { draws, .. },
             RenderPassPlan::AlphaMaskPop,
         ] = plan.passes()

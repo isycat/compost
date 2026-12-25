@@ -873,6 +873,33 @@ mod tests {
     }
 
     #[test]
+    fn a_span_of_canvas_text_keeps_its_color_whatever_ink_the_rest_takes() {
+        use crate::md3::text::{TextSpan, TextSpanStyle};
+        RuntimeSession::new().run(|| {
+            let measurer = TextMeasurer::default();
+            let style = TextStyle {
+                font_size: Dp(20.0),
+                line_height: None,
+                ..TextStyle::default()
+            };
+            let blue = [TextSpan::new(3..6, TextSpanStyle::color(Color::BLUE))];
+            let paint = |spans: &[TextSpan], ink| {
+                let text = measurer.measure_spans("MMMMMM", spans, style, None);
+                rasterize(160, |scope| scope.draw_text(&text, [0.0, 0.0], ink)).data
+            };
+            let mixed = paint(&blue, Color::RED);
+            let has = |of: fn(&[u8]) -> bool| mixed.chunks_exact(4).any(of);
+            assert!(has(|pixel| pixel[0] > 200
+                && pixel[2] == 0
+                && pixel[3] > 200));
+            assert!(has(|pixel| pixel[2] > 200
+                && pixel[0] == 0
+                && pixel[3] > 200));
+            assert_ne!(mixed, paint(&[], Color::RED));
+        });
+    }
+
+    #[test]
     fn canvas_text_is_as_sharp_at_any_height_as_on_a_whole_pixel() {
         RuntimeSession::new().run(|| {
             let text = MeasuredText::new("Text", Dp(11.0), 400);

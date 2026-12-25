@@ -33,8 +33,8 @@ pub use interaction::{
 };
 pub use keys::KeyEvent;
 pub use layout::{
-    AlignmentParentData, LayoutId, MatchParentSize, MinimumInteractiveComponentEnforcement, Padding,
-    WeightParentData,
+    AlignmentParentData, LayoutId, MatchParentSize, MinimumInteractiveComponentEnforcement,
+    Padding, WeightParentData,
 };
 pub use semantics::SemanticsArgs;
 pub use visual::GraphicsLayer;

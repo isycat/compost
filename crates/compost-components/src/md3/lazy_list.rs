@@ -1136,10 +1136,38 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
                 .iter()
                 .any(|(index, _, _, _)| *index == requested)
         }) {
+            let position = self
+                .scroll_controller
+                .with(ScrollableController::child_position);
+            let now = self.axis.scroll_offset(position);
+            let room = self.axis.main(
+                &self
+                    .scroll_controller
+                    .with(ScrollableController::visible_size),
+            );
             self.controller.with_mut(|controller| {
-                if controller.pending_item.map(|item| item.index) == self.requested_item {
-                    controller.pending_item = None;
-                }
+                let Some(request) = controller
+                    .pending_item
+                    .filter(|item| Some(item.index) == self.requested_item)
+                else {
+                    return;
+                };
+                let desired = controller.cache.offset_for(
+                    request.index,
+                    self.estimated_item_main,
+                    self.item_spacing,
+                ) + self.padding_main
+                    - Px::from(request.offset);
+                // The estimates may not leave room below it to scroll that far yet.
+                let grows = (request.index..controller.cache.total_items)
+                    .any(|index| controller.cache.measurement(index).is_none());
+                let placed = room > Px::ZERO
+                    && now >= desired
+                    && total_main + self.padding_main * 2 >= desired + room;
+                controller.pending_item = (!placed && grows).then_some(ItemScrollRequest {
+                    position: Some(position),
+                    ..request
+                });
             });
         }
         let scroll_offset = input.placement(|| {
@@ -3206,6 +3234,28 @@ mod tests {
         session.frame().node("stable_visible_item_0").width(20);
         session.frames(1).node("stable_visible_item_0").width(22);
         session.frames(1).node("stable_visible_item_0").width(24);
+    }
+
+    #[test]
+    fn a_list_opens_at_the_item_asked_for_before_any_is_measured() {
+        let mut ui = compost_ui::testing::UiTest::new().viewport(100, 128);
+        let kept = ui.state(None);
+        ui = ui.content(move || {
+            material_theme().child(move || {
+                let state = super::remember_lazy_list_state();
+                if kept.get().is_none() {
+                    state.scroll_to_item_offset(69, 8.0);
+                    kept.set(Some(state));
+                }
+                lazy_column().state(state).items(100, |_| {
+                    fixed_test_box().width(20).height(32);
+                });
+            });
+        });
+        ui.frames(8);
+        let state: super::LazyListState = kept.get().expect("built");
+        assert_eq!(state.first_visible_item_index(), 69);
+        assert!((state.first_visible_item_scroll_offset() - 8.0).abs() < 0.5);
     }
 }
 

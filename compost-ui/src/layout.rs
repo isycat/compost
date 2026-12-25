@@ -936,7 +936,10 @@ impl<'a> RenderInput<'a> {
     /// here. None where there are none.
     pub fn clip_bounds(&self) -> Option<crate::FloatRect> {
         let corner = self.draw_bounds.position;
-        let open = self.clip_scopes.iter().filter(|scope| scope.exit_order == 0);
+        let open = self
+            .clip_scopes
+            .iter()
+            .filter(|scope| scope.exit_order == 0);
         let seen = open.map(|scope| crate::FloatRect {
             x: scope.region.position.x - corner.x,
             y: scope.region.position.y - corner.y,

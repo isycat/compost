@@ -1388,7 +1388,7 @@ pub(crate) fn font_features(settings: Option<&str>) -> glyphon::cosmic_text::Fon
     features
 }
 
-fn font_family(name: Option<&str>) -> fontdb::Family<'_> {
+pub(super) fn font_family(name: Option<&str>) -> fontdb::Family<'_> {
     match name {
         None | Some("sans-serif") => fontdb::Family::SansSerif,
         Some("serif") => fontdb::Family::Serif,
