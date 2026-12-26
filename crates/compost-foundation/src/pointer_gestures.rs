@@ -104,12 +104,13 @@ impl Touches {
 /// Configuration for [`detect_tap_gestures`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TapGestureConfig {
-    /// Pass used to observe presses and recognize taps. Main also checks for
+    /// Pass used to observe presses and recognize taps. Initial and Main also check for
     /// consumption by later handlers in Final.
     pub pass: PointerEventPass,
     /// Button that starts the gesture.
     pub button: PressKeyEventType,
-    /// Maximum movement before the tap is cancelled.
+    /// Maximum movement before the tap is cancelled. By default a tap may move as far as it stays in its bounds, until
+    /// something scrolls or drags with it.
     pub slop_px: f32,
     /// Whether to consume the press as soon as it is accepted.
     pub consume_down: bool,
@@ -124,7 +125,7 @@ impl Default for TapGestureConfig {
         Self {
             pass: PointerEventPass::Main,
             button: PressKeyEventType::Left,
-            slop_px: 8.0,
+            slop_px: f32::INFINITY,
             consume_down: false,
             consume_up: false,
             long_press: None,
@@ -246,6 +247,7 @@ async fn wait_for_tap(
                 continue;
             }
             if change.is_consumed()
+                || change.is_scroll_claimed()
                 || !within
                 || down
                     .position
@@ -256,24 +258,18 @@ async fn wait_for_tap(
             }
             match change.content {
                 CursorEventContent::Released(button) if button == config.button => {
-                    return if change.gesture_state == compost_ui::GestureState::TapCandidate {
-                        LongPressResult::Released(change)
-                    } else {
-                        LongPressResult::Cancelled
-                    };
+                    return LongPressResult::Released(change);
                 }
-                CursorEventContent::Cancelled(_) | CursorEventContent::Scroll(_) => {
-                    return LongPressResult::Cancelled;
-                }
+                CursorEventContent::Cancelled(_) => return LongPressResult::Cancelled,
                 _ => {}
             }
         }
-        if config.pass == PointerEventPass::Main {
+        if config.pass != PointerEventPass::Final {
             let final_event = scope.await_pointer_event(PointerEventPass::Final).await;
             if final_event.is_cancelled()
                 || final_event.changes.iter().any(|change| {
                     change.pointer_id == down.change.pointer_id
-                        && change.is_consumed()
+                        && (change.is_consumed() || change.is_scroll_claimed())
                         && (!change.content.is_navigation_button()
                             || down.change.content.is_navigation_button())
                 })
@@ -302,10 +298,7 @@ pub struct TapHandlers {
 /// Detects taps and double taps of the primary button, and takes every press that no
 /// other handler took, so that what lies behind hears none.
 pub async fn detect_double_tap_gestures(scope: &mut PointerInputScope, handlers: TapHandlers) {
-    let config = TapGestureConfig {
-        slop_px: f32::INFINITY,
-        ..TapGestureConfig::default()
-    };
+    let config = TapGestureConfig::default();
     let first = async |scope: &mut PointerInputScope| {
         let mut down = scope
             .await_first_down(

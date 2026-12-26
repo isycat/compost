@@ -1890,6 +1890,14 @@ impl ScrollableViewportPointerModifierNode {
                 let discrete = changes[0].is_discrete_scroll();
                 let timestamp = changes[0].timestamp;
                 if !changes[0].is_consumed()
+                    && let compost_ui::CursorEventContent::Scroll(scroll) = &changes[0].content
+                    && scroll.source == ScrollEventSource::Touch
+                    && (self.vertical && scroll.delta_y != 0.0
+                        || self.horizontal && scroll.delta_x != 0.0)
+                {
+                    changes[0].claim_scroll();
+                }
+                if !changes[0].is_consumed()
                     && let compost_ui::CursorEventContent::Scroll(scroll_event) =
                         &mut changes[0].content
                 {
@@ -2956,6 +2964,10 @@ mod scroll_tests {
 #[cfg(all(test, not(target_family = "wasm")))]
 #[path = "scrollable_focus_tests.rs"]
 mod focus_tests;
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[path = "scrollable_tap_tests.rs"]
+mod tap_tests;
 
 #[cfg(all(test, not(target_family = "wasm")))]
 #[path = "scrollable_extent_tests.rs"]

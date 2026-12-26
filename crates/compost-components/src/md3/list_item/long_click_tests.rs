@@ -288,33 +288,31 @@ fn check() {
         assert_eq!(observed_events.with(|events| events.surface_longs), 1);
         assert_eq!(observed_events.with(|events| events.surface_clicks), 0);
         press(&mut renderer, direct);
-        renderer.pointer_move(
-            MOUSE_POINTER_ID,
-            PxPosition::from_f32_xy(direct.x + 40.0 * scale as f32, direct.y),
-        );
+        renderer.pointer_move(MOUSE_POINTER_ID, outside);
         renderer.frames(12);
         release(&mut renderer, direct);
         assert_eq!(observed_events.with(|events| events.surface_longs), 1);
         assert_eq!(observed_events.with(|events| events.surface_clicks), 0);
+        // Nothing here takes the turn of the wheel, so the press goes on.
         press(&mut renderer, direct);
         renderer.pointer_scroll(MOUSE_POINTER_ID, direct, 0.0, -40.0);
         renderer.frames(12);
         release(&mut renderer, direct);
-        assert_eq!(observed_events.with(|events| events.surface_longs), 1);
+        assert_eq!(observed_events.with(|events| events.surface_longs), 2);
         assert_eq!(observed_events.with(|events| events.surface_clicks), 0);
         press(&mut renderer, direct);
         renderer.frames(3);
         focus::clear_focus(true);
         renderer.frames(12);
         release(&mut renderer, direct);
-        assert_eq!(observed_events.with(|events| events.surface_longs), 1);
+        assert_eq!(observed_events.with(|events| events.surface_longs), 2);
         assert_eq!(observed_events.with(|events| events.surface_clicks), 0);
         press(&mut renderer, direct);
         renderer.frames(3);
         settings.with_mut(|s| s.enabled = false);
         renderer.frames(12);
         release(&mut renderer, direct);
-        assert_eq!(observed_events.with(|events| events.surface_longs), 1);
+        assert_eq!(observed_events.with(|events| events.surface_longs), 2);
         assert!(!action(
             &mut renderer,
             "Surface target",
