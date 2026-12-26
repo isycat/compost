@@ -181,6 +181,9 @@ struct SlotEntry {
     alive: bool,
     last_alive_epoch: u64,
     retained: bool,
+    // Whether its value owns a running task, which is cancelled before the
+    // state it may use is freed.
+    runs_task: bool,
     saved_in: Option<Weak<SavedValues>>,
 }
 
@@ -357,6 +360,14 @@ impl SlotTable {
             .iter()
             .filter_map(|id| self.slots_by_owner.get(id))
             .flat_map(InlineSet::iter)
+    }
+
+    /// The components' own slots, without those a model owns.
+    fn component_slots(&self) -> Vec<SlotHandle> {
+        let entries = self.entries.iter();
+        entries
+            .filter_map(|(slot, entry)| entry.key.owned_owner.is_none().then_some(slot))
+            .collect()
     }
 
     fn begin_epoch(&mut self) {
@@ -1464,33 +1475,51 @@ pub(crate) fn frame_delta() -> Duration {
     with_frame_clock_tracker(|tracker| tracker.frame_delta)
 }
 
+/// Frees the slots `select` picks, those that run a task first: code a
+/// cancelled task runs on its way out can still use the state of the others.
+fn free_slots(select: impl FnOnce(&SlotTable) -> Vec<SlotHandle>) {
+    let (running, rest): (Vec<_>, Vec<_>) = with_slot_table(|table| {
+        let runs = |slot: &SlotHandle| table.entries.get(*slot).is_some_and(|it| it.runs_task);
+        select(table).into_iter().partition(runs)
+    });
+    for slots in [running, rest] {
+        if slots.is_empty() {
+            continue;
+        }
+        let removed: Vec<SlotEntry> = with_slot_table_mut(|table| {
+            let slots = slots.into_iter();
+            slots.filter_map(|slot| table.remove_slot(slot)).collect()
+        });
+        drop(removed);
+    }
+}
+
+/// Says that the value of `state` owns a running task.
+pub(crate) fn mark_running<T: 'static>(state: State<T>) {
+    with_slot_table_mut(|table| {
+        if let Some(entry) = table.entries.get_mut(state.slot) {
+            entry.runs_task = true;
+        }
+    });
+}
+
 pub(crate) fn drop_slots_for_instance_logic_ids(instance_logic_ids: &HashSet<u64>) {
     crate::nested_scroll::remove_owners(instance_logic_ids);
     if instance_logic_ids.is_empty() {
         return;
     }
 
-    let removed = with_slot_table_mut(|table| {
-        let mut freed = Vec::new();
-        for slot in table.slots_for_instances(instance_logic_ids) {
-            let Some(entry) = table.entries.get(slot) else {
-                continue;
-            };
-            if entry.retained {
-                continue;
-            }
-            freed.push(slot);
-        }
-        let mut removed = Vec::with_capacity(freed.len());
-        for slot in freed {
-            removed.extend(table.remove_slot(slot));
-        }
+    free_slots(|table| {
+        let slots = table.slots_for_instances(instance_logic_ids);
+        slots
+            .filter(|slot| table.entries.get(*slot).is_some_and(|it| !it.retained))
+            .collect()
+    });
+    with_slot_table_mut(|table| {
         for instance_logic_id in instance_logic_ids {
             table.cursors_by_instance_logic_id.remove(instance_logic_id);
         }
-        removed
     });
-    drop(removed);
 }
 
 fn with_layout_dirty_tracker_mut<R>(f: impl FnOnce(&mut LayoutDirtyTracker) -> R) -> R {
@@ -3337,6 +3366,7 @@ fn resolve_state_key<T: 'static>(
             alive: true,
             last_alive_epoch: table.epoch,
             retained,
+            runs_task: false,
             saved_in: saved.map(Rc::downgrade),
         });
         table.index_slot(slot);
@@ -3632,6 +3662,7 @@ fn functor_cell_at<T: 'static>(
             alive: true,
             last_alive_epoch: epoch,
             retained: false,
+            runs_task: false,
             saved_in: None,
         });
         table.index_slot(slot);
@@ -3822,6 +3853,7 @@ pub fn begin_recompose_slot_epoch() {
 }
 
 pub(crate) fn shutdown_runtime() {
+    crate::async_dispatch::cancel_all();
     reset_slots();
     release_retired_replay_snapshots();
     clear_redraw_waker();
@@ -3833,24 +3865,14 @@ pub(crate) fn shutdown_runtime() {
 pub(crate) fn reset_component_slots() {
     crate::component_call::reset_pending_calls();
     crate::context::reset_context_slots();
-    let removed = with_slot_table_mut(|table| {
-        let slots = table
-            .entries
-            .iter()
-            .filter_map(|(slot, entry)| entry.key.owned_owner.is_none().then_some(slot))
-            .collect::<Vec<_>>();
-        slots
-            .into_iter()
-            .filter_map(|slot| table.remove_slot(slot))
-            .collect::<Vec<_>>()
-    });
-    drop(removed);
+    free_slots(SlotTable::component_slots);
 }
 
 /// Releases all slots when the UI session shuts down.
 pub fn reset_slots() {
     crate::component_call::reset_pending_calls();
     crate::context::reset_context_slots();
+    free_slots(SlotTable::component_slots);
     let removed = with_slot_table_mut(SlotTable::reset);
     drop(removed);
 }
@@ -3860,27 +3882,13 @@ pub(crate) fn recycle_recomposed_slots_for_instance_logic_ids(instance_logic_ids
         return;
     }
 
-    let removed = with_slot_table_mut(|table| {
-        let epoch = table.epoch;
-        let mut freed = Vec::new();
-
-        for slot in table.slots_for_instances(instance_logic_ids) {
-            let Some(entry) = table.entries.get(slot) else {
-                continue;
-            };
-            if entry.last_alive_epoch == epoch || entry.retained {
-                continue;
-            }
-            freed.push(slot);
-        }
-
-        let mut removed = Vec::with_capacity(freed.len());
-        for slot in freed {
-            removed.extend(table.remove_slot(slot));
-        }
-        removed
+    free_slots(|table| {
+        let is_left = |entry: &SlotEntry| entry.last_alive_epoch != table.epoch && !entry.retained;
+        let slots = table.slots_for_instances(instance_logic_ids);
+        slots
+            .filter(|slot| table.entries.get(*slot).is_some_and(is_left))
+            .collect()
     });
-    drop(removed);
 }
 
 pub(crate) fn live_slot_instance_logic_ids() -> HashSet<u64> {
@@ -3969,6 +3977,7 @@ where
         return;
     }
     let task = crate::async_dispatch::spawn_local(future);
+    mark_running(running);
     let previous = running.with_mut(|running| running.replace((key, task)));
     drop(previous);
 }
@@ -4628,6 +4637,76 @@ mod tests {
             1,
             "the previous task was cancelled"
         );
+    }
+
+    struct WritesOnDrop(State<u32>, std::sync::Arc<AtomicUsize>);
+
+    impl Drop for WritesOnDrop {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            self.1.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[compost]
+    fn cleans_up(ended: std::sync::Arc<AtomicUsize>) {
+        let launched = ended.clone();
+        let state = remember(|| 0u32);
+        launch((), async move {
+            let _writes = WritesOnDrop(state, launched);
+            std::future::pending::<()>().await;
+        });
+        crate::spawn_local({
+            let ended = ended.clone();
+            async move {
+                let _counts = CountDrop(ended);
+                std::future::pending::<()>().await;
+            }
+        })
+        .detach();
+        let detects = crate::Modifier::new().pointer_input_once(move |scope| {
+            let ended = ended.clone();
+            async move {
+                let _scope = scope;
+                let _writes = WritesOnDrop(state, ended);
+                std::future::pending::<()>().await;
+            }
+        });
+        crate::layout::layout(crate::layout::Stack).modifier(detects);
+    }
+
+    #[compost]
+    fn cleans_up_while_shown(
+        shown_probe: crate::testing::TestProbe<Option<State<bool>>>,
+        ended: std::sync::Arc<AtomicUsize>,
+    ) {
+        let shown = remember(|| true);
+        shown_probe.set(Some(shown));
+        crate::layout::layout(crate::layout::Stack).child(move || {
+            if shown.get() {
+                cleans_up(ended.clone());
+            }
+        });
+    }
+
+    #[test]
+    fn a_cancelled_task_can_still_use_the_state_of_its_component() {
+        for closes in [false, true] {
+            let shown = crate::testing::TestProbe::default();
+            let ended = std::sync::Arc::new(AtomicUsize::new(0));
+            let mut session = crate::testing::UiTest::new()
+                .content(|| cleans_up_while_shown(shown.clone(), ended.clone()));
+            session.frames(3);
+            assert_eq!(ended.load(Ordering::SeqCst), 0);
+            if closes {
+                drop(session);
+                assert_eq!(ended.load(Ordering::SeqCst), 3, "a detached task ends too");
+            } else {
+                shown.get().expect("shown state").set(false);
+                session.frames(3);
+                assert_eq!(ended.load(Ordering::SeqCst), 2);
+            }
+        }
     }
 
     #[compost]
@@ -5418,6 +5497,7 @@ mod tests {
             alive: true,
             last_alive_epoch: 0,
             retained: true,
+            runs_task: false,
             saved_in: None,
         });
         let drop_slot = table.entries.insert(SlotEntry {
@@ -5430,6 +5510,7 @@ mod tests {
             alive: true,
             last_alive_epoch: 0,
             retained: false,
+            runs_task: false,
             saved_in: None,
         });
         table.index_slot(keep_slot);

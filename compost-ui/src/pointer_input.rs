@@ -831,6 +831,7 @@ where
                 task: Rc::new(RefCell::new(Some(task))),
             }
         });
+        crate::runtime::mark_running(state);
         state.with_mut(|runtime| {
             if runtime.key != key {
                 runtime.restart(key.clone(), detector.as_ref());

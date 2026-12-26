@@ -262,6 +262,13 @@ fn insert_task(future: UiFuture) -> Arc<TaskWaker> {
     schedule
 }
 
+/// Drops every task of the current session, while the state they use is alive.
+pub(crate) fn cancel_all() {
+    let tasks = crate::local_runtime_resource::<UiTasks>();
+    let removed = std::mem::take(&mut *tasks.tasks.borrow_mut());
+    drop(removed);
+}
+
 fn spawn_main(session: u128, future: impl Future<Output = ()> + Send + 'static) {
     crate::dispatcher::dispatch_to_session(session, move || {
         insert_task(Box::pin(future)).wake();

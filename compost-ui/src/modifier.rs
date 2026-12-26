@@ -416,6 +416,7 @@ impl ModifierBuildContext {
     pub fn launch(&mut self, future: impl std::future::Future<Output = ()> + 'static) {
         let task = self.state(|| None::<crate::Task>);
         if task.with(|task| task.as_ref().is_none_or(crate::Task::is_finished)) {
+            crate::runtime::mark_running(task);
             let previous =
                 task.with_mut(|task| task.replace(crate::async_dispatch::spawn_local(future)));
             drop(previous);

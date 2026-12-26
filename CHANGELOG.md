@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A gesture or `launch` that ends with its component or window can still use their state as it is dropped. Before, that panicked with "State points to freed slot".
+
 ## 2026-12-25
 
 ### 0.3.0 of compost-ui, compost-ui-components, compost-ui-foundation, compost-ui-platform and compost-ui-i18n
