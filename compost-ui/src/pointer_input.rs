@@ -695,7 +695,7 @@ impl PointerInputScope {
                 {
                     continue;
                 }
-                if change.is_consumed() || !within {
+                if change.is_consumed() || change.is_scroll_claimed() || !within {
                     return LongPressResult::Cancelled;
                 }
                 if let Some(point) = change.position() {
@@ -709,9 +709,7 @@ impl PointerInputScope {
                 }
                 match change.content {
                     CursorEventContent::Released(_) => return LongPressResult::Released(change),
-                    CursorEventContent::Cancelled(_) | CursorEventContent::Scroll(_) => {
-                        return LongPressResult::Cancelled;
-                    }
+                    CursorEventContent::Cancelled(_) => return LongPressResult::Cancelled,
                     _ => {}
                 }
             }
@@ -932,8 +930,11 @@ impl PointerInputModifierNode for PointerInputTask {
         }
         for change in input.pointer_changes.iter_mut() {
             if let Some(remainder) = commands.scroll_remainders.borrow().get(&change.pointer_id)
-                && matches!(change.content, CursorEventContent::Scroll(_))
+                && let CursorEventContent::Scroll(scroll) = &change.content
             {
+                if scroll != remainder {
+                    change.claim_scroll();
+                }
                 change.content = CursorEventContent::Scroll(remainder.clone());
             }
         }

@@ -5,6 +5,7 @@
 - A gesture or `launch` that ends with its component or window can still use their state as it is dropped. Before, that panicked with "State points to freed slot".
 - A `FocusRequester` on a node that takes no focus itself gives it to the first below that does, as in Compose. Before, the request did nothing.
 - A finger presses what is smaller than 48 dp from beside it too, up to an area of 48 dp, as in Compose. What lies under the finger goes first, then the nearest. The mouse works as before.
+- A press stays a click however far it moves within what it presses, as in Compose. It ends as it leaves that, or as something scrolls or drags with it. Before, 8 pixels ended it, and 5 for a finger. `TapGestureConfig::slop_px` has no limit unless set. A handler that scrolls with a finger tells so with `PointerChange::claim_scroll`, also where it is at its end.
 
 ## 2026-12-25
 

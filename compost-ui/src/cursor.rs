@@ -405,6 +405,24 @@ impl PointerChange {
         }
     }
 
+    /// Tells that a scroll moves something, or would if that were not at its end, and leaves what remains of it to
+    /// others. The press that it comes from is then no tap.
+    pub fn claim_scroll(&self) {
+        if let Some(consumption) = &self.live_consumption {
+            (consumption.borrow_mut().scroll_claimed).insert(self.pointer_id);
+        }
+    }
+
+    /// Returns whether a handler has claimed this scroll.
+    pub fn is_scroll_claimed(&self) -> bool {
+        (self.live_consumption.as_ref()).is_some_and(|consumption| {
+            consumption
+                .borrow()
+                .scroll_claimed
+                .contains(&self.pointer_id)
+        })
+    }
+
     /// Returns whether this change has already been consumed.
     pub fn is_consumed(&self) -> bool {
         self.consumed
@@ -457,6 +475,7 @@ impl PointerChange {
 pub(crate) struct PointerConsumption {
     consumed: HashSet<PointerId>,
     tap_claimed: HashSet<PointerId>,
+    scroll_claimed: HashSet<PointerId>,
     blocked: HashMap<PointerId, (indextree::NodeId, crate::PointerEventPass)>,
 }
 

@@ -473,10 +473,7 @@ fn linked_run(
                                     if active_pointer == Some(change.pointer_id) =>
                                 {
                                     change.consume();
-                                    if within
-                                        && change.gesture_state
-                                            == compost_ui::GestureState::TapCandidate
-                                    {
+                                    if within {
                                         on_activate.call();
                                     }
                                     active_pointer = None;
@@ -488,6 +485,17 @@ fn linked_run(
                                 }
                                 _ => {}
                             }
+                        }
+                        // What scrolls or drags around it takes the press over.
+                        let taken = scope
+                            .await_pointer_event(compost_ui::PointerEventPass::Final)
+                            .await;
+                        if taken.changes.iter().any(|change| {
+                            active_pointer == Some(change.pointer_id)
+                                && !matches!(change.content, CursorEventContent::Pressed(_))
+                                && (change.is_consumed() || change.is_scroll_claimed())
+                        }) {
+                            active_pointer = None;
                         }
                     }
                 }

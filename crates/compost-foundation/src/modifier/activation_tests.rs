@@ -12,8 +12,8 @@ use compost_ui::{
 };
 
 use crate::modifier::{
-    ClickableArgs, CombinedClickableArgs, InteractionState, KeyEvent, ModifierExt as _,
-    SelectableArgs, SemanticsArgs, ToggleableArgs,
+    ClickableArgs, CombinedClickableArgs, DraggableArgs, InteractionState, KeyEvent,
+    ModifierExt as _, SelectableArgs, SemanticsArgs, ToggleableArgs,
 };
 
 fn node(test: &UiTest, label: &str, role: Role) -> (NodeId, Node) {
@@ -455,4 +455,83 @@ fn a_finger_presses_what_is_small_from_beside_it() {
     assert_eq!(clicked(finger, (48.0, 60.0), (42.0, 60.0)), [1]);
     assert!(clicked(finger, (40.0, 60.0), (35.0, 60.0)).is_empty());
     assert_eq!(clicked(MOUSE_POINTER_ID, (45.0, 60.0), (45.0, 60.0)), [0]);
+}
+
+#[test]
+fn a_press_that_moves_within_what_it_presses_is_a_click_until_it_leaves() {
+    let test = UiTest::new();
+    let enabled = test.state(true);
+    let clicks = test.state(0);
+    let interaction = test.state(InteractionState::new());
+    let requester = test.run(FocusRequester::new);
+    let mut test = test.content(|| click_target(enabled, clicks, interaction, requester));
+    test.frame();
+    let [start, across, outside] = [10.0, 70.0, 120.0].map(|x| PxPosition::from_f32_xy(x, 10.0));
+    for (way, clicked) in [([across, across], 1), ([outside, across], 0)] {
+        clicks.set(0);
+        test.pointer_press(MOUSE_POINTER_ID, start, PressKeyEventType::Left);
+        for to in way {
+            test.pointer_move(MOUSE_POINTER_ID, to);
+            test.frame();
+        }
+        test.pointer_release(MOUSE_POINTER_ID, across, PressKeyEventType::Left);
+        test.frame();
+        assert_eq!(clicks.get(), clicked, "the mouse, by way of {way:?}");
+
+        clicks.set(0);
+        test.touch_start(7, start);
+        for to in way {
+            test.touch_move(7, to);
+            test.frame();
+        }
+        test.touch_end(7);
+        test.frame();
+        assert_eq!(clicks.get(), clicked, "a finger, by way of {way:?}");
+    }
+}
+
+#[compost]
+fn dragged_target(clicks: State<usize>, on_it: bool) {
+    let drags = |modifier: Modifier| modifier.draggable(DraggableArgs::default());
+    let target = Modifier::new()
+        .size(Dp(80.0), Dp(80.0))
+        .clickable(ClickableArgs {
+            on_click: Callback::new(move || clicks.with_mut(|count| *count += 1)),
+            ..Default::default()
+        });
+    if on_it {
+        plain(drags(target));
+    } else {
+        layout(Stack)
+            .modifier(drags(Modifier::new()))
+            .child(move || {
+                plain(target.clone());
+            });
+    }
+}
+
+#[test]
+fn a_press_that_becomes_a_drag_is_no_click() {
+    for on_it in [true, false] {
+        let test = UiTest::new();
+        let clicks = test.state(0);
+        let mut test = test.content(|| dragged_target(clicks, on_it));
+        test.frame();
+        for (to, clicked) in [(15.0, 1), (40.0, 0)] {
+            let [start, to] = [10.0, to].map(|x| PxPosition::from_f32_xy(x, 10.0));
+            clicks.set(0);
+            test.pointer_press(MOUSE_POINTER_ID, start, PressKeyEventType::Left);
+            test.pointer_move(MOUSE_POINTER_ID, to);
+            test.pointer_release(MOUSE_POINTER_ID, to, PressKeyEventType::Left);
+            test.frame();
+            assert_eq!(clicks.get(), clicked, "the mouse, to {to:?}, {on_it}");
+
+            clicks.set(0);
+            test.touch_start(7, start);
+            test.touch_move(7, to);
+            test.touch_end(7);
+            test.frame();
+            assert_eq!(clicks.get(), clicked, "a finger, to {to:?}, {on_it}");
+        }
+    }
 }
