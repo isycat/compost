@@ -35,7 +35,6 @@ use crate::{
             MaterialColorScheme, MaterialShapes, MaterialTheme, TextSelectionColors, TextStyle,
         },
     },
-    pos_misc::is_position_inside_bounds,
     shape_def::{RoundedCorner, Shape},
 };
 
@@ -903,9 +902,7 @@ async fn async_text_input(
             width: event.size.width,
             height: event.size.height,
         };
-        let inside = event
-            .cursor_position
-            .is_some_and(|position| is_position_inside_bounds(outer_size, position));
+        let inside = event.is_pointer_inside();
         let inner = args.decoration_coordinates.map(|coords| coords.get().inner);
         let cursor = event.cursor_position.map(|position| {
             inner.map_or(position, |inner| {

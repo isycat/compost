@@ -666,6 +666,8 @@ pub struct PointerInput<'a> {
     pub computed_data: ComputedData,
     /// Pointer position in local coordinates, when available.
     pub cursor_position_rel: Option<PxPosition>,
+    /// How far beside the node its press area goes: only for a finger, on a small node.
+    pub(crate) touch_padding: PxPosition,
     pub(crate) cursor_position_abs: &'a mut Option<PxPosition>,
     /// Pointer changes offered to this handler; may be empty during hover updates.
     pub pointer_changes: &'a mut Vec<PointerChange>,

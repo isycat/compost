@@ -400,3 +400,59 @@ fn what_lets_go_of_the_focus_leaves_it_to_the_exit_of_the_group_around_it() {
     test.frame();
     assert!(test.run(|| group.is_focused()));
 }
+
+#[compost]
+fn plain(modifier: Modifier) {
+    layout(Stack).modifier(modifier);
+}
+
+#[compost]
+fn small_targets(clicks: State<Vec<usize>>) {
+    let target = move |at: usize| ClickableArgs {
+        on_click: Callback::new(move || clicks.with_mut(|clicks| clicks.push(at))),
+        ..Default::default()
+    };
+    let small = |x: f64, y: f64| {
+        Modifier::new()
+            .offset(Dp(x), Dp(y))
+            .size(Dp(20.0), Dp(20.0))
+    };
+    layout(Stack)
+        .modifier(Modifier::new().clickable(target(0)))
+        .child(move || {
+            plain(Modifier::new().size(Dp(200.0), Dp(200.0)));
+            plain(small(50.0, 50.0).clickable(target(1)));
+            plain(small(80.0, 50.0).clickable(target(2)));
+        });
+}
+
+#[test]
+fn a_finger_presses_what_is_small_from_beside_it() {
+    let test = UiTest::new();
+    let clicks = test.state(Vec::new());
+    let mut test = test.viewport(200, 200).content(|| small_targets(clicks));
+    test.frame();
+    let mut clicked = |pointer, down: (f32, f32), up: (f32, f32)| {
+        let [down, up] = [down, up].map(|(x, y)| PxPosition::from_f32_xy(x, y));
+        test.pointer_press(pointer, down, PressKeyEventType::Left);
+        test.frame();
+        test.pointer_move(pointer, up);
+        test.frame();
+        test.pointer_release(pointer, up, PressKeyEventType::Left);
+        test.frame();
+        clicks.with_mut(std::mem::take)
+    };
+    let finger = MOUSE_POINTER_ID + 1;
+    for (at, hit, why) in [
+        ((60.0, 60.0), 1, "on it"),
+        ((37.0, 60.0), 1, "13 dp beside it"),
+        ((35.0, 60.0), 0, "past its 48 dp"),
+        ((74.0, 60.0), 1, "nearer to the first"),
+        ((76.0, 60.0), 2, "nearer to the second"),
+    ] {
+        assert_eq!(clicked(finger, at, at), [hit], "{why}");
+    }
+    assert_eq!(clicked(finger, (48.0, 60.0), (42.0, 60.0)), [1]);
+    assert!(clicked(finger, (40.0, 60.0), (35.0, 60.0)).is_empty());
+    assert_eq!(clicked(MOUSE_POINTER_ID, (45.0, 60.0), (45.0, 60.0)), [0]);
+}

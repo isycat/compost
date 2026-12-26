@@ -5,11 +5,15 @@ use std::{
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
-use crate::{NodeId, PxPosition, PxSize, modifier::OrderedModifierAction, time::Instant};
+use crate::{
+    CursorEventContent, MOUSE_POINTER_ID, NodeId, PxPosition, PxSize, cursor::PointerChange,
+    modifier::OrderedModifierAction, time::Instant,
+};
 
 use super::{
     ComponentNodeMetaDatas, ComponentNodeTree, NodeRole, PointerDispatchPlan, PointerNodePlan,
-    blocked_by_modal, bounds_hit_path, record_frame_stage, resolve_node_input_context,
+    blocked_by_modal, bounds_hit_path, inside_own_clips, record_frame_stage,
+    resolve_node_input_context,
 };
 
 #[cfg(any(
@@ -158,6 +162,42 @@ pub(super) fn pointer_occluded(
             .rev()
             .find(|&&popup| popup_contains(metadatas, popup, position))
             .is_some_and(|&popup| !node_id.ancestors(tree).any(|id| id == popup))
+}
+
+/// How far beside something of `size` a finger still reaches it on each side, so that its press area is 48 dp.
+pub(super) fn touch_padding(size: PxSize) -> PxPosition {
+    let least = crate::Dp(48.0).to_pixels_f32();
+    let beside = |length: crate::Px| ((least - length.to_f32()) / 2.0).max(0.0);
+    PxPosition::from_f32_xy(beside(size.width), beside(size.height))
+}
+
+/// The squared distance of `local` to something of `size` that is small enough for a finger to reach from there.
+fn touch_distance(size: PxSize, local: PxPosition) -> Option<f32> {
+    let most = touch_padding(size);
+    let beside = |at: f32, length: crate::Px| (-at).max(at - length.to_f32()).max(0.0);
+    let (x, y) = (beside(local.x, size.width), beside(local.y, size.height));
+    let extends = most.x > 0.0 || most.y > 0.0;
+    (extends && x <= most.x && y <= most.y).then_some(x * x + y * y)
+}
+
+/// Whether a finger reaches `node_id` past the edge of a clip (`Some(true)`) or within all of them. Only what is small
+/// itself can be reached past the edge of its clip.
+pub(super) fn touch_passes_clips(
+    tree: &ComponentNodeTree,
+    metadatas: &ComponentNodeMetaDatas,
+    node_id: NodeId,
+    position: PxPosition,
+) -> Option<bool> {
+    let mut past = false;
+    for metadata in super::layer_ancestors(tree, node_id).filter_map(|id| metadatas.get(&id)) {
+        if inside_own_clips(metadata, position) {
+            continue;
+        }
+        let local = metadata.local_to_window?.inverse_point(position);
+        touch_distance(metadata.computed_data?.into(), local)?;
+        past = true;
+    }
+    Some(past)
 }
 
 impl PointerIndex {
@@ -502,13 +542,109 @@ impl PointerIndex {
         metadatas: &ComponentNodeMetaDatas,
         position: Option<PxPosition>,
     ) -> Vec<NodeId> {
-        let hits = self.hits(tree, metadatas, position);
-        let Some(&leaf) = hits
+        self.topmost_hit(tree, metadatas, position)
+            .map_or_else(Vec::new, |leaf| Self::path_to(tree, metadatas, leaf))
+    }
+
+    fn topmost_hit(
+        &self,
+        tree: &ComponentNodeTree,
+        metadatas: &ComponentNodeMetaDatas,
+        position: Option<PxPosition>,
+    ) -> Option<NodeId> {
+        self.hits(tree, metadatas, position)
             .iter()
+            .copied()
             .max_by(|a, b| self.entries[a].order.cmp(&self.entries[b].order))
-        else {
-            return Vec::new();
-        };
+    }
+
+    /// The path that `change` takes. A finger that goes down beside something small presses that, where nothing but
+    /// what is around it lies under the finger.
+    pub(super) fn press_path(
+        &self,
+        tree: &ComponentNodeTree,
+        metadatas: &ComponentNodeMetaDatas,
+        position: Option<PxPosition>,
+        change: &PointerChange,
+    ) -> Vec<NodeId> {
+        let mut leaf = self.topmost_hit(tree, metadatas, position);
+        if let Some(position) = position
+            && change.pointer_id != MOUSE_POINTER_ID
+            && matches!(change.content, CursorEventContent::Pressed(_))
+        {
+            let mut near: Vec<_> = self
+                .entries
+                .iter()
+                .filter_map(|(&id, entry)| {
+                    let (past_clip, distance) = self.touches(tree, metadatas, id, position)?;
+                    Some((id, past_clip, distance, &entry.order))
+                })
+                .collect();
+            near.sort_unstable_by(|a, b| {
+                (a.1.cmp(&b.1))
+                    .then(a.2.total_cmp(&b.2))
+                    .then_with(|| b.3.cmp(a.3))
+            });
+            // The nearest, then the nearest of what lies in that.
+            while let Some(&(id, ..)) = near.iter().find(|(id, ..)| {
+                leaf.is_none_or(|leaf| {
+                    *id != leaf && super::layer_ancestors(tree, *id).any(|around| around == leaf)
+                })
+            }) {
+                leaf = Some(id);
+            }
+        }
+        leaf.map_or_else(Vec::new, |leaf| Self::path_to(tree, metadatas, leaf))
+    }
+
+    /// Whether a finger at `position` reaches the node past a clip, and its squared distance from there.
+    fn touches(
+        &self,
+        tree: &ComponentNodeTree,
+        metadatas: &ComponentNodeMetaDatas,
+        id: NodeId,
+        position: PxPosition,
+    ) -> Option<(bool, f32)> {
+        let metadata = metadatas.get(&id)?;
+        let size: PxSize = metadata.computed_data?.into();
+        if size.width.0 <= 0 || size.height.0 <= 0 {
+            return None;
+        }
+        let node = tree.get(id)?.get();
+        let transform = metadata.local_to_window?;
+        let mut nearest = (node.interaction().has_pointer_handlers())
+            .then(|| touch_distance(size, transform.inverse_point(position)))
+            .flatten();
+        super::node_handles_pointer_at_position(
+            node,
+            metadata.base_abs_position?,
+            position,
+            transform,
+            metadata.input_transforms.as_deref(),
+            |local| {
+                let distance = touch_distance(size, local);
+                nearest = match (nearest, distance) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+                false
+            },
+        );
+        let distance = nearest?;
+        let in_popup = super::layer_ancestors(tree, id)
+            .find(|&id| super::is_popup(tree, id))
+            .is_none_or(|popup| popup_contains(metadatas, popup, position));
+        if !in_popup || pointer_occluded(tree, metadatas, self.modal, &self.popups, id, position) {
+            return None;
+        }
+        Some((touch_passes_clips(tree, metadatas, id, position)?, distance))
+    }
+
+    fn path_to(
+        tree: &ComponentNodeTree,
+        metadatas: &ComponentNodeMetaDatas,
+        leaf: NodeId,
+    ) -> Vec<NodeId> {
         let mut path: Vec<_> = super::layer_ancestors(tree, leaf)
             .filter(|id| {
                 tree.get(*id)
@@ -1124,6 +1260,40 @@ mod tests {
         attachment.get().unwrap().set(false);
         session.frames(1);
         assert!(cancelled.get());
+    }
+
+    #[test]
+    fn a_finger_reaches_past_the_clip_of_what_is_small_only() {
+        let _runtime_session = crate::RuntimeSession::new();
+        let _runtime_scope = _runtime_session.enter();
+        let probe = PointerProbe::default();
+        let mut session = UiTest::new()
+            .content(|| moving_control(probe.clone()))
+            .viewport(8100, 8000);
+        session.frame();
+        let position = probe.position.get().expect("the control was built");
+        position.set(PxPosition::new(Px(7975), Px(10)));
+        session.frame();
+        let (target, canvas) = CompostRuntime::with(|runtime| {
+            let tree = &runtime.component_tree;
+            let target = *(tree.pointer_index.eligible.iter().next()).expect("the control");
+            let canvas = super::super::geometry_parent(tree.tree(), target).expect("its parent");
+            (target, canvas)
+        });
+        for (clip, reached) in [(target, true), (canvas, false)] {
+            CompostRuntime::with_mut(|runtime| {
+                let metadatas = &mut runtime.component_tree.metadatas;
+                metadatas.entry_or_default(clip).clips_children = true;
+                metadatas.mark_geometry_dirty(clip);
+            });
+            session.frame();
+            let touched = CompostRuntime::with(|runtime| {
+                let tree = &runtime.component_tree;
+                let at = PxPosition::new(Px(8005), Px(20));
+                (tree.pointer_index).touches(tree.tree(), tree.metadatas(), target, at)
+            });
+            assert_eq!(touched, reached.then_some((true, 100.0)));
+        }
     }
 
     #[test]

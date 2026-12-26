@@ -39,6 +39,7 @@ pub struct PointerEvent {
     /// Keyboard modifiers sampled with this pointer event.
     pub key_modifiers: winit::keyboard::ModifiersState,
     commands: Rc<PointerDispatchCommands>,
+    touch_padding: crate::PxPosition,
     cancelled: bool,
     pressed: Rc<[(PointerId, PressKeyEventType)]>,
     crossed: Option<bool>,
@@ -95,13 +96,15 @@ impl PointerEvent {
         self.changes.iter_mut().for_each(PointerChange::consume);
     }
 
-    /// Returns whether the sample lies inside this modifier's local bounds.
+    /// Returns whether the sample lies inside this modifier's local bounds. For a finger these are at least 48 dp wide
+    /// and high.
     pub fn is_pointer_inside(&self) -> bool {
         self.cursor_position.is_some_and(|position| {
-            position.x >= 0.0
-                && position.y >= 0.0
-                && position.x < self.size.width.to_f32()
-                && position.y < self.size.height.to_f32()
+            let beside = self.touch_padding;
+            position.x >= -beside.x
+                && position.y >= -beside.y
+                && position.x < self.size.width.to_f32() + beside.x
+                && position.y < self.size.height.to_f32() + beside.y
         })
     }
 
@@ -112,6 +115,7 @@ impl PointerEvent {
             cursor_position: None,
             window_cursor_position: None,
             size: crate::PxSize::ZERO,
+            touch_padding: crate::PxPosition::ZERO,
             local_to_window: crate::LocalToWindow::IDENTITY,
             key_modifiers: winit::keyboard::ModifiersState::empty(),
             commands: Rc::new(PointerDispatchCommands::default()),
@@ -909,6 +913,7 @@ impl PointerInputModifierNode for PointerInputTask {
             cursor_position: input.cursor_position_rel,
             window_cursor_position: input.cursor_position_abs(),
             size: crate::PxSize::new(input.computed_data.width, input.computed_data.height),
+            touch_padding: input.touch_padding,
             local_to_window: input.local_to_window,
             key_modifiers: input.key_modifiers,
             commands: commands.clone(),
