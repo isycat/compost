@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-26
+
+### 0.3.1 of compost-ui, compost-ui-components and compost-ui-foundation
 
 - A gesture or `launch` that ends with its component or window can still use their state as it is dropped. Before, that panicked with "State points to freed slot".
 - A `FocusRequester` on a node that takes no focus itself gives it to the first below that does, as in Compose. Before, the request did nothing.

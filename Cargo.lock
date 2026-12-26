@@ -1195,7 +1195,7 @@ dependencies = [
 
 [[package]]
 name = "compost-ui"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "accesskit",
  "bumpalo",
@@ -1274,7 +1274,7 @@ dependencies = [
 
 [[package]]
 name = "compost-ui-components"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bytemuck",
  "compost-ui",
@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "compost-ui-foundation"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "compost-ui",
 ]

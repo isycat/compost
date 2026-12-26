@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.3.1] - 2026-12-26
+
+- A press stays a click however far it moves within what it presses, as in Compose. It ends as it leaves that, or as something scrolls or drags with it. Before, 8 pixels ended it, and 5 for a finger. `TapGestureConfig::slop_px` has no limit unless set. A handler that scrolls with a finger tells so with `PointerChange::claim_scroll`, also where it is at its end.
+
+[v0.3.1]: https://github.com/isycat/compost/releases/tag/compost-ui-foundation-v0.3.1
+
 ## [v0.3.0] - 2026-12-25
 
 - Two corners of one side share the length of the shortest edge at most, so that a low shape with large corners is round and not pointed.
