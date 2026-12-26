@@ -2171,10 +2171,11 @@ impl ComponentTree {
                     .iter()
                     .copied(),
             );
-            selected.extend(self.pointer_index.hit_path(
+            selected.extend(self.pointer_index.press_path(
                 &self.tree,
                 &self.metadatas,
                 change.resolved_position(*cursor_position),
+                change,
             ));
         }
         let final_position = *cursor_position;
@@ -3754,28 +3755,31 @@ fn inside_shape_clips(
         return true;
     }
     layer_ancestors(tree, node_id).all(|ancestor| {
-        let Some(metadata) = metadatas.get(&ancestor) else {
-            return true;
-        };
-        let Some(transform) = metadata.local_to_window else {
-            return true;
-        };
-        let local = transform.inverse_point(position);
-        if !metadata
-            .nested_clips()
-            .iter()
-            .all(|region| region.contains(local))
-        {
-            return false;
-        }
-        if let Some(region) = metadata.clip_region() {
-            return region.contains(local);
-        }
-        !metadata.clips_children
-            || metadata.computed_data.is_none_or(|size| {
-                crate::FloatRect::from_position_size(PxPosition::ZERO, size.into()).contains(local)
-            })
+        metadatas
+            .get(&ancestor)
+            .is_none_or(|metadata| inside_own_clips(metadata, position))
     })
+}
+
+fn inside_own_clips(metadata: &ComponentNodeMetaData, position: PxPosition) -> bool {
+    let Some(transform) = metadata.local_to_window else {
+        return true;
+    };
+    let local = transform.inverse_point(position);
+    if !metadata
+        .nested_clips()
+        .iter()
+        .all(|region| region.contains(local))
+    {
+        return false;
+    }
+    if let Some(region) = metadata.clip_region() {
+        return region.contains(local);
+    }
+    !metadata.clips_children
+        || metadata.computed_data.is_none_or(|size| {
+            crate::FloatRect::from_position_size(PxPosition::ZERO, size.into()).contains(local)
+        })
 }
 
 fn bounds_hit_path(
@@ -3835,10 +3839,10 @@ fn bounds_hit_path(
         && node_handles_pointer_at_position(
             node_data,
             base_abs_pos,
-            size,
             position,
             transform,
             metadata.input_transforms.as_deref(),
+            |local| bounds.contains(local),
         )
         || bounds.contains(transform.inverse_point(position)) && has_pointer_handler;
     node_handles_hover.then_some(node_id)
@@ -3847,13 +3851,12 @@ fn bounds_hit_path(
 fn node_handles_pointer_at_position(
     node: &crate::component_tree::ComponentNode,
     base_abs_pos: PxPosition,
-    size: ComputedData,
     position: PxPosition,
     transform: crate::LocalToWindow,
     transforms: Option<&node::InputTransforms>,
+    mut reaches: impl FnMut(PxPosition) -> bool,
 ) -> bool {
     let mut current_abs_pos = base_abs_pos;
-    let size = PxSize::new(size.width, size.height);
     for (index, action) in node.modifier.ordered_actions().into_iter().enumerate() {
         if let Some(transform) = transforms.and_then(|transforms| transforms.get(index)) {
             current_abs_pos = transform.translation();
@@ -3874,8 +3877,7 @@ fn node_handles_pointer_at_position(
             | OrderedModifierAction::PointerPreviewInput(_)
             | OrderedModifierAction::PointerInput(_)
             | OrderedModifierAction::PointerFinalInput(_) => {
-                let local = transform.at(current_abs_pos).inverse_point(position);
-                if crate::FloatRect::from_position_size(PxPosition::ZERO, size).contains(local) {
+                if reaches(transform.at(current_abs_pos).inverse_point(position)) {
                     return true;
                 }
             }
@@ -3949,7 +3951,8 @@ fn build_pointer_change_paths(
         }
         let path = match &change.content {
             CursorEventContent::Pressed(_) => {
-                let computed_path = hit_path_instance_keys(index, tree, metadatas, debug_position);
+                let pressed = index.press_path(tree, metadatas, debug_position, change);
+                let computed_path = path_instance_keys(tree, pressed);
                 if computed_path.is_empty() {
                     active_pointer_paths.remove(&change.pointer_id);
                 } else {
@@ -3987,9 +3990,11 @@ fn hit_path_instance_keys(
     metadatas: &ComponentNodeMetaDatas,
     position: Option<PxPosition>,
 ) -> Vec<u64> {
-    index
-        .hit_path(tree, metadatas, position)
-        .into_iter()
+    path_instance_keys(tree, index.hit_path(tree, metadatas, position))
+}
+
+fn path_instance_keys(tree: &ComponentNodeTree, path: Vec<NodeId>) -> Vec<u64> {
+    path.into_iter()
         .filter_map(|node_id| tree.get(node_id).map(|node| node.get().instance_key))
         .collect()
 }
@@ -4262,17 +4267,37 @@ fn run_pointer_input_for_node<F>(
         &mut *dispatch_ctx.cursor_position
     };
     let mut dummy_cursor_position = None;
-    if let (Some(cursor_pos), Some(clip_rect)) = (*cursor_position_ref, event_clip_rect)
+    let by_finger = captured_position.is_some()
+        || dispatch_ctx
+            .pointer_changes
+            .iter()
+            .zip(dispatch_ctx.pointer_change_paths)
+            .any(|(change, path)| {
+                change.pointer_id != MOUSE_POINTER_ID && path.contains(&instance_key)
+            });
+    let beside_clip = by_finger
+        && cursor_position_ref.is_some_and(|position| {
+            pointer::touch_passes_clips(
+                dispatch_ctx.tree,
+                dispatch_ctx.metadatas,
+                node_id,
+                position,
+            ) == Some(true)
+        });
+    if !beside_clip
+        && let (Some(cursor_pos), Some(clip_rect)) = (*cursor_position_ref, event_clip_rect)
         && !clip_rect.contains(cursor_pos)
     {
         cursor_position_ref = &mut dummy_cursor_position;
     }
-    if let Some(position) = *cursor_position_ref
+    if !beside_clip
+        && let Some(position) = *cursor_position_ref
         && !inside_shape_clips(dispatch_ctx.tree, dispatch_ctx.metadatas, node_id, position)
     {
         cursor_position_ref = &mut dummy_cursor_position;
     }
-    if let (Some(position), Some(bounds)) = (*cursor_position_ref, *event_clip_bounds)
+    if !beside_clip
+        && let (Some(position), Some(bounds)) = (*cursor_position_ref, *event_clip_bounds)
         && !bounds.contains(position)
     {
         cursor_position_ref = &mut dummy_cursor_position;
@@ -4356,6 +4381,11 @@ fn run_pointer_input_for_node<F>(
         local_to_window: transform,
         computed_data: node_computed_data,
         cursor_position_rel: current_cursor_position,
+        touch_padding: if by_finger {
+            pointer::touch_padding(node_computed_data.into())
+        } else {
+            PxPosition::ZERO
+        },
         cursor_position_abs: cursor_position_ref,
         pointer_changes: &mut local_pointer_changes,
         key_modifiers: dispatch_ctx.modifiers,

@@ -4,6 +4,7 @@
 
 - A gesture or `launch` that ends with its component or window can still use their state as it is dropped. Before, that panicked with "State points to freed slot".
 - A `FocusRequester` on a node that takes no focus itself gives it to the first below that does, as in Compose. Before, the request did nothing.
+- A finger presses what is smaller than 48 dp from beside it too, up to an area of 48 dp, as in Compose. What lies under the finger goes first, then the nearest. The mouse works as before.
 
 ## 2026-12-25
 
