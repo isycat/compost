@@ -2399,6 +2399,28 @@ impl CompostRuntime {
         }
     }
 
+    /// Gives a node with a focus requester that takes no focus itself a group, by which the requester finds the
+    /// first that does below it.
+    pub(crate) fn ensure_current_requester_has_target(&mut self) {
+        let lacks = self.component_tree.current_node().is_some_and(|node| {
+            let interaction = node.interaction();
+            interaction.focus_registration.is_none()
+                && !interaction.focus_requester_bindings.is_empty()
+        });
+        if !lacks {
+            return;
+        }
+        let group = persistent_focus_group_for_current_instance("__compost_requested_focus");
+        self.ensure_current_focus_group(group);
+        if let Some(registration) = self
+            .component_tree
+            .current_node_mut()
+            .and_then(|node| node.interaction_mut().focus_registration.as_mut())
+        {
+            registration.implied = true;
+        }
+    }
+
     pub(crate) fn current_focus_target_handle(&self) -> Option<FocusNode> {
         let registration = self
             .component_tree

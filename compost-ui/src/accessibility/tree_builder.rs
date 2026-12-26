@@ -610,7 +610,7 @@ fn build_node(
         // Set focusable
         let takes_focus = (tree.get(node_id))
             .and_then(|node| node.get().interaction().focus_registration)
-            .is_none_or(|registration| registration.properties.can_focus);
+            .is_none_or(|registration| registration.implied || registration.properties.can_focus);
         if accessibility_node.focusable && takes_focus {
             node.add_action(accesskit::Action::Focus);
         }
@@ -840,7 +840,8 @@ pub fn dispatch_action(
                     .and_then(StoredSemantics::extended)
                     .is_some_and(|node| node.focusable && !node.disabled && !node.hidden)
         });
-        let registration = tree[target].get().interaction().focus_registration;
+        let registration = (tree[target].get().interaction().focus_registration)
+            .filter(|registration| !registration.implied);
         if eligible && let Some(registration) = registration {
             focus_owner.record_accessibility_focus(timestamp);
             focus_owner.request_focus(registration.id);

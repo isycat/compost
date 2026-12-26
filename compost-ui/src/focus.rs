@@ -500,6 +500,8 @@ pub(crate) struct FocusRegistration {
     pub(crate) id: FocusHandleId,
     pub(crate) kind: FocusRegistrationKind,
     pub(crate) properties: FocusProperties,
+    /// A group only so that a requester finds what lies in the node: nothing else is to see it.
+    pub(crate) implied: bool,
     #[cfg(any(target_os = "android", target_os = "ios", test))]
     pub(crate) platform_view: Option<crate::PlatformViewId>,
 }
@@ -510,6 +512,7 @@ impl FocusRegistration {
             id: node.id,
             kind: FocusRegistrationKind::Target,
             properties: FocusProperties::default(),
+            implied: false,
             #[cfg(any(target_os = "android", target_os = "ios", test))]
             platform_view: None,
         }
@@ -520,6 +523,7 @@ impl FocusRegistration {
             id: scope.id,
             kind: FocusRegistrationKind::Scope,
             properties: FocusProperties::default().can_focus(false),
+            implied: false,
             #[cfg(any(target_os = "android", target_os = "ios", test))]
             platform_view: None,
         }
@@ -532,6 +536,7 @@ impl FocusRegistration {
             properties: FocusProperties::default()
                 .can_focus(false)
                 .can_request_focus(false),
+            implied: false,
             #[cfg(any(target_os = "android", target_os = "ios", test))]
             platform_view: None,
         }
@@ -1427,8 +1432,14 @@ impl FocusOwner {
             };
             let mut parent = ROOT_SCOPE_ID;
             let mut scope = ROOT_SCOPE_ID;
+            let mut in_popup = node.popup.is_some();
             for ancestor in node_id.ancestors(tree).skip(1) {
-                if let Some(registration) = tree[ancestor].get().interaction().focus_registration {
+                let around = tree[ancestor].get();
+                // What a popup shows does not lie in the node that opened it.
+                let registration = (around.interaction().focus_registration)
+                    .filter(|registration| !(in_popup && registration.implied));
+                in_popup |= around.popup.is_some();
+                if let Some(registration) = registration {
                     if parent == ROOT_SCOPE_ID {
                         parent = registration.id;
                     }

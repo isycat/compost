@@ -647,7 +647,49 @@ fn an_overriding_cursor_icon_stands_in_for_those_within_it() {
     );
 }
 
+/// As in Compose, a requester goes to the first below that takes the focus, and changes nothing else.
+#[test]
+fn a_requester_on_what_takes_no_focus_finds_the_first_below_it() {
+    use focus::FocusState::Active;
+
+    let mut targets = Vec::new();
+    let seen = SeenFocus::default();
+    let ui = UiTest::new();
+    ui.run(|| targets.extend((0..4).map(|_| FocusRequester::new())));
+    let shown = targets.clone();
+    let mut ui = ui
+        .viewport(100, 100)
+        .content(|| requested_group(shown.clone(), seen.clone()));
+    ui.frames(2);
+    ui.run(|| targets[0].request_focus());
+    ui.frames(2);
+    assert!(targets[2].is_focused());
+    assert_eq!(seen.take(), [(1, Active), (0, Active)]);
+}
+
 type SeenFocus = crate::testing::TestProbe<Vec<(usize, focus::FocusState)>>;
+
+/// A leaf, then a group with the first of `targets` and the other leaves in it.
+#[compost]
+fn requested_group(targets: Vec<FocusRequester>, seen: SeenFocus) {
+    let watch = move |at: usize, seen: SeenFocus| {
+        Modifier::new().on_focus_changed(move |now: focus::FocusState| {
+            seen.with_mut(|seen| seen.push((at, now)));
+        })
+    };
+    crate::layout::layout(Overlap)
+        .modifier(watch(0, seen.clone()))
+        .child(move || {
+            focus_leaf(targets[1]);
+            let targets = targets.clone();
+            crate::layout::layout(Overlap)
+                .modifier(watch(1, seen.clone()).focus_requester(targets[0]))
+                .child(move || {
+                    focus_leaf(targets[2]);
+                    focus_leaf(targets[3]);
+                });
+        });
+}
 
 #[compost]
 fn focus_leaf(target: FocusRequester) {

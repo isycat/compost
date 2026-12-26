@@ -838,7 +838,8 @@ pub trait FocusModifierExt {
     /// holds the keyboard or says it is focusable itself.
     fn focus_target(self) -> Modifier;
 
-    /// Binds an explicit focus requester to this subtree.
+    /// Binds an explicit focus requester to this subtree. Where this node takes no focus itself, the first that does
+    /// below it gets what is requested.
     fn focus_requester(self, requester: FocusRequester) -> Modifier;
 
     /// Applies focus properties to the following focus registration in this chain.
@@ -1442,6 +1443,7 @@ impl Modifier {
         }
 
         CompostRuntime::with_mut(|runtime| {
+            runtime.ensure_current_requester_has_target();
             runtime.set_current_accessibility(
                 has_semantics.then_some(accessibility),
                 action_handler,
