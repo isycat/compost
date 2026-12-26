@@ -1912,6 +1912,10 @@ impl ComponentTree {
             let node = node_ref.get();
 
             let interaction = node.interaction();
+            // Such a node only watches the focus below it, and is told as one that does.
+            if interaction.focus_registration.is_some_and(|it| it.implied) {
+                continue;
+            }
             let changed = notification
                 .changed
                 .then_some(&interaction.focus_changed_handlers);
@@ -1945,7 +1949,7 @@ impl ComponentTree {
         while let Some(node_ref) = next.and_then(|id| self.tree.get(id)) {
             let node = node_ref.get();
             let interaction = node.interaction();
-            if let Some(registration) = interaction.focus_registration {
+            if let Some(registration) = interaction.focus_registration.filter(|it| !it.implied) {
                 state = self.focus_owner.state_of(registration.id);
             } else if !interaction.focus_changed_handlers.is_empty()
                 || !interaction.focus_event_handlers.is_empty()
