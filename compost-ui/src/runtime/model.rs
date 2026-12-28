@@ -128,7 +128,8 @@ pub trait ModelInit: 'static {
 /// data the UI reads in `State` fields, which invalidate their readers, and
 /// keep other data in ordinary fields changed by `&mut self` methods. Like
 /// [`State`], the handle works on every thread and is `Send` and `Sync` when
-/// `T: Send`. Asynchronous model operations take the handle, for example
+/// `T: Send`. Late access behaves as it does for [`State`].
+/// Asynchronous model operations take the handle, for example
 /// `async fn load(model: Model<Self>)`, and access the value between awaits.
 pub struct Model<T: 'static>(State<T>);
 

@@ -570,6 +570,7 @@ remote service has already accepted.
 | One task per mounted call | `LaunchedEffect(Unit)` | `launch_once(async move { ... })` |
 | Cancel and restart | `LaunchedEffect(query, filter)` | `launch((query, filter), future)` with owned keys |
 | Cleanup on removal | `DisposableEffect` with `onDispose` | Own a registration guard with `Drop` in remembered state. Check `State::is_alive` before accessing other state during teardown. |
+| Background thread that may outlive the window | A late read or write of `MutableState` is harmless | A late write is dropped. Read with `State::try_get` or `try_with`, which return `None` once the state is gone. |
 | Work owned by a feature | ViewModel and coroutine scope | `ModelInit`, `ModelStore` and an owned `Task`. Dropping a task cancels it. |
 | Restore after restart | `rememberSaveable` or saved state | Define what to serialize and restore through the application's persistence layer. `remember` alone supplies no process persistence. |
 

@@ -38,6 +38,7 @@ smallbox.workspace = true
 smallvec.workspace = true
 compost-macros.workspace = true
 tracing.workspace = true
+typeid.workspace = true
 uuid = { workspace = true, features = ["v4", "js"] }
 wgpu.workspace = true
 

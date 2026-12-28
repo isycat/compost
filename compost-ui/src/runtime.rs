@@ -1704,9 +1704,21 @@ pub(crate) fn take_layout_structure_changes() -> StructureReconcileResult {
 ///
 /// The same methods work on every thread. When `T: Send` the handle is `Send`
 /// and `Sync`; another thread's access waits for the owning UI session's next
-/// frame boundary, so a frame never observes a write midway. Access rejects
-/// stale handles and handles of a closed session. A background state callback
-/// runs in the caller's session. UI invalidations are delivered to the owner.
+/// frame boundary, so a frame never observes a write midway. A background state
+/// callback runs in the caller's session. UI invalidations are delivered to the
+/// owner.
+///
+/// A value is dropped when its component leaves the tree or its session closes,
+/// which another thread cannot foresee. A late write is therefore harmless: the
+/// setters drop the new value, and a callback given to `with` or `with_mut`
+/// that returns nothing is not run. A callback that returns something, and
+/// `get`, need the value and panic without it. Where the state may be gone, use
+/// [`State::try_with`], [`State::try_with_mut`] or [`State::try_get`], which
+/// return `None` instead. Checking [`State::is_alive`] first is not enough,
+/// because the state may go right after the check.
+///
+/// On the UI thread of a session that is still open, access to a state whose
+/// component has left the tree is a mistake in the program and panics.
 pub struct State<T> {
     session: u128,
     slot: SlotHandle,
@@ -1785,10 +1797,26 @@ where
         }
     }
 
+    /// Runs `access` unless the state has gone without this thread's doing.
+    fn unless_gone<R>(&self, access: impl FnOnce(StateAccess<'_>) -> R) -> Option<R> {
+        self.in_session(|state| (!state.foreign || self.is_current(state)).then(|| access(state)))
+            .flatten()
+    }
+
     #[track_caller]
     fn in_live_session<R>(&self, access: impl FnOnce(StateAccess<'_>) -> R) -> R {
-        self.in_session(access)
-            .unwrap_or_else(|| panic!("state belongs to a closed runtime session"))
+        self.unless_gone(access)
+            .or_else(nothing)
+            .unwrap_or_else(|| panic!("the state is gone; `try_with` and `try_get` allow for that"))
+    }
+
+    fn is_current(&self, access: StateAccess<'_>) -> bool {
+        let table = access.globals.slot_table.borrow();
+        table.entries.get(self.slot).is_some_and(|entry| {
+            entry.alive
+                && entry.generation == self.generation
+                && entry.key.type_id == TypeId::of::<T>()
+        })
     }
 
     /// Returns whether this handle still refers to a live state slot.
@@ -1796,15 +1824,8 @@ where
     /// Remembered state expires when its component leaves the tree; model
     /// state expires when its model closes.
     pub fn is_alive(&self) -> bool {
-        self.in_session(|access| {
-            let table = access.globals.slot_table.borrow();
-            table.entries.get(self.slot).is_some_and(|entry| {
-                entry.alive
-                    && entry.generation == self.generation
-                    && entry.key.type_id == TypeId::of::<T>()
-            })
-        })
-        .unwrap_or(false)
+        self.in_session(|access| self.is_current(access))
+            .unwrap_or(false)
     }
 
     #[track_caller]
@@ -1836,48 +1857,82 @@ where
     /// Execute a closure with a shared reference to the stored value.
     #[track_caller]
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
-        let key = StateReadDependencyKey {
+        self.track_parent_read();
+        self.in_live_session(|access| self.read_in_session(access, f))
+    }
+
+    /// [`State::with`] where the state may be gone: `None` then.
+    #[track_caller]
+    pub fn try_with<R>(&self, f: impl FnOnce(&T) -> R) -> Option<R> {
+        self.track_parent_read();
+        self.in_session(|access| {
+            self.is_current(access)
+                .then(|| self.read_in_session(access, f))
+        })
+        .flatten()
+    }
+
+    fn dependency_key(&self) -> StateReadDependencyKey {
+        StateReadDependencyKey {
             session: self.session,
             slot: self.slot,
             generation: self.generation,
-        };
+        }
+    }
+
+    /// Lets an owned dialog follow what it reads of the session that opened it.
+    fn track_parent_read(&self) {
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         if crate::session::current_session_identity() != Some(self.session)
             && crate::owned_dialog::desktop::parent_session() == Some(self.session)
         {
-            track_state_read_dependency(key);
+            track_state_read_dependency(self.dependency_key());
         }
-        self.in_live_session(|access| {
-            if !access.foreign {
-                track_state_read_dependency(key);
-            }
-            let (value, guard) = borrow_state::<T>(access, self, false);
-            // SAFETY: the guard holds a shared borrow count on this stable boxed
-            // value. Removal marks the slot dead but defers its destruction until
-            // this guard exits; mutable access is rejected while readers exist.
-            let result = unsafe { f(value.as_ref()) };
-            drop(guard);
-            result
-        })
+    }
+
+    fn read_in_session<R>(&self, access: StateAccess<'_>, f: impl FnOnce(&T) -> R) -> R {
+        if !access.foreign {
+            track_state_read_dependency(self.dependency_key());
+        }
+        let (value, guard) = borrow_state::<T>(access, self, false);
+        // SAFETY: the guard holds a shared borrow count on this stable boxed
+        // value. Removal marks the slot dead but defers its destruction until
+        // this guard exits; mutable access is rejected while readers exist.
+        let result = unsafe { f(value.as_ref()) };
+        drop(guard);
+        result
     }
 
     /// Execute a closure with a mutable reference to the stored value.
     #[track_caller]
     pub fn with_mut<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        self.in_live_session(|access| {
-            let (mut value, guard) = borrow_state::<T>(access, self, true);
-            // SAFETY: the guard exclusively reserves this stable value, releases
-            // the table borrow before user code, and defers removal until it exits.
-            let result = unsafe { f(value.as_mut()) };
-            let alive = guard.release();
-            if alive {
-                access.publish(self.session, self.slot, self.generation);
-            }
-            result
+        self.in_live_session(|access| self.write_in_session(access, f))
+    }
+
+    /// [`State::with_mut`] where the state may be gone: `None` then.
+    #[track_caller]
+    pub fn try_with_mut<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+        self.in_session(|access| {
+            self.is_current(access)
+                .then(|| self.write_in_session(access, f))
         })
+        .flatten()
+    }
+
+    fn write_in_session<R>(&self, access: StateAccess<'_>, f: impl FnOnce(&mut T) -> R) -> R {
+        let (mut value, guard) = borrow_state::<T>(access, self, true);
+        // SAFETY: the guard exclusively reserves this stable value, releases
+        // the table borrow before user code, and defers removal until it exits.
+        let result = unsafe { f(value.as_mut()) };
+        let alive = guard.release();
+        if alive {
+            access.publish(self.session, self.slot, self.generation);
+        }
+        result
     }
 
     /// Returns a clone of the value.
+    #[track_caller]
     pub fn get(&self) -> T
     where
         T: Clone,
@@ -1885,16 +1940,27 @@ where
         self.with(Clone::clone)
     }
 
+    /// Returns a clone of the value, or `None` where the state is gone.
+    #[track_caller]
+    pub fn try_get(&self) -> Option<T>
+    where
+        T: Clone,
+    {
+        self.try_with(Clone::clone)
+    }
+
     /// Replaces the value and invalidates readers only when it differs.
     ///
     /// The comparison does not subscribe the caller to the state. This permits
-    /// publishing derived geometry without making its publisher a reader.
+    /// publishing derived geometry without making its publisher a reader. Returns
+    /// whether the value was replaced.
     #[track_caller]
     pub fn set_if_changed(&self, value: T) -> bool
     where
         T: PartialEq,
     {
-        self.in_live_session(|access| self.set_if_changed_in_session(access, value))
+        self.unless_gone(|access| self.set_if_changed_in_session(access, value))
+            .unwrap_or(false)
     }
 
     fn set_if_changed_in_session(&self, access: StateAccess<'_>, value: T) -> bool
@@ -1962,7 +2028,7 @@ where
     /// invalidations together.
     ///
     /// Every handle is validated before any value is changed. If validation
-    /// fails, the batch leaves all states untouched.
+    /// fails, or one of the states is gone, the batch leaves all states untouched.
     #[track_caller]
     pub fn set_many(updates: impl IntoIterator<Item = (Self, T)>) {
         let updates = updates.into_iter().collect::<Vec<_>>();
@@ -1970,7 +2036,14 @@ where
             return;
         };
         let first = *first;
-        first.in_live_session(|access| Self::set_many_in_session(access, first.session, updates));
+        first.in_session(|access| {
+            let gone = |(state, _): &(Self, T)| {
+                state.session == first.session && !state.is_current(access)
+            };
+            if !access.foreign || !updates.iter().any(gone) {
+                Self::set_many_in_session(access, first.session, updates);
+            }
+        });
     }
 
     #[track_caller]
@@ -2035,6 +2108,14 @@ where
         }
         drop(discarded);
     }
+}
+
+/// What a callback that returns nothing gives back without being run.
+fn nothing<R>() -> Option<R> {
+    (typeid::of::<R>() == TypeId::of::<()>()).then(|| {
+        // SAFETY: `R` is `()`, which has no lifetime that its type id leaves out.
+        unsafe { std::mem::transmute_copy::<(), R>(&()) }
+    })
 }
 
 fn publish_state_write(slot: SlotHandle, generation: u64) {
@@ -4564,6 +4645,68 @@ mod tests {
             flush_until(|| worker.is_finished());
             assert!(!worker.join().expect("worker"));
         });
+    }
+
+    #[test]
+    fn off_thread_writes_to_expired_state_are_dropped() {
+        let session = crate::RuntimeSession::new();
+        session.run(|| {
+            let state = with_test_component_scope(829, || remember(|| 4usize));
+            reset_slots();
+            let replacement = with_test_component_scope(829, || remember(|| 5usize));
+            let worker = std::thread::spawn(move || {
+                state.set(9);
+                state.with_mut(|value| *value = 9);
+                State::set_many([(replacement, 8), (state, 9)]);
+                (state.set_if_changed(9), state.try_get())
+            });
+            flush_until(|| worker.is_finished());
+            assert_eq!(worker.join().expect("worker"), (false, None));
+            assert_eq!(replacement.get(), 5);
+        });
+    }
+
+    thread_local! {
+        static PAGE_STATE: Cell<Option<State<u32>>> = const { Cell::new(None) };
+    }
+
+    #[compost]
+    fn page_with_state() {
+        let count = remember(|| 0_u32);
+        count.with(|_| ());
+        PAGE_STATE.set(Some(count));
+        crate::layout::layout(crate::layout::Stack);
+    }
+
+    fn after_the_window_closed(act: fn(State<u32>)) {
+        let mut session = crate::testing::UiTest::new().content(page_with_state);
+        session.frames(2);
+        let count = PAGE_STATE.take().expect("the page remembered its state");
+        let (closes, closed) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            closed.recv().expect("the window closes");
+            act(count);
+        });
+        drop(session);
+        assert!(!count.is_alive());
+        closes.send(()).expect("the worker waits");
+        worker.join().expect("a late access is harmless");
+        act(count);
+    }
+
+    #[test]
+    fn a_background_write_after_the_window_closed_is_harmless() {
+        after_the_window_closed(|count| count.with_mut(|count| *count = 1));
+        after_the_window_closed(|count| count.set(1));
+        after_the_window_closed(|count| assert!(!count.set_if_changed(1)));
+        after_the_window_closed(|count| State::set_many([(count, 1)]));
+        after_the_window_closed(|count| assert_eq!(count.try_with_mut(|count| *count), None));
+    }
+
+    #[test]
+    fn a_background_read_after_the_window_closed_can_be_told_so() {
+        after_the_window_closed(|count| assert_eq!(count.try_get(), None));
+        after_the_window_closed(|count| count.with(|_| panic!("there is nothing to read")));
     }
 
     #[test]
