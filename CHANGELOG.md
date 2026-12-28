@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-28
+
+### 0.3.2 of compost-ui
+
+- A background thread that writes a state after its window closed, or after the component that remembers it left, no longer panics. `set`, `set_if_changed` and `set_many` drop the value then, and `with` and `with_mut` do not run a callback that returns nothing.
+- `State::try_get`, `State::try_with` and `State::try_with_mut` return `None` once the state is gone. Use them where a background thread reads a state that may be gone, as `get` still panics there.
+
 ## 2026-12-26
 
 ### 0.3.1 of compost-ui, compost-ui-components and compost-ui-foundation

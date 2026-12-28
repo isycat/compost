@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.3.2] - 2026-12-28
+
+- A background thread that writes a state after its window closed, or after the component that remembers it left, no longer panics. `set`, `set_if_changed` and `set_many` drop the value then, and `with` and `with_mut` do not run a callback that returns nothing.
+- `State::try_get`, `State::try_with` and `State::try_with_mut` return `None` once the state is gone. Use them where a background thread reads a state that may be gone, as `get` still panics there.
+
+[v0.3.2]: https://github.com/isycat/compost/releases/tag/compost-ui-v0.3.2
+
 ## [v0.3.1] - 2026-12-26
 
 - A gesture or `launch` that ends with its component or window can still use their state as it is dropped. Before, that panicked with "State points to freed slot".
