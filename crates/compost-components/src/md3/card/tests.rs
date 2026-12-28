@@ -309,7 +309,7 @@ fn check_cards() {
     renderer.frames(90);
     let dragged = renderer.pixel(380, 160);
     assert!(
-        dragged[0].abs_diff(236) <= 1 && dragged[1].abs_diff(236) <= 1 && dragged[2] == 255,
+        dragged[0].abs_diff(214) <= 1 && dragged[1].abs_diff(214) <= 1 && dragged[2] == 255,
         "dragged={dragged:?}"
     );
     config.with_mut(|config| config.enabled = false);
@@ -377,9 +377,9 @@ fn check_cards() {
     renderer.frames(90);
     let covered_feedback = renderer.pixel(380, 160);
     assert!(
-        covered_feedback[0].abs_diff(236) <= 1
+        covered_feedback[0].abs_diff(214) <= 1
             && covered_feedback[1] == 0
-            && covered_feedback[2].abs_diff(111) <= 1,
+            && covered_feedback[2].abs_diff(41) <= 1,
         "drag feedback must cover opaque content: {covered_feedback:?}"
     );
     interaction.with_mut(|state| state.set_dragged(false));

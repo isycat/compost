@@ -23,7 +23,7 @@ use compost_ui::{
 
 use crate::res::{I18N, material_spec as assets};
 
-use super::{gap, srgb, type_style};
+use super::{gap, srgb, text_fields::container_bounds, type_style};
 
 #[compost]
 pub(super) fn labeling() {
@@ -260,11 +260,12 @@ fn editable_field(x: f64, y: f64, width: f64, label: String, initial: String, sc
         .padding(Dp(16.0 * scale))
         .border_width(Dp(scale))
         .focus_border_width(Dp(3.0 * scale))
-        .modifier(
+        .modifier(container_bounds(
             Modifier::new()
                 .offset(Dp(x * scale), Dp(y * scale))
                 .size(Dp(width * scale), Dp(56.0 * scale)),
-        );
+            true,
+        ));
 }
 
 #[compost]
@@ -296,11 +297,12 @@ fn password_diagram(scale: f64) {
         .padding(Dp(16.0 * scale))
         .border_width(Dp(scale))
         .focus_border_width(Dp(3.0 * scale))
-        .modifier(
+        .modifier(container_bounds(
             Modifier::new()
                 .offset(Dp(26.5 * scale), Dp(122.0 * scale))
                 .size(Dp(327.0 * scale), Dp(56.0 * scale)),
-        )
+            true,
+        ))
         .trailing_icon(move || {
             icon_button()
                 .standard()
@@ -377,7 +379,10 @@ fn dropdown_field(scale: f64) {
                         .padding(Dp(16.0 * scale))
                         .border_width(Dp(scale))
                         .focus_border_width(Dp(3.0 * scale))
-                        .modifier(Modifier::new().size(Dp(327.0 * scale), Dp(56.0 * scale)))
+                        .modifier(container_bounds(
+                            Modifier::new().size(Dp(327.0 * scale), Dp(56.0 * scale)),
+                            true,
+                        ))
                         .trailing_icon(move || {
                             icon_button()
                                 .standard()
@@ -604,7 +609,7 @@ fn required_diagram(scale: f64) {
     rectangle(330.0, 0.0, 8.0, 300.0, scheme.outline_variant, scale);
     rectangle(338.0, 0.0, 338.0, 300.0, scheme.surface, scale);
     reference_photo(6, 362.0, 0.0, 314.0, 83.0, scale);
-    labeled_field(5, 362.0, 107.5, 327.0, scale);
+    labeled_field(5, 362.0, 107.0, 327.0, scale);
     editable_field(
         362.0,
         203.5,
@@ -676,11 +681,12 @@ fn labeled_field(kind: usize, x: f64, y: f64, width: f64, scale: f64) {
         .border_width(Dp(scale))
         .focus_border_width(Dp(3.0 * scale))
         .is_error(kind == 2)
-        .modifier(
+        .modifier(container_bounds(
             Modifier::new()
                 .offset(Dp(x * scale), Dp(y * scale))
                 .size(Dp(width * scale), Dp(56.0 * scale)),
-        )
+            kind >= 2,
+        ))
         .on_change(move |next: String| {
             count.set(next.chars().count());
             next

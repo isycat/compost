@@ -2231,7 +2231,7 @@ impl ComponentTree {
                     metadata.computed_data?,
                     final_position?,
                     metadata.local_to_window.unwrap_or_default(),
-                    metadata.input_transforms.as_deref(),
+                    metadata,
                 )
             });
             if let Some((own, overrides)) = hovered {
@@ -3841,22 +3841,43 @@ fn bounds_hit_path(
             base_abs_pos,
             position,
             transform,
-            metadata.input_transforms.as_deref(),
-            |local| bounds.contains(local),
+            metadata,
+            |local, size| {
+                crate::FloatRect::from_position_size(PxPosition::ZERO, size).contains(local)
+            },
         )
         || bounds.contains(transform.inverse_point(position)) && has_pointer_handler;
     node_handles_hover.then_some(node_id)
 }
 
+/// Where a modifier inside `count` layout modifiers hears the pointer, if that sticks out of the node: a required size
+/// may be larger than what is around it leaves, and is pressed where it is drawn. A clip ends it at the node.
+fn overflowing_reach(metadata: &ComponentNodeMetaData, count: usize) -> Option<DrawLayoutBounds> {
+    let bounds = metadata.draw_layout.bounds_inside(count)?;
+    let size = metadata.computed_data?;
+    let (at, end) = (
+        bounds.position,
+        bounds.position
+            + PxPosition::from_f32_xy(bounds.size.width.to_f32(), bounds.size.height.to_f32()),
+    );
+    let sticks_out =
+        at.x < 0.0 || at.y < 0.0 || end.x > size.width.to_f32() || end.y > size.height.to_f32();
+    (sticks_out && !metadata.clips_children).then_some(bounds)
+}
+
+/// Whether `reaches` holds for a modifier that hears the pointer, given the point within it and its size.
 fn node_handles_pointer_at_position(
     node: &crate::component_tree::ComponentNode,
     base_abs_pos: PxPosition,
     position: PxPosition,
     transform: crate::LocalToWindow,
-    transforms: Option<&node::InputTransforms>,
-    mut reaches: impl FnMut(PxPosition) -> bool,
+    metadata: &ComponentNodeMetaData,
+    mut reaches: impl FnMut(PxPosition, PxSize) -> bool,
 ) -> bool {
+    let transforms = metadata.input_transforms.as_deref();
+    let own_size = metadata.computed_data.unwrap_or(ComputedData::ZERO);
     let mut current_abs_pos = base_abs_pos;
+    let mut layouts = 0;
     for (index, action) in node.modifier.ordered_actions().into_iter().enumerate() {
         if let Some(transform) = transforms.and_then(|transforms| transforms.get(index)) {
             current_abs_pos = transform.translation();
@@ -3877,9 +3898,17 @@ fn node_handles_pointer_at_position(
             | OrderedModifierAction::PointerPreviewInput(_)
             | OrderedModifierAction::PointerInput(_)
             | OrderedModifierAction::PointerFinalInput(_) => {
-                if reaches(transform.at(current_abs_pos).inverse_point(position)) {
+                let local = transform.at(current_abs_pos).inverse_point(position);
+                let reached = match overflowing_reach(metadata, layouts) {
+                    Some(bounds) => reaches(local - bounds.position, bounds.size.into()),
+                    None => reaches(local, own_size.into()),
+                };
+                if reached {
                     return true;
                 }
+            }
+            OrderedModifierAction::Layout | OrderedModifierAction::PointerCoordinatesLayout => {
+                layouts += 1;
             }
             _ => {}
         }
@@ -3893,8 +3922,10 @@ fn resolve_node_hover_cursor_icon(
     size: ComputedData,
     position: PxPosition,
     transform: crate::LocalToWindow,
-    transforms: Option<&node::InputTransforms>,
+    metadata: &ComponentNodeMetaData,
 ) -> Option<(winit::window::CursorIcon, bool)> {
+    let transforms = metadata.input_transforms.as_deref();
+    let mut layouts = 0;
     let mut current_abs_pos = base_abs_pos;
     let size = PxSize::new(size.width, size.height);
     let mut resolved = None;
@@ -3915,13 +3946,20 @@ fn resolve_node_hover_cursor_icon(
             }
             OrderedModifierAction::Cursor(cursor) => {
                 let local = transform.at(current_abs_pos).inverse_point(position);
-                if crate::FloatRect::from_position_size(PxPosition::ZERO, size).contains(local) {
+                let (at, size) = overflowing_reach(metadata, layouts)
+                    .map_or((PxPosition::ZERO, size), |bounds| {
+                        (bounds.position, bounds.size.into())
+                    });
+                if crate::FloatRect::from_position_size(at, size).contains(local) {
                     let overrides = cursor.overrides_descendants();
                     resolved = Some((cursor.cursor_icon(), overrides));
                     if overrides {
                         break;
                     }
                 }
+            }
+            OrderedModifierAction::Layout | OrderedModifierAction::PointerCoordinatesLayout => {
+                layouts += 1;
             }
             _ => {}
         }
@@ -4097,8 +4135,14 @@ fn dispatch_pointer_modifiers_for_node_pass(
         {
             current_abs_pos = transform.translation();
         }
+        let overflow = (dispatch_ctx.metadatas.get(&node_id))
+            .and_then(|metadata| overflowing_reach(metadata, layout_index));
+        let (pointer_offset_here, pointer_size_here) = match overflow {
+            Some(bounds) => (bounds.position, Some(bounds.size)),
+            None => (pointer_offset, pointer_size),
+        };
         let pointer_origin =
-            current_abs_pos + plan.context.local_to_window.map_vector(pointer_offset);
+            current_abs_pos + plan.context.local_to_window.map_vector(pointer_offset_here);
         match action {
             OrderedModifierAction::Layout | OrderedModifierAction::PointerCoordinatesLayout => {
                 if let Some(bounds) = layout_layers.get(layout_index).copied().flatten() {
@@ -4129,12 +4173,12 @@ fn dispatch_pointer_modifiers_for_node_pass(
                     node_id,
                     pass,
                     pointer_origin,
-                    pointer_size,
+                    pointer_size_here,
                     modifier,
                 );
             }
             OrderedModifierAction::PointerInput(modifier) if pass == PointerEventPass::Main => {
-                main_handlers.push((pointer_origin, pointer_size, modifier));
+                main_handlers.push((pointer_origin, pointer_size_here, modifier));
             }
             OrderedModifierAction::PointerFinalInput(modifier)
                 if pass == PointerEventPass::Final =>
@@ -4144,7 +4188,7 @@ fn dispatch_pointer_modifiers_for_node_pass(
                     node_id,
                     pass,
                     pointer_origin,
-                    pointer_size,
+                    pointer_size_here,
                     modifier,
                 );
             }
@@ -5372,9 +5416,13 @@ fn popup_position(
     anchor_metadata.abs_position?;
     let prepared = anchor_metadata.prepared_layout?;
     let size = metadatas.get(&popup)?.computed_data?;
+    // The anchor as its children see it, so a popup stands clear of its padding.
+    let content = anchor_metadata.draw_layout.content_bounds();
     let anchor = crate::LayoutCoordinates {
-        local_size: prepared.size,
-        local_to_window: prepared.local_to_window,
+        local_size: content.map_or(prepared.size, |content| content.size.into()),
+        local_to_window: content.map_or(prepared.local_to_window, |content| {
+            prepared.local_to_window.with_local_origin(content.position)
+        }),
         clip: anchor_metadata.event_clip_bounds,
         parent: None,
     };

@@ -676,12 +676,13 @@ impl FrameScene {
                     .children
                     .update_output(child, self.output(child).as_ref());
             }
-            branch.culled = fully_clipped(node.get().role, metadata.get(&node_id), viewport_rect);
-            if branch.draw.is_some()
-                || branch.clip.is_some()
-                || branch.rotation.is_some()
-                || branch.culled
-            {
+            let shows_itself =
+                branch.draw.is_some() || branch.clip.is_some() || branch.rotation.is_some();
+            let hidden = fully_clipped(node.get().role, metadata.get(&node_id), viewport_rect);
+            // A branch that only passes its children on isn't told when a clip above it opens, so
+            // whether they show is left to them.
+            branch.culled = shows_itself && hidden;
+            if shows_itself || hidden {
                 self.geometry_consumers.insert(node_id);
             } else {
                 self.geometry_consumers.remove(&node_id);
@@ -1300,6 +1301,61 @@ mod tests {
             viewport,
         );
         assert_eq!(drawing(&reevaluated), [(2, zero)]);
+    }
+
+    #[test]
+    fn content_of_a_wrapper_shows_when_a_clip_above_it_opens() {
+        let session = RuntimeSession::new();
+        let _runtime_scope = session.enter();
+        let mut tree = ComponentTree::new();
+        let root = tree.add_node(ComponentNode::new("root", NodeRole::Layout));
+        let clip = tree.add_node(ComponentNode::new("clip", NodeRole::Layout));
+        let wrapper = tree.add_node(ComponentNode::new("wrapper", NodeRole::Layout));
+        let icon = tree.add_node(ComponentNode::new("icon", NodeRole::Layout));
+
+        let zero = PxPosition::ZERO;
+        for (id, height) in [(root, 24), (clip, 0), (wrapper, 24), (icon, 24)] {
+            let metadata = tree.metadatas.entry_or_default(id);
+            metadata.computed_data = Some(ComputedData {
+                width: Px(24),
+                height: Px(height),
+            });
+            metadata.rel_position = Some(zero);
+        }
+        tree.metadatas.entry_or_default(clip).clips_children = true;
+        tree.metadatas
+            .entry_or_default(icon)
+            .fragment
+            .push_draw_command(Marker(1));
+        let viewport = PxSize::new(Px(100), Px(100));
+        let mut scene = FrameScene::default();
+        populate_layout_metadata(root, &tree.tree, &mut tree.metadatas);
+        let (closed, _) = scene.update(
+            root,
+            &tree.tree,
+            &tree.metadatas,
+            &root.descendants(&tree.tree).collect(),
+            &HashSet::default(),
+            viewport,
+        );
+        assert!(drawing(&closed).is_empty());
+
+        tree.metadatas.geometry_changed.clear();
+        tree.metadatas.entry_or_default(clip).computed_data = Some(ComputedData {
+            width: Px(24),
+            height: Px(24),
+        });
+        tree.metadatas.geometry_dirty.insert(clip);
+        populate_layout_metadata(root, &tree.tree, &mut tree.metadatas);
+        let (open, _) = scene.update(
+            root,
+            &tree.tree,
+            &tree.metadatas,
+            &HashSet::default(),
+            &HashSet::default(),
+            viewport,
+        );
+        assert_eq!(drawing(&open), [(1, zero)]);
     }
 
     #[test]

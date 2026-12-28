@@ -386,7 +386,7 @@ fn check_group_metrics() {
                     .1
                     .bounds()
                     .unwrap();
-                assert_eq!(last.x1, (width * scale).floor());
+                assert_eq!(last.x1, (width * scale).round());
                 assert_eq!(first.y0, last.y0);
                 assert_eq!(first.y1, last.y1);
             }

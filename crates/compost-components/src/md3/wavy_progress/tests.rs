@@ -252,13 +252,8 @@ fn reference_wave_coverage(image: &[u8]) {
                 }
             }
             let expected = covered as f64 / 64.0;
-            let srgb = f64::from(pixel(image, x + 30, y + 30)[0]) / 255.0;
-            let linear = if srgb <= 0.04045 {
-                srgb / 12.92
-            } else {
-                ((srgb + 0.055) / 1.055).powf(2.4)
-            };
-            error += ((1.0 - linear) - expected).abs();
+            let paper = f64::from(pixel(image, x + 30, y + 30)[0]) / 255.0;
+            error += ((1.0 - paper) - expected).abs();
             total += expected;
         }
     }
@@ -339,7 +334,7 @@ fn check_pixels_and_motion() {
     });
     renderer.frames(2);
     assert!(
-        pixel_near(&pixel(&renderer.read_pixels(), 300, 37), &[255, 188, 188],),
+        pixel_near(&pixel(&renderer.read_pixels(), 300, 37), &[255, 128, 128],),
         "overlapping empty segments must not paint the track repeatedly"
     );
     settings.with_mut(|settings| {
@@ -634,12 +629,12 @@ fn check_circular_pixels_and_motion() {
     renderer.frames(2);
     let flat = renderer.read_pixels();
     assert!(
-        pixel_near(&pixel(&flat, 99, 66), &[188, 188, 188]),
+        pixel_near(&pixel(&flat, 99, 66), &[128, 128, 128]),
         "half-alpha stroke"
     );
     assert!(
         flat.chunks_exact(4)
-            .all(|p| p[0] >= 187 && p[1] >= 187 && p[2] >= 187),
+            .all(|p| p[0] >= 127 && p[1] >= 127 && p[2] >= 127),
         "tile boundaries and joined segments must blend once"
     );
     settings.with_mut(|s| s.offset = Dp(20.5));
@@ -648,7 +643,7 @@ fn check_circular_pixels_and_motion() {
     assert!(
         fractional
             .chunks_exact(4)
-            .all(|p| p[0] >= 187 && p[1] >= 187 && p[2] >= 187),
+            .all(|p| p[0] >= 127 && p[1] >= 127 && p[2] >= 127),
         "fractional tile edges retain uniform alpha"
     );
     settings.with_mut(|s| s.offset = Dp(20.0));

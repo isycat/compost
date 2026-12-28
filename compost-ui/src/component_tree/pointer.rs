@@ -361,6 +361,7 @@ impl PointerIndex {
                     .outward()
             });
             let mut position = context.base_abs_pos;
+            let mut layouts = 0;
             for (index, action) in plan.modifier.ordered_actions().into_iter().enumerate() {
                 if let Some(transform) = context
                     .input_transforms
@@ -385,13 +386,19 @@ impl PointerIndex {
                     | OrderedModifierAction::PointerPreviewInput(_)
                     | OrderedModifierAction::PointerInput(_)
                     | OrderedModifierAction::PointerFinalInput(_) => {
+                        let (at, size) = super::overflowing_reach(metadata, layouts)
+                            .map_or((PxPosition::ZERO, size), |bounds| {
+                                (bounds.position, bounds.size.into())
+                            });
                         let rect = context
                             .local_to_window
                             .at(position)
-                            .map_rect(crate::FloatRect::from_position_size(PxPosition::ZERO, size))
+                            .map_rect(crate::FloatRect::from_position_size(at, size))
                             .outward();
                         bounds = Some(bounds.map_or(rect, |bounds| bounds.union(&rect)));
                     }
+                    OrderedModifierAction::Layout
+                    | OrderedModifierAction::PointerCoordinatesLayout => layouts += 1,
                     _ => {}
                 }
             }
@@ -620,8 +627,8 @@ impl PointerIndex {
             metadata.base_abs_position?,
             position,
             transform,
-            metadata.input_transforms.as_deref(),
-            |local| {
+            metadata,
+            |local, size| {
                 let distance = touch_distance(size, local);
                 nearest = match (nearest, distance) {
                     (Some(a), Some(b)) => Some(a.min(b)),

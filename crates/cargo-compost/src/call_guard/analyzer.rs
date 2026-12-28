@@ -1434,7 +1434,7 @@ impl<'db> CallAnalyzer<'db> {
             | "compost_components::md3::lazy_staggered_grid::LazyVerticalStaggeredGridBuilder"
             | "compost_components::md3::lazy_staggered_grid::LazyHorizontalStaggeredGridBuilder" => {
                 match method {
-                    "item" | "sticky_header" => Some(0),
+                    "item" | "sticky_header" | "whole_line_item" => Some(0),
                     "item_with_key"
                     | "items"
                     | "items_from_iter"
@@ -2288,7 +2288,7 @@ pub fn root(value: usize) {
     tab().title(|| child());
     button_groups().child(|| child(), |_| {});
     lazy_column().item(child).items(2, |_| child()).items_from_iter(vec![1, 2], |_, _| child());
-    lazy_vertical_grid().columns(GridCells::fixed(2)).items_with_key(2, |index| index, |_| child());
+    lazy_vertical_grid().columns(GridCells::fixed(2)).whole_line_item(|| child()).items_with_key(2, |index| index, |_| child());
     lazy_column().items_with_key(2, |index| { child(); index }, |_| {});
     button_groups().child(|| {}, |_| { child(); });
     });

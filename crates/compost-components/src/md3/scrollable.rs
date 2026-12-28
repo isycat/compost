@@ -981,6 +981,21 @@ pub(crate) fn apply_scroll_modifier(
         vertical,
         horizontal,
         moves_content,
+        clips_content: moves_content,
+    })
+}
+
+/// Scrolls vertically and leaves it to the caller to clip what scrolls.
+pub(crate) fn vertical_scroll_unclipped(
+    base: Modifier,
+    controller: State<ScrollableController>,
+) -> Modifier {
+    base.push_build(ScrollBuild {
+        controller,
+        vertical: true,
+        horizontal: false,
+        moves_content: true,
+        clips_content: false,
     })
 }
 
@@ -989,6 +1004,7 @@ struct ScrollBuild {
     vertical: bool,
     horizontal: bool,
     moves_content: bool,
+    clips_content: bool,
 }
 
 impl BuildModifierNode for ScrollBuild {
@@ -998,6 +1014,7 @@ impl BuildModifierNode for ScrollBuild {
             vertical,
             horizontal,
             moves_content,
+            clips_content,
         } = *self;
         synchronize_scroll_density(controller);
 
@@ -1034,7 +1051,7 @@ impl BuildModifierNode for ScrollBuild {
         });
         let modifier =
             apply_scrollable_focus_reveal_modifier(modifier, controller, vertical, horizontal);
-        let clipped = if moves_content {
+        let clipped = if clips_content {
             modifier.clip_to_bounds()
         } else {
             modifier

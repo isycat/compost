@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.3.3] - 2026-12-28
+
+- What a required size makes larger than the place around it hears the pointer all over it, as in Compose. Before, it was only pressed within that place. A clip on the node still ends it there.
+- A popup stands by its anchor within the anchor's own padding, as in Compose. Before, it stood outside that.
+- What lies in a plain wrapper shows once a clip above it opens. Before, it could stay out of sight, as an action of a floating menu that opened again did.
+
+[v0.3.3]: https://github.com/isycat/compost/releases/tag/compost-ui-v0.3.3
+
 ## [v0.3.2] - 2026-12-28
 
 - A background thread that writes a state after its window closed, or after the component that remembers it left, no longer panics. `set`, `set_if_changed` and `set_many` drop the value then, and `with` and `with_mut` do not run a callback that returns nothing.

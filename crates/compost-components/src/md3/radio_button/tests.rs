@@ -291,7 +291,7 @@ fn check_radios() {
     assert_eq!(bounds.x1 - bounds.x0, 72.0);
     assert_eq!(bounds.y1 - bounds.y0, 72.0);
     let disabled_ink = center_pixel(&renderer, &disabled);
-    assert_eq!(disabled_ink, [206, 206, 255, 255]);
+    assert_eq!(disabled_ink, [158, 158, 255, 255]);
     assert!(!action(&mut renderer, beta, Action::Click));
     let point = PxPosition::from_f32_xy(
         ((bounds.x0 + bounds.x1) / 2.0) as f32,

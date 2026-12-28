@@ -430,11 +430,16 @@ mod tests {
                     ::image::open(fixtures.join(format!("kotlin-gpu-{name}-{extent}.png")))
                         .unwrap()
                         .to_rgba8();
-                assert_eq!(
-                    renderer.read_pixels(),
-                    *expected.as_raw(),
-                    "{name} at {extent} px"
-                );
+                // Sampled values that fall between two steps are rounded by the graphics driver.
+                let pixels = renderer.read_pixels();
+                assert_eq!(pixels.len(), expected.as_raw().len());
+                for (index, (actual, expected)) in pixels.iter().zip(expected.as_raw()).enumerate()
+                {
+                    assert!(
+                        actual.abs_diff(*expected) <= 1,
+                        "{name} at {extent} px, byte {index}: {actual} != {expected}"
+                    );
+                }
             }
         }
     }

@@ -1176,7 +1176,7 @@ fn translated_measurement_figures_retain_callouts_and_scale_without_reflow_after
         let outlined = kind == 15;
         let scroll = scroll.get().unwrap();
         scroll.with_mut(|scroll| {
-            scroll.set_scroll_position(PxPosition::from_f32_xy(0.0, -500.0));
+            scroll.set_scroll_position(PxPosition::from_f32_xy(0.0, -540.0));
         });
         renderer.frames(24);
         let label = format!("{} container", measurement_name(outlined, 1, true));
@@ -1194,7 +1194,7 @@ fn translated_measurement_figures_retain_callouts_and_scale_without_reflow_after
             "the actual measurement overlay must be present"
         );
         scroll.with_mut(|scroll| {
-            scroll.set_scroll_position(PxPosition::from_f32_xy(0.0, -532.0));
+            scroll.set_scroll_position(PxPosition::from_f32_xy(0.0, -572.0));
         });
         renderer.frames(6);
         let after = node(&renderer, &label, Role::Group).1.bounds().unwrap();

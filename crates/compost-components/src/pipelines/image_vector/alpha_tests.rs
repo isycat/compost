@@ -89,7 +89,6 @@ fn vector_images_preserve_alpha_when_content_changes() {
         || {
             for (samples, srgb) in [(1, true), (4, false)] {
                 let half = if srgb { 127 } else { 187 };
-                let quarter = if srgb { 191 } else { 225 };
                 let probe = TestProbe::default();
                 let observed = probe.clone();
                 let mut renderer = UiTest::new()
@@ -103,8 +102,9 @@ fn vector_images_preserve_alpha_when_content_changes() {
                 for (x, expected) in [
                     (24, [255_u8, half, half]),
                     (64, [255, half, half]),
-                    (104, [255, half, half]),
-                    (144, [255, quarter, quarter]),
+                    // A layer with an opacity is blended as encoded, whatever the scene is.
+                    (104, [255, 127, 127]),
+                    (144, [255, 191, 191]),
                 ] {
                     let actual: [u8; 3] = initial[(24 * 176 + x) * 4..][..3].try_into().unwrap();
                     assert!(
@@ -165,8 +165,22 @@ fn vector_images_preserve_alpha_when_content_changes() {
                 size.set(8.0);
                 renderer.frames(4);
                 assert_eq!(renderer.read_pixels(), initial);
-                assert!(texture_bytes(&renderer) <= baseline + super::pipeline::ATLAS_CACHE_BYTES);
-                renderer.frames(super::pipeline::RETAINED_FRAMES as u32);
+                // Pooled render targets are let go on their own terms, so only the atlas counts.
+                let resources = renderer.resource_snapshot().unwrap();
+                let atlas_bytes: u64 = resources["allocator"]["allocations"]
+                    .as_array()
+                    .expect("allocation report")
+                    .iter()
+                    .filter(|allocation| allocation["name"] == "image_vector_atlas_page")
+                    .map(|allocation| allocation["bytes"].as_u64().unwrap())
+                    .sum();
+                assert!(atlas_bytes > 0);
+                assert!(atlas_bytes <= super::pipeline::ATLAS_CACHE_BYTES);
+                // Frames that change nothing aren't drawn, and only drawn frames age the atlas.
+                for index in 0..super::pipeline::RETAINED_FRAMES {
+                    observed.get().inverted.unwrap().set(index % 2 == 0);
+                    renderer.frames(1);
+                }
                 assert!(texture_bytes(&renderer) <= baseline);
             }
         },

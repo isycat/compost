@@ -32,7 +32,7 @@ use crate::{
         icon::icon,
         material_icons::filled,
         modifier::ModifierExt as _,
-        scrollable::ScrollableController,
+        scrollable::{ScrollableController, vertical_scroll_unclipped},
         surface::{SurfaceStyle, surface},
         text::text,
         theme::{ContentColor, MaterialAlpha, MaterialTheme},
@@ -968,11 +968,13 @@ fn menu_panel(
                             modifier
                                 .padding_symmetric(Dp::ZERO, Dp(8.0))
                                 .vertical_scroll(scroll)
+                        } else if grouped {
+                            // The menu's own clip leaves room for the shadows of its groups.
+                            vertical_scroll_unclipped(modifier, scroll)
                         } else {
-                            modifier.vertical_scroll(scroll).padding_symmetric(
-                                Dp::ZERO,
-                                if grouped { Dp::ZERO } else { Dp(2.0) },
-                            )
+                            modifier
+                                .vertical_scroll(scroll)
+                                .padding_symmetric(Dp::ZERO, Dp(2.0))
                         })
                         .cross_axis_alignment(CrossAxisAlignment::Start)
                         .children(move || {
@@ -1558,6 +1560,9 @@ struct MenuHoverIntent {
     inside: bool,
     mouse: bool,
     deadline: Option<Delay>,
+    /// Where the pointer was when it last asked for the branch. The pointer is also reported
+    /// when the layout changes beneath it, and has to move before it asks again.
+    asked_at: Option<PxPosition>,
 }
 
 impl PointerInputModifierNode for MenuItemHoverFocus {
@@ -1577,14 +1582,16 @@ impl PointerInputModifierNode for MenuItemHoverFocus {
             .last()
             .map(|change| change.pointer_id == MOUSE_POINTER_ID)
             .unwrap_or_else(|| self.hover.with(|hover| hover.mouse));
+        let over = input.cursor_position_rel.is_some_and(|point| {
+            point.x >= 0.0
+                && point.y >= 0.0
+                && point.x < input.computed_data.width.to_f32()
+                && point.y < input.computed_data.height.to_f32()
+        });
+        let position = input.cursor_position_abs();
         let inside = self.enabled
             && mouse
-            && input.cursor_position_rel.is_some_and(|point| {
-                point.x >= 0.0
-                    && point.y >= 0.0
-                    && point.x < input.computed_data.width.to_f32()
-                    && point.y < input.computed_data.height.to_f32()
-            })
+            && over
             && self
                 .host
                 .as_ref()
@@ -1594,7 +1601,9 @@ impl PointerInputModifierNode for MenuItemHoverFocus {
                 });
         let schedule = inside
             && moved
-            && self.hover.with(|hover| hover.deadline.is_none())
+            && self
+                .hover
+                .with(|hover| hover.deadline.is_none() && hover.asked_at != position)
             && self
                 .host
                 .as_ref()
@@ -1607,16 +1616,20 @@ impl PointerInputModifierNode for MenuItemHoverFocus {
                     }
                 });
         if schedule
-            || self
-                .hover
-                .with(|hover| hover.inside != inside || hover.mouse != mouse)
+            || self.hover.with(|hover| {
+                hover.inside != inside || hover.mouse != mouse || !over && hover.asked_at.is_some()
+            })
         {
             self.hover.with_mut(|hover| {
                 hover.inside = inside;
                 hover.mouse = mouse;
+                if !over {
+                    hover.asked_at = None;
+                }
                 if !inside {
                     hover.deadline = None;
                 } else if schedule {
+                    hover.asked_at = position;
                     hover.deadline = Some(Delay::new(moved_at, MENU_HOVER_DELAY));
                 }
             });

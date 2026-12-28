@@ -134,6 +134,7 @@ pub(super) fn viewport(
                 .children(move || {
                     article_tabs(selected)
                         .pinned(pinned)
+                        .scroll(scroll)
                         .pages_optional(bindings.with(|bindings| bindings.pages.clone()));
                 });
         } else if item == 2 {

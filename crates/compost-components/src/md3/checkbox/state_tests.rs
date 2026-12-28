@@ -94,20 +94,7 @@ fn fixture(probe: compost_ui::testing::TestProbe<Option<State<Settings>>>) {
 }
 
 fn encoded(color: Color, background: Color) -> [u8; 4] {
-    let channel = |value: f32| {
-        let encoded = if value <= 0.0031308 {
-            12.92 * value
-        } else {
-            1.055 * value.powf(1.0 / 2.4) - 0.055
-        };
-        (encoded.clamp(0.0, 1.0) * 255.0).round() as u8
-    };
-    [
-        channel(color.r * color.a + background.r * (1.0 - color.a)),
-        channel(color.g * color.a + background.g * (1.0 - color.a)),
-        channel(color.b * color.a + background.b * (1.0 - color.a)),
-        255,
-    ]
+    color.composite_over_srgb(background).to_srgba8()
 }
 
 fn assert_color(actual: [u8; 4], expected: [u8; 4], context: &str) {

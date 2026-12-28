@@ -1114,6 +1114,8 @@ mod collection_article_tests {
     fn reveal_section(renderer: &mut UiTest, tab: &str, section: &str) {
         let target = node(renderer, tab, Role::Tab);
         click(renderer, target);
+        // The chapter fades out before the next one takes its place.
+        renderer.frames(24);
         let contents = node(renderer, section, Role::Link);
         click(renderer, contents);
         renderer.frames(12);

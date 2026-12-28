@@ -132,8 +132,9 @@ fn check_widths(renderer: &UiTest, widths: [f64; 3], scale: f64, gap: f64) {
             "compression preserves content dimensions"
         );
         assert_eq!(
-            (content.x0 + content.x1) / 2.0,
-            (bounds.x0 + bounds.x1) / 2.0
+            content.x0 - bounds.x0,
+            ((bounds.width() - content.width()) / 2.0 + 0.5).floor(),
+            "content is centered on whole pixels"
         );
         x += width + gap;
     }

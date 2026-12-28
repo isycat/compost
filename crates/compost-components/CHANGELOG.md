@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.3.2] - 2026-12-28
+
+- `text` has `strikethrough`, which draws a line through it.
+- Lazy lists and grids have `content_padding_values`, for a padding that differs by side.
+- Lazy grids have `whole_line_item`, an item that takes a whole line, as a heading does.
+- A shadow keeps its own colour under spans that have theirs.
+- A menu no longer cuts off the shadows of its groups, a resting pointer no longer opens the submenu of an item that is enabled again, the content of a compressed button group is sharp, and a tooltip's action lines up with its message.
+
+[v0.3.2]: https://github.com/isycat/compost/releases/tag/compost-ui-components-v0.3.2
+
 ## [v0.3.1] - 2026-12-26
 
 - A finger presses what is smaller than 48 dp from beside it too, up to an area of 48 dp, as in Compose. What lies under the finger goes first, then the nearest. The mouse works as before.

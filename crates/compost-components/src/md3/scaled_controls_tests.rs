@@ -191,14 +191,18 @@ fn scaled_outlined_field_keeps_native_insets_notch_ime_focus_and_ancestor_clippi
             let mut renderer = renderer(field_fixture, &observed);
             let field = coordinates(&renderer, "field");
             assert_eq!(field.local_size.width, Px(240));
-            assert_eq!(field.local_size.height, Px(56));
+            assert_eq!(
+                field.local_size.height,
+                Px(64),
+                "the label on the outline takes 8 dp above it"
+            );
             assert_eq!(
                 field.window_bounds(),
                 FloatRect {
                     x: 10.25,
                     y: 20.5,
                     width: 150.0,
-                    height: 35.0
+                    height: 40.0
                 }
             );
             let icon = coordinates(&renderer, "icon").window_bounds();
@@ -211,18 +215,18 @@ fn scaled_outlined_field_keeps_native_insets_notch_ime_focus_and_ancestor_clippi
             let (input, node) = control(&renderer, "Scaled outlined editor", Role::TextInput);
             let editor_bounds = node.bounds().unwrap();
             assert_eq!(editor_bounds.x0 - f64::from(field.window_bounds().x), 32.5);
-            assert!(editor_bounds.x1 <= 160.25 && editor_bounds.y1 <= 55.5);
+            assert!(editor_bounds.x1 <= 160.25 && editor_bounds.y1 <= 60.5);
             let pixels = renderer.read_pixels();
             save_pixels(&renderer, &pixels, "scaled-field-initial");
             let background = pixel(&pixels, 2, 2);
             let label = control(&renderer, "Label", Role::Label).1.bounds().unwrap();
             assert_eq!(
-                pixel(&pixels, 19, 20),
+                pixel(&pixels, 19, 25),
                 background,
                 "the pixel inside the scaled floating label notch preserves the parent: {label:?}"
             );
             assert_ne!(
-                pixel(&pixels, 130, 21),
+                pixel(&pixels, 130, 26),
                 background,
                 "the scaled top outline remains painted"
             );

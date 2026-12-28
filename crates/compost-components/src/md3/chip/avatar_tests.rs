@@ -123,7 +123,7 @@ fn check_avatars() {
             .content(|| fixture(probe.clone()));
         renderer.frames(5);
         let settings = probe.get().unwrap();
-        let px = |dp: i64| (dp as f64 * scale) as i64;
+        let px = |dp: i64| (dp as f64 * scale).round() as i64;
         for source in 0..3 {
             for disabled in [false, true] {
                 settings.set(Settings {
@@ -139,9 +139,9 @@ fn check_avatars() {
                 assert_eq!(x + width - label[0] - label[2], px(12));
                 let color = match (source == 2, disabled) {
                     (false, false) => [255, 0, 0],
-                    (false, true) => [255, 206, 206],
+                    (false, true) => [255, 158, 158],
                     (true, false) => [0, 0, 255],
-                    (true, true) => [206, 206, 255],
+                    (true, true) => [158, 158, 255],
                 };
                 pixel(&renderer, x + px(16), y + px(24), color);
                 pixel(&renderer, x + px(10), y + px(24), color);

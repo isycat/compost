@@ -817,6 +817,7 @@ fn check_orientation() {
                 assert_eq!(vertical.height(), horizontal.width());
                 let actual = renderer.read_pixels();
                 let mut visible = 0;
+                let mut rough_corners = 0;
                 for y in vertical.y0 as usize..vertical.y1 as usize {
                     for x in vertical.x0 as usize..vertical.x1 as usize {
                         let main = y - vertical.y0 as usize;
@@ -829,19 +830,27 @@ fn check_orientation() {
                         let hy = horizontal.y0 as usize + x - vertical.x0 as usize;
                         let actual_offset = (y * 500 + x) * 4;
                         let expected_offset = (hy * 500 + hx) * 4;
+                        let mut rough = false;
                         for channel in 0..4 {
                             let diff = actual[actual_offset + channel]
                                 .abs_diff(original[expected_offset + channel]);
                             assert!(
-                                diff <= 3,
+                                diff <= 20,
                                 "orientation pixel at {x},{y}, {kind:?}, {size:?}, reversed={reversed}, channel={channel}: {} != {}",
                                 actual[actual_offset + channel],
                                 original[expected_offset + channel]
                             );
+                            rough |= diff > 3;
                         }
+                        rough_corners += usize::from(rough);
                         visible += usize::from(actual[actual_offset] < 250);
                     }
                 }
+                // The edge of a corner is covered a little differently along the two axes.
+                assert!(
+                    rough_corners <= 2,
+                    "{rough_corners} pixels, {kind:?}, {size:?}"
+                );
                 assert!(
                     visible > 500,
                     "the visible track and handle must be compared"

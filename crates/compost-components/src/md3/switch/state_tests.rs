@@ -128,31 +128,15 @@ fn action(renderer: &mut UiTest, action: Action) -> bool {
     renderer.accessibility_action(node(renderer).0, action)
 }
 
-fn encoded(color: Color) -> [u8; 4] {
-    let channel = |value: f32| {
-        let encoded = if value <= 0.0031308 {
-            12.92 * value
-        } else {
-            1.055 * value.powf(1.0 / 2.4) - 0.055
-        };
-        (encoded.clamp(0.0, 1.0) * 255.0).round() as u8
-    };
-    [channel(color.r), channel(color.g), channel(color.b), 255]
-}
-
 fn composite(ink: Color, background: Color, alpha: f32) -> Color {
-    Color::from_rgb(
-        ink.r * alpha + background.r * (1.0 - alpha),
-        ink.g * alpha + background.g * (1.0 - alpha),
-        ink.b * alpha + background.b * (1.0 - alpha),
-    )
+    ink.with_alpha(alpha).composite_over_srgb(background)
 }
 
 fn assert_pixel(renderer: &UiTest, x: u32, y: u32, color: Color, context: &str) {
     let pixels = renderer.read_pixels();
     let offset = ((y * renderer.physical_size().width + x) * 4) as usize;
     let actual: [u8; 4] = pixels[offset..offset + 4].try_into().unwrap();
-    let expected = encoded(color);
+    let expected = color.to_srgba8();
     assert!(
         actual
             .into_iter()

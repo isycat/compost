@@ -233,10 +233,10 @@ fn check_appearance() {
     assert!(count_icon(&renderer, [0, 255, 0]) > 20);
     renderer.pointer_move(MOUSE_POINTER_ID, point);
     renderer.frames(5);
-    assert!(count_icon(&renderer, [246, 80, 0]) > 20);
+    assert!(count_icon(&renderer, [235, 20, 0]) > 20);
     settings.with_mut(|s| s.custom = true);
     renderer.frames(5);
-    assert!(count_icon(&renderer, [0, 80, 246]) > 20);
+    assert!(count_icon(&renderer, [0, 20, 235]) > 20);
     settings.with_mut(|s| s.custom = false);
     renderer.pointer_move(MOUSE_POINTER_ID, outside);
     let id = renderer
@@ -249,7 +249,7 @@ fn check_appearance() {
         .0;
     assert!(renderer.accessibility_action(id, Action::Focus));
     renderer.frames(10);
-    assert!(count_icon(&renderer, [243, 89, 0]) > 20);
+    assert!(count_icon(&renderer, [230, 26, 0]) > 20);
     let [x, y, _, _] = rect(&renderer, "chip");
     let pixels = renderer.read_pixels();
     let offset = (((y + 8) as u32 * renderer.physical_size().width + (x + 90) as u32) * 4) as usize;
@@ -260,7 +260,7 @@ fn check_appearance() {
     );
     settings.with_mut(|s| s.enabled = false);
     renderer.frames(2);
-    assert!(count_icon(&renderer, [206, 206, 206]) > 20);
+    assert!(count_icon(&renderer, [158, 158, 158]) > 20);
 }
 
 #[test]

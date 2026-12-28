@@ -291,6 +291,13 @@ fn illustrated_date_input_formats_on_submission_or_focus_exit_and_preserves_inva
     renderer.frames(6);
     assert_eq!(value(&renderer, "Unformatted date"), "08/17/2023");
     assert_eq!(value(&renderer, "Formatted date"), "08/17/2023");
+    // Submitting leaves the field.
+    act(
+        &mut renderer,
+        "Unformatted date",
+        Role::TextInput,
+        Action::Focus,
+    );
     renderer.inject_text("9");
     renderer.frames(6);
     let invalid = value(&renderer, "Unformatted date");
@@ -794,7 +801,7 @@ fn real_date_article_routes_instructional_dialogs_above_scrolled_content_and_kee
         .rendered(crate::TestPipelines)
         .content(crate::app::app);
     renderer.frames(8);
-    click_article_target(&mut renderer, "Material components", None);
+    click_article_target(&mut renderer, "Explore Material 3", None);
     for _ in 0..90 {
         let tree = renderer.accessibility_snapshot().unwrap();
         if tree.nodes.iter().any(|(_, node)| {

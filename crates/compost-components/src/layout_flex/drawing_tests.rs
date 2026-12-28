@@ -108,7 +108,11 @@ fn clipped_scene_fixture(observed: compost_ui::testing::TestProbe<FixtureHandles
         .children(move || {
             let observed = observed.clone();
             column()
-                .modifier(Modifier::new().push_placement(ClippedOffset(offset)))
+                .modifier(
+                    Modifier::new()
+                        .push_placement(ClippedOffset(offset))
+                        .wrap_content_height(crate::alignment::Alignment::TopStart, true),
+                )
                 .children(move || {
                     for index in 0..128 {
                         let modifier = Modifier::new().size(Dp(32.0), Dp(16.0));

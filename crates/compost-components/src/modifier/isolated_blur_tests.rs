@@ -30,6 +30,7 @@ fn fixture(radius: State<Dp>, clipped: bool) {
 }
 
 #[test]
+#[ignore = "requires a native GPU adapter"]
 fn isolated_blur_spreads_the_composited_subtree_without_sampling_the_backdrop() {
     let pixel = |pixels: &[u8], x: usize, y: usize| {
         let start = (y * 80 + x) * 4;
@@ -87,6 +88,7 @@ fn layered_content(position: State<Dp>, color: State<Color>, radius: State<Dp>) 
 }
 
 #[test]
+#[ignore = "requires a native GPU adapter"]
 fn changes_outside_and_under_a_blurred_layer_match_fresh_frames() {
     fn setup(
         x: Dp,

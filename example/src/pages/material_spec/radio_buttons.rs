@@ -281,7 +281,7 @@ fn ringtone() {
                     boxed()
                         .modifier(
                             Modifier::new()
-                                .offset(Dp(12.0 * scale), Dp(144.0 * scale))
+                                .offset(Dp(12.0 * scale), Dp(142.0 * scale))
                                 .width(Dp(392.0 * scale)),
                         )
                         .children(move || {

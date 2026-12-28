@@ -972,7 +972,7 @@ mod tests {
             );
             let before = bounds(&renderer, &container);
             let empty = bounds(&renderer, "Outlined measurement with icons empty container");
-            assert!(empty.height() > before.height());
+            assert_eq!(empty.height(), before.height());
             let position = PxPosition::from_f32_xy(
                 ((target.x0 + target.x1) * 0.5) as f32,
                 ((target.y0 + target.y1) * 0.5) as f32,

@@ -338,12 +338,12 @@ fn check_segments_at_density(scale: f64) {
         let week = bounds(&renderer, "Single Week");
         let month = bounds(&renderer, "Single Month");
         assert!(
-            month.x1 == (width * scale).floor(),
+            month.x1 == (width * scale).round(),
             "segments overflow {width}: {month:?}"
         );
         if width > 0.0 {
-            assert_eq!(week.x0, day.x1 - scale.floor());
-            assert_eq!(month.x0, week.x1 - scale.floor());
+            assert_eq!(week.x0, day.x1 - scale.round());
+            assert_eq!(month.x0, week.x1 - scale.round());
             assert!(((day.x1 - day.x0) - (month.x1 - month.x0)).abs() <= 1.0);
         }
     }

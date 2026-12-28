@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.1.3] - 2026-12-28
+
+- The component checker knows the `whole_line_item` of a lazy grid (compost-ui-components 0.3.2) as a place for components.
+
+[v0.1.3]: https://github.com/isycat/compost/releases/tag/cargo-compost-ui-v0.1.3
+
 ## [v0.1.2] - 2026-12-25
 
 - New projects start with the 0.3.0 crates.

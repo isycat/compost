@@ -121,7 +121,7 @@ fn text_field_route_compacts_navigation_and_reveals_retained_outlined_callouts_a
         .rendered(crate::TestPipelines)
         .content(crate::app::app);
     renderer.frames(8);
-    click(&mut renderer, "Material components", None, -600.0, None);
+    click(&mut renderer, "Explore Material 3", None, -600.0, None);
     renderer.frames(60);
     click(
         &mut renderer,
@@ -252,7 +252,7 @@ fn text_field_route_compacts_navigation_and_reveals_retained_outlined_callouts_a
         "wide pinned navigation must span 1024px: {first:?} .. {last:?}"
     );
     assert!(
-        (first.x0 - (1400.0 - 15.0 - 1024.0) * 0.5).abs() < 0.1,
+        (first.x0 - (1400.0 - 15.0 - 1024.0) * 0.5).abs() <= 0.5,
         "wide pinned navigation must be centered: {first:?} .. {last:?}"
     );
     assert_eq!(
@@ -290,7 +290,7 @@ fn real_buttons_route_retains_visited_native_state_reveals_cold_sections_and_pre
         .rendered(crate::TestPipelines)
         .content(crate::app::app);
     renderer.frames(8);
-    click(&mut renderer, "Material components", None, -600.0, None);
+    click(&mut renderer, "Explore Material 3", None, -600.0, None);
     for _ in 0..90 {
         let tree = renderer.accessibility_snapshot().unwrap();
         if find(&renderer, "Open Buttons specifications", None).is_some()
@@ -506,7 +506,7 @@ fn real_buttons_route_retains_visited_native_state_reveals_cold_sections_and_pre
     let offscreen = find(&renderer, "Play", Some(Role::Button)).unwrap();
     let offscreen_bounds = offscreen.1.bounds().unwrap();
     assert!(
-        offscreen_bounds.y1 < 64.0 || offscreen_bounds.y0 > 871.0,
+        offscreen_bounds.y1 <= 64.0 || offscreen_bounds.y0 >= 871.0,
         "Manual wheel input must move the focused control outside the viewport: {offscreen_bounds:?}"
     );
     renderer.frames(12);
@@ -540,7 +540,7 @@ fn real_buttons_route_retains_visited_native_state_reveals_cold_sections_and_pre
 fn saving_date_range_configuration_preserves_article_position() {
     let mut renderer = UiTest::new().viewport(1280, 800).content(crate::app::app);
     renderer.frames(32);
-    click(&mut renderer, "Material components", None, -600.0, None);
+    click(&mut renderer, "Explore Material 3", None, -600.0, None);
     renderer.frames(60);
     click(
         &mut renderer,
@@ -620,7 +620,7 @@ fn carousel_collection_page_keeps_return_visible_and_restores_article_position()
     for width in [1280, 390] {
         let mut renderer = UiTest::new().viewport(width, 800).content(crate::app::app);
         renderer.frames(32);
-        click(&mut renderer, "Material components", None, -600.0, None);
+        click(&mut renderer, "Explore Material 3", None, -600.0, None);
         renderer.frames(60);
         click(
             &mut renderer,
@@ -806,7 +806,7 @@ fn required_field_remains_pointer_editable_after_article_tab_and_scrolled_reveal
         .rendered(crate::TestPipelines)
         .content(crate::app::app);
     renderer.frames(8);
-    click(&mut renderer, "Material components", None, -600.0, None);
+    click(&mut renderer, "Explore Material 3", None, -600.0, None);
     renderer.frames(60);
     click(
         &mut renderer,

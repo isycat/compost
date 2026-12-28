@@ -11,7 +11,10 @@ use compost_ui::{
 
 use crate::{
     boxed::boxed,
-    md3::{text::text, theme::material_theme},
+    md3::{
+        text::{TextShadow, TextSpan, TextSpanStyle, text},
+        theme::material_theme,
+    },
     modifier::ModifierExt as _,
     pipelines::shape::command::ShapeCommand,
 };
@@ -309,7 +312,9 @@ fn paint_state_fixture(probe: TestProbe<FixtureHandles>) {
         ink: Some(ink),
         ..Default::default()
     });
-    compost_ui::layout::layout(SolidLeaf).draw(StateInkDraw { ink });
+    compost_ui::layout::layout(SolidLeaf)
+        .modifier(Modifier::new().fill_max_size())
+        .draw(StateInkDraw { ink });
 }
 
 #[test]
@@ -372,4 +377,87 @@ fn a_letter_is_drawn_whole_where_it_has_less_room_than_it_needs() {
         }
     }
     assert!(ink("Search", true, 0.0) == ink("", true, 0.0));
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn a_line_through_the_text_crosses_its_gaps_and_ends_with_it() {
+    let mut ui = UiTest::new()
+        .viewport(160, 80)
+        .rendered(crate::CompostComponents)
+        .content(|| {
+            material_theme().child(|| {
+                boxed()
+                    .modifier(
+                        Modifier::new()
+                            .size(Dp(160.0), Dp(80.0))
+                            .background(Color::BLACK),
+                    )
+                    .children(|| {
+                        crate::column::column().children(|| {
+                            for struck in [false, true] {
+                                text("l l l l")
+                                    .modifier(Modifier::new().height(Dp(40.0)))
+                                    .color(Color::WHITE)
+                                    .size(Dp(24.0))
+                                    .strikethrough(struck);
+                            }
+                        });
+                    });
+            });
+        });
+    ui.frames(1);
+    let pixels = ui.read_pixels();
+    // How many pixels in a row are lit, in the fullest of the rows.
+    let fullest = |half: &[u8]| {
+        half.chunks_exact(160 * 4)
+            .map(|row| row.chunks_exact(4).filter(|pixel| pixel[0] > 60).count())
+            .max()
+            .unwrap()
+    };
+    let (plain, struck) = pixels.split_at(160 * 40 * 4);
+    assert!(fullest(plain) < 20);
+    assert!((30..140).contains(&fullest(struck)));
+}
+
+/// A shadow has one colour, whatever the colours of the text above it.
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn a_shadow_keeps_its_colour_under_a_coloured_span() {
+    let mut ui = UiTest::new()
+        .viewport(120, 40)
+        .rendered(crate::CompostComponents)
+        .content(|| {
+            material_theme().child(|| {
+                let white = TextSpanStyle {
+                    color: Some(Color::WHITE),
+                    ..TextSpanStyle::default()
+                };
+                text("XXXX")
+                    .modifier(
+                        Modifier::new()
+                            .size(Dp(120.0), Dp(40.0))
+                            .background(Color::BLACK),
+                    )
+                    .spans(vec![TextSpan::new(0..4, white)])
+                    .color(Color::BLACK)
+                    .size(Dp(24.0))
+                    .shadow(TextShadow {
+                        color: Color::RED,
+                        offset: PxPosition::from_f32_xy(64.0, 0.0),
+                        blur_sigma: 0.0,
+                    });
+            });
+        });
+    ui.frames(1);
+    let pixels = ui.read_pixels();
+    let brightest = |channel: usize| {
+        (pixels.chunks_exact(120 * 4))
+            .flat_map(|row| row[70 * 4..].chunks_exact(4))
+            .map(|pixel| pixel[channel])
+            .max()
+            .unwrap()
+    };
+    assert!(brightest(0) > 200);
+    assert!(brightest(1) < 100);
 }

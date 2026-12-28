@@ -2,6 +2,21 @@
 
 ## 2026-12-28
 
+### 0.3.3 of compost-ui and 0.3.2 of compost-ui-components
+
+- What a required size makes larger than the place around it hears the pointer all over it, as in Compose. Before, it was only pressed within that place. A clip on the node still ends it there.
+- A popup stands by its anchor within the anchor's own padding, as in Compose. Before, it stood outside that.
+- What lies in a plain wrapper shows once a clip above it opens. Before, it could stay out of sight, as an action of a floating menu that opened again did.
+- `text` has `strikethrough`, which draws a line through it.
+- Lazy lists and grids have `content_padding_values`, for a padding that differs by side.
+- Lazy grids have `whole_line_item`, an item that takes a whole line, as a heading does.
+- A shadow keeps its own colour under spans that have theirs.
+- A menu no longer cuts off the shadows of its groups, a resting pointer no longer opens the submenu of an item that is enabled again, the content of a compressed button group is sharp, and a tooltip's action lines up with its message.
+
+### 0.1.3 of cargo-compost-ui
+
+- The component checker knows the `whole_line_item` of a lazy grid as a place for components.
+
 ### 0.3.2 of compost-ui
 
 - A background thread that writes a state after its window closed, or after the component that remembers it left, no longer panics. `set`, `set_if_changed` and `set_many` drop the value then, and `with` and `with_mut` do not run a callback that returns nothing.

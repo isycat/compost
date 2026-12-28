@@ -203,8 +203,9 @@ fn check_motion() {
         bounds(&renderer, "Copy").is_none(),
         "reenabling a stationary source cannot replay an old hover intent"
     );
-    hover(&mut renderer, "Share");
-    renderer.frames(12);
+    let nudged = point(&renderer, "Share") + PxPosition::from_f32_xy(1.0, 0.0);
+    renderer.pointer_move(MOUSE_POINTER_ID, nudged);
+    renderer.frames(13);
     assert!(
         bounds(&renderer, "Copy").is_some(),
         "dwell opens the submenu"

@@ -40,6 +40,16 @@ use super::{
     gap, panel, spec_table, srgb, subheading, type_style,
 };
 
+/// Lets the room an outlined field keeps above its container for the floating label overlap what
+/// lies above, so that a reference figure places and measures the container itself.
+pub(super) fn container_bounds(modifier: Modifier, outlined: bool) -> Modifier {
+    if outlined {
+        modifier.padding(Padding::new(Dp::ZERO, Dp(-8.0), Dp::ZERO, Dp::ZERO))
+    } else {
+        modifier
+    }
+}
+
 #[compost]
 pub(super) fn text_fields_spec(route: Option<crate::pages::material_spec::article::ArticleRoute>) {
     article(
@@ -258,19 +268,28 @@ fn sample(
                         text_field().filled()
                     };
                     field
-                        .modifier(if let Some(geometry) = anatomy_geometry {
-                            watch_in_space(
-                                geometry,
-                                if populated.unwrap_or(true) {
-                                    "populated"
-                                } else {
-                                    "empty"
-                                },
-                            )
-                            .fill_max_width()
-                        } else {
-                            Modifier::new().fill_max_width()
-                        })
+                        .modifier(container_bounds(
+                            if let Some(geometry) = anatomy_geometry {
+                                watch_in_space(
+                                    geometry,
+                                    if populated.unwrap_or(true) {
+                                        "populated"
+                                    } else {
+                                        "empty"
+                                    },
+                                )
+                                .fill_max_width()
+                            } else {
+                                Modifier::new().fill_max_width()
+                            }
+                            .size_in(
+                                None,
+                                None,
+                                None,
+                                (!multiline.get()).then_some(Dp(56.0)),
+                            ),
+                            outlined,
+                        ))
                         .min_width(Dp::ZERO)
                         .min_height(Dp(if multiline.get() { 96.0 } else { 56.0 }))
                         .controller(controller)
@@ -722,7 +741,10 @@ fn field_figure(outlined: bool, error: bool, multiline: bool, measurements: bool
                                 text_field().filled()
                             };
                             field
-                                .modifier(watch_in_space(geometry, "field").fill_max_width())
+                                .modifier(container_bounds(
+                                    watch_in_space(geometry, "field").fill_max_width(),
+                                    outlined,
+                                ))
                                 .min_width(Dp::ZERO)
                                 .min_height(Dp(if multiline { 96.0 } else { 56.0 }))
                                 .controller(controller)
@@ -955,11 +977,12 @@ fn overview_variant(outlined: bool, scale: f64, numbered: bool) {
                 .padding(Dp(16.0 * scale))
                 .font_size(Dp(16.0 * scale))
                 .line_height(Dp(24.0 * scale))
-                .modifier(
+                .modifier(container_bounds(
                     Modifier::new()
                         .width(Dp(280.0 * scale))
                         .height(Dp(56.0 * scale)),
-                );
+                    outlined,
+                ));
             if outlined {
                 field
                     .border_width(Dp(scale))
@@ -1492,11 +1515,12 @@ fn field_error_icon_example(password: bool, scale: f64) {
                 .min_height(Dp(56.0 * scale))
                 .border_width(Dp(if password { 1.0 } else { 3.0 } * scale))
                 .focus_border_width(Dp(3.0 * scale))
-                .modifier(
+                .modifier(container_bounds(
                     Modifier::new()
                         .width(Dp(364.0 * scale))
                         .height(Dp(56.0 * scale)),
-                )
+                    !password,
+                ))
                 .accessibility_label(I18N.text(if password {
                     "ui-password"
                 } else {
@@ -1873,10 +1897,12 @@ fn field_anatomy_item(populated: bool, outlined: bool, geometry: State<SpaceGeom
                 text_field().filled()
             };
             field
-                .modifier(
+                .modifier(container_bounds(
                     watch_in_space(geometry, if populated { "populated" } else { "empty" })
-                        .fill_max_width(),
-                )
+                        .fill_max_width()
+                        .height(Dp(56.0)),
+                    outlined,
+                ))
                 .min_width(Dp::ZERO)
                 .controller(controller)
                 .label(I18N.text("ui-label-text"))
@@ -2631,11 +2657,12 @@ fn field_state_item(
                 .font_size(Dp(16.0 * scale))
                 .line_height(Dp(24.0 * scale))
                 .padding(Dp(16.0 * scale))
-                .modifier(
+                .modifier(container_bounds(
                     Modifier::new()
                         .width(Dp(180.0 * scale))
                         .height(Dp(56.0 * scale)),
-                )
+                    outlined,
+                ))
                 .leading_icon(move || {
                     icon().painter(filled::SEARCH_SVG).size(Dp(24.0 * scale));
                 });
@@ -2816,13 +2843,16 @@ fn field_configuration_item(outlined: bool, row: usize, populated: bool, scale: 
                 .font_size(Dp(16.0 * scale))
                 .line_height(Dp(24.0 * scale))
                 .padding(Dp(16.0 * scale))
-                .modifier(Modifier::new().width(Dp(180.0 * scale)).height(Dp(
-                    if row == 6 && nonempty {
-                        if outlined { 136.0 } else { 156.0 }
-                    } else {
-                        56.0
-                    } * scale,
-                )))
+                .modifier(container_bounds(
+                    Modifier::new()
+                        .width(Dp(180.0 * scale))
+                        .height(Dp(if row == 6 && nonempty {
+                            if outlined { 136.0 } else { 156.0 }
+                        } else {
+                            56.0
+                        } * scale)),
+                    outlined,
+                ))
                 .line_limit(if row == 6 {
                     TextFieldLineLimit::MultiLine
                 } else {
@@ -3019,7 +3049,7 @@ fn field_measurement_item(
                     };
                     field
                         .background_color(Color::TRANSPARENT)
-                        .modifier(
+                        .modifier(container_bounds(
                             watch_in_space(
                                 geometry,
                                 if populated {
@@ -3029,6 +3059,7 @@ fn field_measurement_item(
                                 },
                             )
                             .fill_max_width()
+                            .height(Dp(56.0))
                             .focus_group(None)
                             .on_focus_changed(
                                 move |focus: FocusState| {
@@ -3039,7 +3070,8 @@ fn field_measurement_item(
                                     }
                                 },
                             ),
-                        )
+                            outlined,
+                        ))
                         .min_width(Dp::ZERO)
                         .min_height(Dp(56.0))
                         .controller(controller)

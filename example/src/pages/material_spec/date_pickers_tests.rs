@@ -546,6 +546,8 @@ fn date_article_switches_real_chapters_and_unmounts_inactive_pages() {
         ("Specs", Some("Tokens & specs"), "Date entry methods"),
     ] {
         activate(&mut renderer, page);
+        // The chapter fades out before the next one takes its place.
+        renderer.frames(24);
         let snapshot = renderer.accessibility_snapshot().unwrap();
         assert!(snapshot.nodes.iter().any(|(_, node)| {
             node.role() == Role::Tab

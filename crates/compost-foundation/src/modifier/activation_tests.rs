@@ -408,21 +408,24 @@ fn plain(modifier: Modifier) {
 
 #[compost]
 fn small_targets(clicks: State<Vec<usize>>) {
-    let target = move |at: usize| ClickableArgs {
-        on_click: Callback::new(move || clicks.with_mut(|clicks| clicks.push(at))),
+    let target = |on_click: Callback| ClickableArgs {
+        on_click,
         ..Default::default()
     };
+    let behind = Callback::new(move || clicks.with_mut(|clicks| clicks.push(0)));
+    let first = Callback::new(move || clicks.with_mut(|clicks| clicks.push(1)));
+    let second = Callback::new(move || clicks.with_mut(|clicks| clicks.push(2)));
     let small = |x: f64, y: f64| {
         Modifier::new()
             .offset(Dp(x), Dp(y))
             .size(Dp(20.0), Dp(20.0))
     };
     layout(Stack)
-        .modifier(Modifier::new().clickable(target(0)))
+        .modifier(Modifier::new().clickable(target(behind)))
         .child(move || {
             plain(Modifier::new().size(Dp(200.0), Dp(200.0)));
-            plain(small(50.0, 50.0).clickable(target(1)));
-            plain(small(80.0, 50.0).clickable(target(2)));
+            plain(small(50.0, 50.0).clickable(target(first.clone())));
+            plain(small(80.0, 50.0).clickable(target(second.clone())));
         });
 }
 

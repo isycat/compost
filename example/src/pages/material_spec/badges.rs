@@ -855,7 +855,8 @@ mod form_article_tests {
             .0;
         for action in [Action::Focus, Action::Click] {
             assert!(renderer.accessibility_action(id, action));
-            renderer.frames(4);
+            // A chapter fades out before the next one takes its place.
+            renderer.frames(24);
         }
         id
     }

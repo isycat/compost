@@ -29,7 +29,7 @@ use compost_ui::{
     modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
-use crate::res::I18N;
+use crate::{pages::material_spec::FigureSizeExt as _, res::I18N};
 
 use super::{
     INK,
@@ -508,7 +508,7 @@ fn responsive_figure(kind: u8) {
                 .modifier(
                     Modifier::new()
                         .offset(Dp(48.0), Dp(64.0))
-                        .required_size(Dp(384.0), Dp(440.0)),
+                        .figure_size(Dp(384.0), Dp(440.0)),
                 )
                 .children(move || {
                     row().children(move || {
@@ -527,7 +527,7 @@ fn responsive_figure(kind: u8) {
                 .modifier(
                     Modifier::new()
                         .offset(Dp(48.0), Dp(48.0))
-                        .required_size(Dp(928.0), Dp(440.0)),
+                        .figure_size(Dp(928.0), Dp(440.0)),
                 )
                 .children(move || {
                     row().children(move || {
@@ -544,7 +544,7 @@ fn responsive_figure(kind: u8) {
                         .modifier(
                             Modifier::new()
                                 .offset(Dp(48.0), Dp(48.0))
-                                .required_size(Dp(928.0), Dp(440.0)),
+                                .figure_size(Dp(928.0), Dp(440.0)),
                         )
                         .children(move || {
                             row().children(move || {
@@ -601,7 +601,7 @@ fn visibility_panel(number: usize, initial: bool) {
                     .modifier(
                         Modifier::new()
                             .offset(Dp(48.0), Dp(64.0))
-                            .required_size(Dp(928.0), Dp(600.0))
+                            .figure_size(Dp(928.0), Dp(600.0))
                             .background(scheme.surface)
                             .clip_shape(Shape::rounded_rectangle(Dp(24.0)))
                             .semantics(SemanticsArgs {
@@ -618,9 +618,8 @@ fn visibility_panel(number: usize, initial: bool) {
                         if visible.get() {
                             boxed()
                                 .modifier(
-                                    Modifier::new()
-                                        .required_size(Dp(360.0), Dp(600.0))
-                                        .semantics(SemanticsArgs {
+                                    Modifier::new().figure_size(Dp(360.0), Dp(600.0)).semantics(
+                                        SemanticsArgs {
                                             role: Some(Role::Group),
                                             merge_descendants: true,
                                             label: Some(I18N.format(
@@ -628,7 +627,8 @@ fn visibility_panel(number: usize, initial: bool) {
                                                 [("v0", (number).into())],
                                             )),
                                             ..Default::default()
-                                        }),
+                                        },
+                                    ),
                                 )
                                 .children(move || {
                                     drawer_content(false, selected)
@@ -639,7 +639,7 @@ fn visibility_panel(number: usize, initial: bool) {
                         boxed()
                             .modifier(
                                 Modifier::new()
-                                    .required_size(
+                                    .figure_size(
                                         Dp(if visible.get() { 568.0 } else { 928.0 }),
                                         Dp(600.0),
                                     )
@@ -1067,7 +1067,7 @@ fn drawer_stage_canvas(
                     .alignment(Alignment::TopStart)
                     .modifier(
                         watch(geometry, "figure")
-                            .required_size(Dp(width), Dp(height))
+                            .figure_size(Dp(width), Dp(height))
                             .background_with_shape(background, stage_shape(square_bottom))
                             .clip_shape(stage_shape(square_bottom))
                             .semantics(SemanticsArgs {
@@ -1102,7 +1102,7 @@ fn drawer_scene(
         .modifier(
             observe(geometry, "screen")
                 .offset(Dp(x), Dp(y))
-                .required_size(Dp(width), Dp(height))
+                .figure_size(Dp(width), Dp(height))
                 .background_with_shape(scheme.surface, Shape::rounded_rectangle(Dp(24.0)))
                 .border_with_shape(
                     Dp(8.0),
@@ -1129,7 +1129,7 @@ fn drawer_scene(
                 boxed().modifier(
                     observe(geometry, "scrim")
                         .offset(Dp(368.0), Dp::ZERO)
-                        .required_size(Dp((width - 368.0).max(0.0)), Dp(height)),
+                        .figure_size(Dp((width - 368.0).max(0.0)), Dp(height)),
                 );
             }
             boxed()
@@ -1172,7 +1172,7 @@ fn drawer_label_probes(geometry: State<Geometry>) {
             .modifier(
                 Modifier::new()
                     .offset(Dp(x), Dp(row.y))
-                    .required_size(Dp((end - x).max(0.0)), Dp(row.h)),
+                    .figure_size(Dp((end - x).max(0.0)), Dp(row.h)),
             )
             .children(move || {
                 text(I18N.text(label))
@@ -1293,7 +1293,7 @@ fn drawer_figure(modal: bool, mode: u8, geometry: Option<State<Geometry>>) {
         .geometry(geometry);
         drawer_label_probes(geometry);
         boxed()
-            .modifier(Modifier::new().required_size(Dp(width), Dp(height)))
+            .modifier(Modifier::new().figure_size(Dp(width), Dp(height)))
             .children(move || {
                 figure_annotation_content(mode, geometry.with(space_geometry));
             });
@@ -1604,12 +1604,12 @@ fn measurement_pair(modal: bool) {
 #[compost]
 fn state_panel(number: usize, label: String, state: InteractionVisualState, x: f64, y: f64) {
     let theme = use_context::<MaterialTheme>().unwrap().get();
-    boxed().modifier(Modifier::new().offset(Dp(x),Dp(y)).required_size(Dp(512.0),Dp(392.0)).clip_to_bounds()
+    boxed().modifier(Modifier::new().offset(Dp(x),Dp(y)).figure_size(Dp(512.0),Dp(392.0)).clip_to_bounds()
         .semantics(SemanticsArgs { role:Some(Role::Group),label:Some(I18N.format("ui-drawer-value-state-presentation", [("v0", I18N.text(&label).into())])),merge_descendants:true,..Default::default() }))
         .children(move || {
             drawer_marker(number, 20.0, 20.0);
             text(I18N.text(&(label))).style(type_style(14.0,20.0)).modifier(Modifier::new().offset(Dp(60.0),Dp(26.0)));
-            boxed().modifier(Modifier::new().offset(Dp(128.0),Dp(88.0)).required_size(Dp(400.0),Dp(320.0))
+            boxed().modifier(Modifier::new().offset(Dp(128.0),Dp(88.0)).figure_size(Dp(400.0),Dp(320.0))
                 .background_with_shape(theme.color_scheme.surface, Shape::rounded_rectangle(Dp(24.0)))
                 .border_with_shape(Dp(8.0), theme.color_scheme.outline_variant, Shape::rounded_rectangle(Dp(24.0))));
             boxed().modifier(Modifier::new().offset(Dp(136.0),Dp(96.0)))
@@ -1757,13 +1757,13 @@ fn states() {
         boxed().modifier(
             Modifier::new()
                 .offset(Dp(511.5), Dp::ZERO)
-                .required_size(Dp(1.0), Dp(784.0))
+                .figure_size(Dp(1.0), Dp(784.0))
                 .background(outline),
         );
         boxed().modifier(
             Modifier::new()
                 .offset(Dp::ZERO, Dp(391.5))
-                .required_size(Dp(1024.0), Dp(1.0))
+                .figure_size(Dp(1024.0), Dp(1.0))
                 .background(outline),
         );
     });

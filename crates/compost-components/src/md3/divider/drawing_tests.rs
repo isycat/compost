@@ -312,7 +312,15 @@ fn check_srgb_divider_edges() {
     .into_iter()
     .enumerate()
     {
-        assert_eq!(pixel(&renderer, &pixels, 3, y as i64), expected);
+        let actual = pixel(&renderer, &pixels, 3, y as i64);
+        // Blended values that fall between two steps are rounded by the graphics driver.
+        assert!(
+            actual
+                .into_iter()
+                .zip(expected)
+                .all(|(a, b)| a.abs_diff(b) <= 1),
+            "row {y}: {actual:?} != {expected:?}"
+        );
     }
 }
 

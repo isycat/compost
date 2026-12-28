@@ -178,20 +178,11 @@ fn patch_label(renderer: &UiTest, label: &str, bottom: bool, scale: f64) -> Vec<
 
 fn equal_patch(actual: &[u8], expected: &[u8]) {
     assert_eq!(actual.len(), expected.len());
-    assert!(
-        actual
-            .iter()
-            .zip(expected)
-            .all(|(a, b)| a.abs_diff(*b) <= 2)
-    );
-}
-
-fn equal_feedback_patch(actual: &[u8], expected: &[u8]) {
-    assert_eq!(actual.len(), expected.len());
     for (actual, expected) in actual.chunks_exact(4).zip(expected.chunks_exact(4)) {
         // Ripple and state-layer passes add coverage at partially covered
-        // edges.
-        let tolerance = if expected[1] > 0 && expected[1] < 255 {
+        // edges, and corners that differ are drawn otherwise than equal ones.
+        let edge = |pixel: &[u8]| pixel[1] > 0 && pixel[1] < 255;
+        let tolerance = if edge(actual) || edge(expected) {
             16
         } else {
             2
@@ -256,7 +247,7 @@ fn check() {
         renderer.pointer_move(MOUSE_POINTER_ID, point);
         renderer.frames(60);
         let hover = patch(&renderer, 0, true, scale);
-        equal_feedback_patch(
+        equal_patch(
             &hover,
             &patch_label(&renderer, "Reference 12", false, scale),
         );
@@ -266,7 +257,7 @@ fn check() {
         let moving = patch(&renderer, 0, true, scale);
         assert_ne!(moving, hover);
         renderer.frames(60);
-        equal_feedback_patch(&patch(&renderer, 0, true, scale), &upper);
+        equal_patch(&patch(&renderer, 0, true, scale), &upper);
         renderer.frames(8);
         focus::clear_focus(true);
         renderer.pointer_release(MOUSE_POINTER_ID, point, PressKeyEventType::Left);
@@ -324,11 +315,11 @@ fn check() {
         renderer.pointer_move(MOUSE_POINTER_ID, point);
         renderer.frames(60);
         let fixed = patch(&renderer, 0, true, scale);
-        equal_feedback_patch(&fixed, &patch_label(&renderer, "Reference 0", false, scale));
+        equal_patch(&fixed, &patch_label(&renderer, "Reference 0", false, scale));
         assert!(ink(&fixed) > ink(&inner));
         renderer.pointer_press(MOUSE_POINTER_ID, point, PressKeyEventType::Left);
         renderer.frames(60);
-        equal_feedback_patch(&patch(&renderer, 0, true, scale), &fixed);
+        equal_patch(&patch(&renderer, 0, true, scale), &fixed);
         renderer.pointer_release(MOUSE_POINTER_ID, outside, PressKeyEventType::Left);
         renderer.pointer_move(MOUSE_POINTER_ID, outside);
         focus::clear_focus(true);
@@ -347,7 +338,7 @@ fn check() {
             .0;
         assert!(renderer.accessibility_action(id, Action::Focus));
         renderer.frames(60);
-        equal_feedback_patch(&patch(&renderer, 0, true, scale), &upper);
+        equal_patch(&patch(&renderer, 0, true, scale), &upper);
         focus::clear_focus(true);
         renderer.frames(60);
         equal_patch(&patch(&renderer, 0, true, scale), &inner);

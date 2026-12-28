@@ -96,7 +96,7 @@ fn check_motion() {
     );
     renderer.frames(6);
     let halfway = thumb(&renderer);
-    assert_eq!((halfway[0], halfway[2]), (32, 40));
+    assert_eq!((halfway[0], halfway[2]), (33, 40));
     assert_ne!(renderer.read_pixels(), initial_pixels);
     settings.with_mut(|value| value.checked = false);
     renderer.frames(1);

@@ -126,7 +126,7 @@ impl PopupConfig {
 /// state and focus restoration follow the enclosing component. Non-modal
 /// popups also inherit keyboard routing unless they isolate keyboard input.
 /// `position` places its content relative to the enclosing layout
-/// node, which is the anchor. The
+/// node, which is the anchor, within its padding. The
 /// popup ignores the anchor's ancestors' clipping, scaling, and opacity, draws
 /// above the main content, and receives pointer input first. A popup is hidden
 /// while its anchor is not placed.

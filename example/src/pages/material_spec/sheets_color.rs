@@ -25,7 +25,7 @@ use compost_ui::{
     modifier::ModifierCapabilityExt as _, remember, use_context,
 };
 
-use crate::res::I18N;
+use crate::{pages::material_spec::FigureSizeExt as _, res::I18N};
 
 use super::{
     super::{ACCENT, type_style},
@@ -203,7 +203,7 @@ fn color_half(side: bool, modal: bool, dark: bool, notice: State<String>) {
                     .modifier(
                         // `size` would clamp this frame to the half height.
                         at(298.0, -480.0)
-                            .required_size(Dp(428.0), Dp(909.0))
+                            .figure_size(Dp(428.0), Dp(909.0))
                             .background_with_shape(
                                 scheme.outline_variant,
                                 Shape::rounded_rectangle(Dp(28.0)),
@@ -212,7 +212,7 @@ fn color_half(side: bool, modal: bool, dark: bool, notice: State<String>) {
                     .children(move || {
                         spacer().modifier(
                             at(8.0, 8.0)
-                                .required_size(Dp(412.0), Dp(893.0))
+                                .figure_size(Dp(412.0), Dp(893.0))
                                 .background_with_shape(
                                     scheme.surface,
                                     Shape::rounded_rectangle(Dp(20.0)),
@@ -221,7 +221,7 @@ fn color_half(side: bool, modal: bool, dark: bool, notice: State<String>) {
                         spacer().modifier(
                             at(8.0, 8.0)
                                 .then(watch_color(geometry, dark, "scrim"))
-                                .required_size(Dp(412.0), Dp(893.0))
+                                .figure_size(Dp(412.0), Dp(893.0))
                                 .background_with_shape(
                                     scheme.scrim.with_alpha(0.32),
                                     Shape::rounded_rectangle(Dp(20.0)),

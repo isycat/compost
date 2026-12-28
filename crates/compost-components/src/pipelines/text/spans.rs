@@ -247,8 +247,17 @@ pub(crate) fn draw_backgrounds(
     }
 }
 
-/// Where the underlines of a line stand from its top, and how thick they are, as its first face asks for them.
-fn underline(
+/// A line drawn along the letters of a text.
+#[derive(Clone, Copy, PartialEq)]
+enum Along {
+    Under,
+    Through,
+}
+
+/// Where a line along the letters of a row stands from the top of the text, and how thick it is, as the row's first face
+/// asks for it.
+fn line_along(
+    along: Along,
     run: &glyphon::cosmic_text::LayoutRun<'_>,
     line_height: f32,
     faces: &mut LineFaces,
@@ -270,12 +279,54 @@ fn underline(
     let font = fonts.get_font(glyph.font_id, glyph.font_weight)?;
     let metrics = font.metrics();
     let scale = glyph.font_size / f32::from(metrics.units_per_em);
-    let (offset, thickness) = metrics
-        .underline
+    let (asked, otherwise) = match along {
+        Along::Under => (metrics.underline, glyph.font_size / 9.0),
+        Along::Through => (
+            metrics.strikeout,
+            -metrics.x_height.unwrap_or(0.0) * scale / 2.0,
+        ),
+    };
+    let (offset, thickness) = asked
         .map(|line| (-line.offset * scale, line.thickness * scale))
         .filter(|&(_, thickness)| thickness > 0.0)
-        .unwrap_or((glyph.font_size / 9.0, glyph.font_size / 14.0));
+        .unwrap_or((otherwise, glyph.font_size / 14.0));
     Some((run.line_y + moved + offset - thickness * 0.5, thickness))
+}
+
+/// Each row's top, and where its line `along` the letters stands and how thick it is.
+fn lines_along(buffer: &glyphon::Buffer, along: Along) -> Vec<(f32, (f32, f32))> {
+    let line_height = buffer.metrics().line_height;
+    let fonts = &mut shaping_fonts();
+    let mut faces = LineFaces::default();
+    buffer
+        .layout_runs()
+        .filter_map(|run| {
+            let line = line_along(along, &run, line_height, &mut faces, fonts)?;
+            Some((run.line_top, line))
+        })
+        .collect()
+}
+
+/// Draws a line from `left` to `right`. A pixel row it covers in part is painted in part.
+fn draw_line(
+    fragment: &mut RenderFragment,
+    [left, right]: [f32; 2],
+    (top, thickness): (f32, f32),
+    color: Color,
+) {
+    let bottom = top + thickness;
+    for row in top.floor() as i32..bottom.ceil() as i32 {
+        let covered = bottom.min(row as f32 + 1.0) - top.max(row as f32);
+        if covered < 1.0 / 255.0 {
+            continue;
+        }
+        push_rect(
+            fragment,
+            color.with_alpha(color.a * covered.min(1.0)),
+            [left, row as f32],
+            PxSize::new(Px((right - left).round() as i32), Px(1)),
+        );
+    }
 }
 
 /// Draws the lines under the glyphs of the spans. `color` is the paragraph's own.
@@ -288,43 +339,36 @@ pub(crate) fn draw_underlines(
     if !spans.iter().any(|span| span.style.underline) {
         return;
     }
-    let line_height = buffer.metrics().line_height;
-    let lines: Vec<(f32, (f32, f32))> = {
-        let fonts = &mut shaping_fonts();
-        let mut faces = LineFaces::default();
-        buffer
-            .layout_runs()
-            .filter_map(|run| {
-                Some((
-                    run.line_top,
-                    underline(&run, line_height, &mut faces, fonts)?,
-                ))
-            })
-            .collect()
-    };
+    let lines = lines_along(buffer, Along::Under);
     for span in flattened(spans) {
         if !span.style.underline {
             continue;
         }
         let color = span.style.color.unwrap_or(color);
         for run in runs(buffer, &span.range) {
-            let Some(&(_, (top, thickness))) = lines.iter().find(|(top, _)| *top == run.top) else {
-                continue;
-            };
-            let bottom = top + thickness;
-            // A pixel row the line covers in part is painted in part.
-            for row in top.floor() as i32..bottom.ceil() as i32 {
-                let covered = bottom.min(row as f32 + 1.0) - top.max(row as f32);
-                if covered < 1.0 / 255.0 {
-                    continue;
-                }
-                push_rect(
-                    fragment,
-                    color.with_alpha(color.a * covered.min(1.0)),
-                    [run.left, row as f32],
-                    PxSize::new(Px((run.right - run.left).round() as i32), Px(1)),
-                );
+            if let Some(&(_, line)) = lines.iter().find(|(top, _)| *top == run.top) {
+                draw_line(fragment, [run.left, run.right], line, color);
             }
+        }
+    }
+}
+
+/// Draws a line through all of the text, in `color`.
+pub(crate) fn draw_strikethrough(
+    fragment: &mut RenderFragment,
+    buffer: &glyphon::Buffer,
+    color: Color,
+) {
+    for (top, line) in lines_along(buffer, Along::Through) {
+        let row = buffer.layout_runs().find(|run| run.line_top == top);
+        let glyphs = row.map(|run| run.glyphs).unwrap_or_default();
+        let left = glyphs.iter().map(|glyph| glyph.x).reduce(f32::min);
+        let right = glyphs
+            .iter()
+            .map(|glyph| glyph.x + glyph.w)
+            .reduce(f32::max);
+        if let (Some(left), Some(right)) = (left, right) {
+            draw_line(fragment, [left, right], line, color);
         }
     }
 }

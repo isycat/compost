@@ -1737,7 +1737,7 @@ mod tests {
         let color = pixel(&half, 93, 100);
         assert_eq!(color[0], 255);
         assert!(
-            (i16::from(color[1]) - 188).abs() <= 1 && (i16::from(color[2]) - 188).abs() <= 1,
+            (i16::from(color[1]) - 127).abs() <= 1 && (i16::from(color[2]) - 127).abs() <= 1,
             "image opacity must be applied exactly once: {color:?}"
         );
         let raster = probe.raster.get().expect("raster state");
@@ -1747,7 +1747,7 @@ mod tests {
         renderer.frames(3);
         let reshaped = renderer.read_pixels();
         assert_eq!(
-            pixel(&reshaped, 93, 100),
+            pixel(&reshaped, 92, 100),
             pixel(&reshaped, 113, 100),
             "reshaping shared pixels must use a texture with the new row dimensions"
         );
@@ -1757,8 +1757,8 @@ mod tests {
         let color = pixel(&translucent, 93, 100);
         assert_eq!(color[0], 255);
         assert!(
-            (i16::from(color[1]) - 187).abs() <= 1 && (i16::from(color[2]) - 187).abs() <= 1,
-            "transparent images must blend in linear light: {color:?}"
+            (i16::from(color[1]) - 127).abs() <= 1 && (i16::from(color[2]) - 127).abs() <= 1,
+            "transparent images must blend as encoded: {color:?}"
         );
         raster.set(original);
         renderer.frames(3);

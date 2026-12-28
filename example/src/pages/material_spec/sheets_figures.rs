@@ -20,7 +20,7 @@ use compost_ui::{
     modifier::FocusModifierExt as _, remember, use_context,
 };
 
-use crate::res::I18N;
+use crate::{pages::material_spec::FigureSizeExt as _, res::I18N};
 
 use super::{
     super::{ACCENT, INK, srgb},
@@ -104,7 +104,7 @@ fn glyph(kind: Glyph, x: f64, y: f64, size: f64, tint: Color) {
 fn block(x: f64, y: f64, w: f64, h: f64, color: Color, shape: Option<Shape>) {
     spacer().modifier(
         at(x, y)
-            .required_size(Dp(w), Dp(h))
+            .figure_size(Dp(w), Dp(h))
             .background_with_shape(color, shape.unwrap_or(Shape::RECTANGLE)),
     );
 }
@@ -113,7 +113,7 @@ fn block(x: f64, y: f64, w: f64, h: f64, color: Color, shape: Option<Shape>) {
 fn ring(x: f64, y: f64, w: f64, h: f64, stroke: f64, color: Color, fill: Option<Color>) {
     spacer().modifier(
         at(x, y)
-            .required_size(Dp(w), Dp(h))
+            .figure_size(Dp(w), Dp(h))
             .background_with_shape(fill.unwrap_or(Color::TRANSPARENT), Shape::CAPSULE)
             .border_with_shape(Dp(stroke), color, Shape::CAPSULE),
     );
@@ -194,7 +194,7 @@ fn phone(
         .alignment(Alignment::TopStart)
         .modifier(
             at(x, y)
-                .required_size(Dp(w), Dp(h))
+                .figure_size(Dp(w), Dp(h))
                 .background_with_shape(scheme.outline_variant, Shape::rounded_rectangle(Dp(28.0))),
         )
         .children(move || {
@@ -206,7 +206,7 @@ fn phone(
                 .alignment(Alignment::TopStart)
                 .modifier(
                     modifier
-                        .required_size(Dp(w - 14.0), Dp(h - 14.0))
+                        .figure_size(Dp(w - 14.0), Dp(h - 14.0))
                         .background_with_shape(screen_color, Shape::rounded_rectangle(Dp(21.0)))
                         .clip_shape(Shape::rounded_rectangle(Dp(21.0))),
                 )
@@ -250,7 +250,7 @@ fn sheet(
         .alignment(Alignment::TopStart)
         .modifier(
             modifier
-                .required_size(Dp(w), Dp(h))
+                .figure_size(Dp(w), Dp(h))
                 .background_with_shape(scheme.surface_container_low, top_rounded(28.0))
                 .clip_shape(top_rounded(28.0)),
         )
@@ -262,7 +262,7 @@ fn sheet(
                 }
                 spacer().modifier(
                     modifier
-                        .required_size(Dp(32.0), Dp(4.0))
+                        .figure_size(Dp(32.0), Dp(4.0))
                         .background_with_shape(
                             scheme.on_surface_variant.with_alpha(0.4),
                             Shape::CAPSULE,
@@ -289,7 +289,7 @@ fn badge(
     let name = name
         .unwrap_or_else(|| I18N.format("ui-bottom-sheet-marker-value", [("v0", (number).into())]));
     let mut modifier = at(x, y)
-        .required_size(Dp(w), Dp(h))
+        .figure_size(Dp(w), Dp(h))
         .background_with_shape(
             if outlined {
                 srgb(254, 247, 255)
@@ -670,7 +670,7 @@ pub(super) fn tablet_figure() {
 fn photo(index: usize, x: f64, y: f64, w: f64, h: f64, radius: Option<f64>) {
     image().painter(ALBUMS[index]).modifier(
         at(x, y)
-            .required_size(Dp(w), Dp(h))
+            .figure_size(Dp(w), Dp(h))
             .clip_shape(Shape::rounded_rectangle(Dp(radius.unwrap_or(0.0)))),
     );
 }
@@ -680,11 +680,11 @@ fn chip(kind: Glyph, #[prop(into)] name: String, x: f64, w: f64) {
     let scheme = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     boxed()
         .alignment(Alignment::TopStart)
-        .modifier(
-            at(x, 44.0)
-                .required_size(Dp(w), Dp(35.0))
-                .border_with_shape(Dp(1.0), scheme.outline, Shape::CAPSULE),
-        )
+        .modifier(at(x, 44.0).figure_size(Dp(w), Dp(35.0)).border_with_shape(
+            Dp(1.0),
+            scheme.outline,
+            Shape::CAPSULE,
+        ))
         .children(move || {
             glyph(kind, 14.0, 9.0, 17.0, scheme.on_surface_variant);
             label(name.clone(), 39.0, 8.0, 13.0, scheme.on_surface_variant);
@@ -697,7 +697,7 @@ fn avatar(#[prop(into)] initial: String, center: f64, y: f64, diameter: f64, col
         .alignment(Alignment::Center)
         .modifier(
             at(center - diameter / 2.0, y)
-                .required_size(Dp(diameter), Dp(diameter))
+                .figure_size(Dp(diameter), Dp(diameter))
                 .background_with_shape(color, Shape::Ellipse),
         )
         .children(move || {
@@ -1005,7 +1005,7 @@ pub(super) fn focus_figure() {
                 .alignment(Alignment::Center)
                 .modifier(
                     at(266.0, 341.0)
-                        .required_size(Dp(66.0), Dp(36.0))
+                        .figure_size(Dp(66.0), Dp(36.0))
                         .background_with_shape(touch_color(), Shape::rounded_rectangle(Dp(4.0))),
                 )
                 .children(move || {
@@ -1087,7 +1087,7 @@ pub(super) fn label_figure() {
                 .alignment(Alignment::TopStart)
                 .modifier(
                     at(323.0, 102.0)
-                        .required_size(Dp(240.0), Dp(130.0))
+                        .figure_size(Dp(240.0), Dp(130.0))
                         .background_with_shape(
                             srgb(254, 247, 255),
                             Shape::rounded_rectangle(Dp(10.0)),

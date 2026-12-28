@@ -168,8 +168,8 @@ fn check() {
         settings.with_mut(|s| s.enabled = false);
         renderer.frames(30);
         near(renderer.pixel(4, 4), [255; 4]);
-        near(slot_pixel(&renderer, "lead"), [255, 206, 206, 255]);
-        near(slot_pixel(&renderer, "trail"), [255, 206, 206, 255]);
+        near(slot_pixel(&renderer, "lead"), [255, 158, 158, 255]);
+        near(slot_pixel(&renderer, "trail"), [255, 158, 158, 255]);
         settings.with_mut(|s| {
             s.enabled = true;
             s.selected = false;

@@ -101,6 +101,7 @@ pub enum TextOverflow {
 /// - `single_line` — keep text on one line and ellipsize overflow.
 /// - `max_lines` — optional maximum number of displayed lines, at least one.
 /// - `overflow` — optional rule for text that exceeds the available space.
+/// - `strikethrough` — draws a line through the text.
 /// - `on_text_layout` — is given what became of the text once it is laid out, and again when that
 ///   changes.
 /// - `accessibility_label` — optional label override, taking precedence over
@@ -144,6 +145,7 @@ pub fn text(
     on_text_layout: Option<CallbackWith<TextLayoutResult>>,
     #[prop(into)] accessibility_label: Option<String>,
     #[prop(into)] accessibility_description: Option<String>,
+    strikethrough: Option<bool>,
 ) {
     let modifier = modifier.unwrap_or_default();
     let theme = if style.is_none() || color.is_none() {
@@ -257,6 +259,7 @@ pub fn text(
     .draw(TextDraw {
         color,
         stroke: resolved_style.stroke,
+        strikethrough: strikethrough.unwrap_or(false),
         shaped,
         selection,
         shadow,
@@ -490,6 +493,7 @@ impl compost_ui::LayoutPolicy for TextLayout {
 struct TextDraw {
     color: Color,
     stroke: Option<Dp>,
+    strikethrough: bool,
     shadow: Option<TextShadow>,
     shaped: Arc<Mutex<Option<CachedText>>>,
     selection: Option<(SelectionSpan, TextSelectionColors)>,
@@ -500,6 +504,7 @@ impl PartialEq for TextDraw {
     fn eq(&self, other: &Self) -> bool {
         self.color == other.color
             && self.stroke == other.stroke
+            && self.strikethrough == other.strikethrough
             && self.shadow == other.shadow
             && Arc::ptr_eq(&self.shaped, &other.shaped)
             && self.selection == other.selection
@@ -555,7 +560,7 @@ impl compost_ui::DrawModifierNode for TextDraw {
                 data: drawable.data.clone(),
                 offset: PxPosition::ZERO,
             };
-            glyphs.data.set_color(shadow.color);
+            glyphs.data.set_only_color(shadow.color);
             let start = input.metadata_mut().fragment_mut().ops().len();
             if shadow.blur_sigma >= 2.0 {
                 glyphs.data.shadow_sigma = shadow.blur_sigma.min(64.0);
@@ -583,6 +588,7 @@ impl compost_ui::DrawModifierNode for TextDraw {
             &painted,
             self.color,
         );
+        let struck = self.strikethrough.then(|| drawable.data.clone());
         if let Some(width) = self.stroke {
             crate::canvas::stroke_text(input, &drawable.data, width.to_pixels_f32(), self.color);
         } else {
@@ -590,6 +596,13 @@ impl compost_ui::DrawModifierNode for TextDraw {
                 .metadata_mut()
                 .fragment_mut()
                 .push_draw_command(drawable);
+        }
+        if let Some(data) = struck {
+            spans::draw_strikethrough(
+                input.metadata_mut().fragment_mut(),
+                data.selection_layout(),
+                self.color,
+            );
         }
         if let Some((span, colors)) = self.selection {
             span.draw_handles(input.metadata_mut().fragment_mut(), colors.handle);
@@ -699,6 +712,7 @@ mod tests {
             assert!(measured.size[0] > 0);
             let draw = TextDraw {
                 stroke: None,
+                strikethrough: false,
                 color: Color::WHITE,
                 shadow: None,
                 shaped,

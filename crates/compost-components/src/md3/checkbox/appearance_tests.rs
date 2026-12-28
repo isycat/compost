@@ -57,6 +57,7 @@ fn fixture(probe: compost_ui::testing::TestProbe<Option<State<Settings>>>) {
                     .indeterminate(value.mixed)
                     .disabled(value.disabled)
                     .color_optional(value.custom.then_some(Color::GREEN))
+                    .on_toggle(|_| {})
                     .accessibility_label("Selection");
             });
         });
@@ -94,14 +95,16 @@ fn check_appearance() {
         let bright_rows = (top..top + size)
             .filter(|y| pixels[((y * width + cx) * 4) as usize] > 220)
             .count();
-        if density == 1.5 {
+        // The middle of an odd number of pixels lies within one, so a 2 px dash covers half of the
+        // pixels at both its ends there, and a 3 px dash covers whole ones.
+        if density.fract() != 0.0 {
             let visible_rows = (top..top + size)
                 .filter(|y| pixels[((y * width + cx) * 4) as usize] > 20)
                 .count();
             assert_eq!(
                 (bright_rows, visible_rows),
-                (2, 4),
-                "3px dash edge coverage"
+                if density == 1.5 { (3, 3) } else { (1, 3) },
+                "dash edge coverage at {density}"
             );
         } else {
             assert_eq!(

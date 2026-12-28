@@ -146,9 +146,9 @@ fn check_motion() {
     settings.with_mut(|value| value.disabled = true);
     renderer.frames(1);
     let disabled = fill(&renderer);
-    assert!(disabled[0] < 5 && disabled[1] < 5 && disabled[2] > 150);
+    assert!(disabled[0] < 5 && disabled[1] < 5);
     assert!(
-        (95..=99).contains(&disabled[3]),
+        (95..=99).contains(&disabled[2]) && (95..=99).contains(&disabled[3]),
         "disabled fill snaps: {disabled:?}"
     );
     assert!(!renderer.accessibility_action(selection(&renderer).0, Action::Click));

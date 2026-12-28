@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - dev
   pull_request:
     branches:
       - main
@@ -23,13 +24,15 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - ubuntu-slim
+          - ubuntu-latest
           # - macos-latest
           # - windows-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-compost
+        with:
+          platforms: host,web # The checker's tests also check for the web.
       - name: Check all targets
         run: cargo compost check --workspace --all-targets --verbose
       - name: Run tests
@@ -39,7 +42,7 @@ jobs:
 
   render:
     name: Render tests
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
@@ -57,7 +60,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-slim
+          - os: ubuntu-latest
             formats: deb,appimage,pacman
             checks: deb appimage pacman
           # - os: windows-latest
@@ -94,7 +97,7 @@ jobs:
 
   scripts:
     name: Scripts, doctests and formatting
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     env:
       RUSTDOCFLAGS: -D warnings
     steps:
@@ -113,11 +116,11 @@ jobs:
       - name: Run doctests
         run: cargo test --workspace --doc
       - name: Build documentation
-        run: cargo doc --workspace --exclude compost-cosmic-text --no-deps
+        run: cargo doc --workspace --exclude compost-ui-cosmic-text --no-deps
 
   check_minimal_versions:
     name: Check minimal dependency versions
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -140,7 +143,7 @@ jobs:
 
   check_web:
     name: Check Web
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-compost
@@ -188,7 +191,7 @@ jobs:
 
   check_android:
     name: Check Android
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-compost

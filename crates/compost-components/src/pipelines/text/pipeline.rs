@@ -1316,6 +1316,16 @@ impl TextData {
         self.current_color = color;
     }
 
+    /// Draws every glyph in `color`, also those of a span with a color of its own.
+    pub(crate) fn set_only_color(&mut self, color: Color) {
+        self.set_color(color);
+        if self.base_span_colors.take().is_some() {
+            for line in &mut Arc::make_mut(&mut self.layout).buffer.lines {
+                line.map_layout_glyph_colors(|_| None);
+            }
+        }
+    }
+
     /// How tall an editor of this text stands. With a single line it ends where that line does, as Compose has it.
     pub(crate) fn editor_height(&self, format: TextFormat, single_line: bool) -> u32 {
         let height = self.layout.measure.size[1];

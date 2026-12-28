@@ -3,9 +3,10 @@ use std::{
     hash::{Hash, Hasher},
 };
 
+use compost_foundation::modifier::Padding;
 use compost_ui::{
-    AxisConstraint, CallbackWith, ComputedData, Constraint, FocusDirection, ParentConstraint, Px,
-    PxPosition, RenderSlotWith,
+    AxisConstraint, CallbackWith, ComputedData, Constraint, Dp, FocusDirection, ParentConstraint,
+    Px, PxPosition, RenderSlotWith,
 };
 
 use crate::{
@@ -201,6 +202,30 @@ pub(crate) fn clamp_reported_main(
     let available = constraint_max.unwrap_or(viewport_span);
     let limit = fallback_limit.map_or(available, |limit| available.min(limit));
     total_main.min(limit.max(Px::ZERO))
+}
+
+/// The room before and after the items along each axis of a lazy list or grid.
+pub(crate) struct ContentPadding {
+    pub(crate) main: [Px; 2],
+    pub(crate) cross: [Px; 2],
+}
+
+impl ContentPadding {
+    pub(crate) fn along(axis: LazyAxis, padding: Padding) -> Self {
+        let side = |side: Dp| Px::from(side).max(Px::ZERO);
+        let down = [side(padding.top), side(padding.bottom)];
+        let across = [side(padding.left), side(padding.right)];
+        match axis {
+            LazyAxis::Vertical => Self {
+                main: down,
+                cross: across,
+            },
+            LazyAxis::Horizontal => Self {
+                main: across,
+                cross: down,
+            },
+        }
+    }
 }
 
 macro_rules! impl_lazy_builder {

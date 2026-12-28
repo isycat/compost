@@ -5,6 +5,7 @@
 //! Use `lazy_column` or `lazy_row` to efficiently display large datasets.
 use std::{collections::BTreeMap, hash::Hash, ops::Range, rc::Rc, sync::Arc};
 
+use compost_foundation::modifier::Padding;
 use compost_ui::{
     AxisConstraint, CallbackWith, Constraint, Dp, FocusDirection, FocusScopeNode, LayoutResult,
     MeasurementError, Modifier, Px, PxPosition, RenderSlotWith, State, compost, key, launch,
@@ -17,8 +18,8 @@ use crate::{
     alignment::CrossAxisAlignment,
     layout_flex::px_mul,
     lazy_shared::{
-        FenwickTree, LazyAxis, LazyItemsSlot, MeasuredMain, ZeroLayout, clamp_reported_main,
-        hash_key,
+        ContentPadding, FenwickTree, LazyAxis, LazyItemsSlot, MeasuredMain, ZeroLayout,
+        clamp_reported_main, hash_key,
     },
     md3::scrollable::{
         ScrollBarBehavior, ScrollBarLayout, ScrollableController, scrollable,
@@ -333,6 +334,8 @@ impl LazyListContent {
 /// - `estimated_item_size` — estimated main-axis size used before real
 ///   measurements exist.
 /// - `content_padding` — symmetric padding around the lazy list content.
+/// - `content_padding_values` — the same with each side its own, in place of
+///   `content_padding`.
 /// - `max_viewport_main` — optional maximum viewport length, also limiting
 ///   initial item construction before the viewport is measured.
 /// - `scroll_smoothing` — fraction of the remaining distance kept per 60 Hz
@@ -371,6 +374,7 @@ pub fn lazy_column(
     overscan: Option<usize>,
     estimated_item_size: Option<Dp>,
     content_padding: Option<Dp>,
+    content_padding_values: Option<Padding>,
     max_viewport_main: Option<Px>,
     scroll_smoothing: Option<f32>,
     scrollbar_behavior: Option<ScrollBarBehavior>,
@@ -398,7 +402,8 @@ pub fn lazy_column(
         item_spacing: item_spacing.unwrap_or(Dp(0.0)),
         overscan: overscan.unwrap_or(0),
         estimated_item_size: estimated_item_size.unwrap_or(Dp(0.0)),
-        content_padding: content_padding.unwrap_or(Dp(0.0)),
+        content_padding: content_padding_values
+            .unwrap_or_else(|| Padding::all(content_padding.unwrap_or(Dp(0.0)))),
         max_viewport_main,
         scroll_smoothing: scroll_smoothing
             .unwrap_or(crate::md3::scrollable::DEFAULT_SCROLL_SMOOTHING),
@@ -421,7 +426,7 @@ struct LazyListSlotsArgs {
     item_spacing: Dp,
     overscan: usize,
     estimated_item_size: Dp,
-    content_padding: Dp,
+    content_padding: Padding,
     max_viewport_main: Option<Px>,
     scroll_smoothing: f32,
     scrollbar_behavior: ScrollBarBehavior,
@@ -472,6 +477,8 @@ fn lazy_column_slots(parameters: State<LazyListSlotsArgs>) {
 /// - `estimated_item_size` — estimated main-axis size used before real
 ///   measurements exist.
 /// - `content_padding` — symmetric padding around the lazy list content.
+/// - `content_padding_values` — the same with each side its own, in place of
+///   `content_padding`.
 /// - `max_viewport_main` — optional maximum viewport length, also limiting
 ///   initial item construction before the viewport is measured.
 /// - `scroll_smoothing` — fraction of the remaining distance kept per 60 Hz
@@ -510,6 +517,7 @@ pub fn lazy_row(
     overscan: Option<usize>,
     estimated_item_size: Option<Dp>,
     content_padding: Option<Dp>,
+    content_padding_values: Option<Padding>,
     max_viewport_main: Option<Px>,
     scroll_smoothing: Option<f32>,
     scrollbar_behavior: Option<ScrollBarBehavior>,
@@ -537,7 +545,8 @@ pub fn lazy_row(
         item_spacing: item_spacing.unwrap_or(Dp(0.0)),
         overscan: overscan.unwrap_or(0),
         estimated_item_size: estimated_item_size.unwrap_or(Dp(0.0)),
-        content_padding: content_padding.unwrap_or(Dp(0.0)),
+        content_padding: content_padding_values
+            .unwrap_or_else(|| Padding::all(content_padding.unwrap_or(Dp(0.0)))),
         max_viewport_main,
         scroll_smoothing: scroll_smoothing
             .unwrap_or(crate::md3::scrollable::DEFAULT_SCROLL_SMOOTHING),
@@ -704,8 +713,10 @@ fn observe_lazy_window(
     let scroll_controller = args.scroll_controller;
     let estimated_item_main = ensure_positive_px(Px::from(args.estimated_item_size));
     let item_spacing = Px::from(args.item_spacing).max(Px::ZERO);
-    let padding_main = Px::from(args.content_padding).max(Px::ZERO);
-    let padding_cross = padding_main;
+    let ContentPadding {
+        main: [padding_main, padding_main_end],
+        cross: padding_cross,
+    } = ContentPadding::along(axis, args.content_padding);
     let cross_axis_alignment = args.cross_axis_alignment;
     let overscan = args.overscan;
     let max_viewport_main = args.max_viewport_main;
@@ -791,10 +802,10 @@ fn observe_lazy_window(
     let viewport_span = max_viewport_main
         .map(|limit| viewport_span.min(limit.max(Px::ZERO)))
         .unwrap_or(viewport_span);
-    let viewport_span = (viewport_span - (padding_main * 2)).max(Px::ZERO);
+    let viewport_span = (viewport_span - (padding_main + padding_main_end)).max(Px::ZERO);
     let total_main =
         controller.with(|c| c.cache.total_main_size(estimated_item_main, item_spacing));
-    let total_main_with_padding = total_main + padding_main + padding_main;
+    let total_main_with_padding = total_main + padding_main + padding_main_end;
     let visible_cross = axis.cross(&scroll_controller.with(|s| s.visible_size()));
     // Only the main axis affects lazy-list scroll extents. Cross-axis size is
     // finalized during measurement (with real child sizes), so keep the
@@ -880,7 +891,7 @@ fn observe_lazy_window(
         estimated_item_main,
         item_spacing,
     };
-    let viewport_limit = viewport_span + padding_main + padding_main;
+    let viewport_limit = viewport_span + padding_main + padding_main_end;
     let visible_item_indices: Vec<_> = visible_children
         .children
         .iter()
@@ -945,6 +956,7 @@ fn observe_lazy_window(
         estimated_item_main,
         max_viewport_main,
         padding_main,
+        padding_main_end,
         padding_cross,
         viewport_limit,
         total_main,
@@ -1010,7 +1022,8 @@ struct LazyListLayout {
     estimated_item_main: Px,
     max_viewport_main: Option<Px>,
     padding_main: Px,
-    padding_cross: Px,
+    padding_main_end: Px,
+    padding_cross: [Px; 2],
     viewport_limit: Px,
     total_main: Px,
     measured_main_sizes: Vec<Option<Px>>,
@@ -1045,7 +1058,9 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
             self.axis.cross_constraint(input.parent_constraint()),
             self.cross_axis_alignment,
         );
-        apply_cross_padding(&mut child_constraint, self.axis, self.padding_cross);
+        let [padding_cross, padding_cross_end] = self.padding_cross;
+        let total_padding_cross = padding_cross + padding_cross_end;
+        apply_cross_padding(&mut child_constraint, self.axis, total_padding_cross);
         let mut measured_entries = Vec::with_capacity(self.visible_item_indices.len());
         let mut inner_cross = Px::ZERO;
         for (item_index, child) in &measured_children {
@@ -1168,7 +1183,7 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
                     .any(|index| controller.cache.measurement(index).is_none());
                 let placed = room > Px::ZERO
                     && now >= desired
-                    && total_main + self.padding_main * 2 >= desired + room;
+                    && total_main + self.padding_main + self.padding_main_end >= desired + room;
                 controller.pending_item = (!placed && grows).then_some(ItemScrollRequest {
                     position: Some(position),
                     ..request
@@ -1200,12 +1215,12 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
             placements.push((item_index, child_id, offset_main, child_size));
         }
 
-        let total_main_with_padding = total_main + self.padding_main + self.padding_main;
+        let total_main_with_padding = total_main + self.padding_main + self.padding_main_end;
         let cross_with_padding = self
             .axis
             .cross_constraint(input.parent_constraint())
-            .clamp(inner_cross + self.padding_cross * 2);
-        let inner_cross = (cross_with_padding - self.padding_cross * 2).max(Px::ZERO);
+            .clamp(inner_cross + total_padding_cross);
+        let inner_cross = (cross_with_padding - total_padding_cross).max(Px::ZERO);
         let size = self
             .axis
             .pack_size(total_main_with_padding, cross_with_padding);
@@ -1251,7 +1266,7 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
             }
             let position = self
                 .axis
-                .position(main_offset, self.padding_cross + cross_offset);
+                .position(main_offset, padding_cross + cross_offset);
             result.place_child(placement.1, position);
         }
 
@@ -1267,6 +1282,7 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
             && self.estimated_item_main == other.estimated_item_main
             && self.max_viewport_main == other.max_viewport_main
             && self.padding_main == other.padding_main
+            && self.padding_main_end == other.padding_main_end
             && self.padding_cross == other.padding_cross
             && self.viewport_limit == other.viewport_limit
             && self.total_main == other.total_main
@@ -1293,7 +1309,9 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
             self.scroll_controller
                 .with(|controller| controller.child_position()),
         );
-        let inner_cross = (self.axis.cross(&input.size()) - self.padding_cross * 2).max(Px::ZERO);
+        let [padding_cross, padding_cross_end] = self.padding_cross;
+        let inner_cross =
+            (self.axis.cross(&input.size()) - padding_cross - padding_cross_end).max(Px::ZERO);
         for (&item_index, &child) in self.composed_item_indices.iter().zip(children.iter()) {
             if self
                 .visible_item_indices
@@ -1334,7 +1352,7 @@ impl compost_ui::LayoutPolicy for LazyListLayout {
             }
             let position = self
                 .axis
-                .position(main_offset, self.padding_cross + cross_offset);
+                .position(main_offset, padding_cross + cross_offset);
             result.place_child(placement.1, position);
         }
 
@@ -1899,8 +1917,7 @@ fn ensure_positive_px(px: Px) -> Px {
     if px <= Px::ZERO { Px(1) } else { px }
 }
 
-fn apply_cross_padding(constraint: &mut Constraint, axis: LazyAxis, padding: Px) {
-    let total_padding = padding + padding;
+fn apply_cross_padding(constraint: &mut Constraint, axis: LazyAxis, total_padding: Px) {
     match axis {
         LazyAxis::Vertical => {
             constraint.width = shrink_axis_max(constraint.width, total_padding);
@@ -3002,6 +3019,36 @@ mod tests {
                 initial.height.raw(),
             );
         }
+    }
+
+    #[test]
+    fn each_side_of_the_content_has_its_own_padding() {
+        let mut session = compost_ui::testing::UiTest::new()
+            .content(|| {
+                material_theme().child(|| {
+                    lazy_column()
+                        .modifier(Modifier::new().semantics(SemanticsArgs {
+                            test_tag: Some("list".to_owned()),
+                            ..SemanticsArgs::clear()
+                        }))
+                        .scrollbar_behavior(crate::md3::scrollable::ScrollBarBehavior::Hidden)
+                        .content_padding_values(compost_foundation::modifier::Padding::new(
+                            Dp(2.0),
+                            Dp(6.0),
+                            Dp(3.0),
+                            Dp(8.0),
+                        ))
+                        .item(|| {
+                            fixed_test_box().tag("only".to_owned()).width(20).height(10);
+                        });
+                });
+            })
+            .viewport(80, 60);
+        session.frame();
+        let settled = session.frames(3);
+        settled.node("only").position(2, 6).size(20, 10);
+        let list = settled.node("list").bounds();
+        assert_eq!((list.width.raw(), list.height.raw()), (25, 24));
     }
 
     #[test]

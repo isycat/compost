@@ -708,7 +708,8 @@ impl compost_ui::LayoutPolicy for GroupContentLayout {
             height: parent.height.clamp(content.height + vertical),
         };
         let left = if self.compress {
-            horizontal.0 as f32 / 2.0
+            // Whole pixels keep the content sharp.
+            (horizontal.0 as f32 / 2.0).round()
         } else {
             Px::from(self.padding.left).0 as f32
         };

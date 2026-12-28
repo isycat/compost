@@ -937,22 +937,34 @@ pub fn tooltip_panel(
                     } else {
                         text(message.clone()).style(theme.typography.body_small);
                     }
+                    // The label of a text button starts 12 dp inside it, and the message 16 dp in.
+                    let action_inset =
+                        Modifier::new().padding(Padding::new(Dp(4.0), Dp::ZERO, Dp(4.0), Dp::ZERO));
                     if rich && has_actions {
                         crate::spacer::spacer().modifier(Modifier::new().height(Dp(12.0)));
-                        actions.render();
+                        crate::boxed::boxed()
+                            .modifier(action_inset)
+                            .children(move || actions.render());
                     } else if rich && action_label.is_some() {
                         crate::spacer::spacer().modifier(Modifier::new().height(Dp(12.0)));
-                        button()
-                            .text()
-                            .accessibility_label(action_label.clone().unwrap_or_default())
-                            .on_click_optional(on_action)
-                            .child(move || {
-                                let label = render_data.with(|(_, _, _, label, _, _, _)| {
-                                    label.clone().unwrap_or_default()
-                                });
-                                text(label).style(render_data.with(|(theme, _, _, _, _, _, _)| {
-                                    theme.typography.label_large
-                                }));
+                        crate::boxed::boxed()
+                            .modifier(action_inset)
+                            .children(move || {
+                                button()
+                                    .text()
+                                    .accessibility_label(action_label.clone().unwrap_or_default())
+                                    .on_click_optional(on_action)
+                                    .child(move || {
+                                        let label =
+                                            render_data.with(|(_, _, _, label, _, _, _)| {
+                                                label.clone().unwrap_or_default()
+                                            });
+                                        text(label).style(render_data.with(
+                                            |(theme, _, _, _, _, _, _)| {
+                                                theme.typography.label_large
+                                            },
+                                        ));
+                                    });
                             });
                     }
                 });
@@ -1482,7 +1494,7 @@ mod tests {
                     && text.y0 >= button.y0
                     && text.y1 <= button.y1
             );
-            assert_eq!(text.x0 - button.x0, 16.0);
+            assert_eq!(text.x0 - button.x0, 12.0);
         }
         if custom_actions {
             let second = bounds(Role::Button, "Got it");

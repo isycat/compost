@@ -12,7 +12,11 @@ use compost_components::{
     spacer::spacer,
 };
 use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
-use compost_ui::{Color, Dp, Modifier, RenderSlot, compost, use_context};
+use compost_ui::{
+    AxisConstraint, Color, ComputedData, Constraint, Dp, LayoutModifier, LayoutModifierChild,
+    LayoutModifierInput, LayoutResult, MeasurementError, Modifier, PxPosition, RenderSlot, compost,
+    modifier::ModifierCapabilityExt as _, use_context,
+};
 
 use crate::res::I18N;
 
@@ -279,4 +283,41 @@ fn spec_table_cells(headers: Vec<String>, cells: Vec<TextTableCell>) {
 #[compost]
 fn slider_spec(route: Option<article::ArticleRoute>) {
     sliders::slider_spec().route_optional(route);
+}
+
+/// Gives a part of a reference figure its size, whatever room there is, and lets it run past the
+/// figure's end from its own top start corner.
+trait FigureSizeExt {
+    fn figure_size(self, width: Dp, height: Dp) -> Modifier;
+}
+
+impl FigureSizeExt for Modifier {
+    fn figure_size(self, width: Dp, height: Dp) -> Modifier {
+        self.push_layout(FigureSize { width, height })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct FigureSize {
+    width: Dp,
+    height: Dp,
+}
+
+impl LayoutModifier for FigureSize {
+    fn measure(
+        &self,
+        input: &LayoutModifierInput<'_>,
+        child: &mut dyn LayoutModifierChild,
+    ) -> Result<LayoutResult, MeasurementError> {
+        let size = child.measure(&Constraint::new(
+            AxisConstraint::exact(self.width.to_px()),
+            AxisConstraint::exact(self.height.to_px()),
+        ))?;
+        child.place(PxPosition::ZERO);
+        let room = input.layout_input.parent_constraint();
+        Ok(LayoutResult::new(ComputedData {
+            width: room.width().clamp(size.width),
+            height: room.height().clamp(size.height),
+        }))
+    }
 }

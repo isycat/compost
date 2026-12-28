@@ -54,9 +54,7 @@ impl LazyGridState {
                 if offset >= room {
                     break;
                 }
-                let first = line * cache.slots_per_line;
-                let last = (first + cache.slots_per_line).min(cache.total_items);
-                items.extend((first..last).map(|index| VisibleItem {
+                items.extend(cache.items_of(line).map(|index| VisibleItem {
                     index,
                     offset,
                     size,
@@ -101,8 +99,7 @@ impl LazyGridState {
     /// Glides until the line of item `index` is the first that shows.
     pub fn animate_scroll_to_item(self, index: usize) {
         let to = self.grid.with(|grid| {
-            (index < grid.cache.total_items)
-                .then(|| grid.line_offset(index / grid.cache.slots_per_line.max(1)))
+            (index < grid.cache.total_items).then(|| grid.line_offset(grid.cache.line_of(index)))
         });
         if let Some(to) = to {
             ScrollState::from(self).animate_scroll_to(to.max(Px::ZERO).to_f32());

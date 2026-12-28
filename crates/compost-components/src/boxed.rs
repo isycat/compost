@@ -214,9 +214,9 @@ impl compost_ui::LayoutPolicy for BoxedLayout {
 
 #[cfg(test)]
 mod tests {
-    use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
+    use compost_foundation::modifier::{ClickableArgs, ModifierExt as _, SemanticsArgs};
     use compost_ui::{
-        AxisConstraint, ComputedData, Dp, FloatRect, LayoutCoordinates, LayoutResult,
+        AxisConstraint, Callback, ComputedData, Dp, FloatRect, LayoutCoordinates, LayoutResult,
         MeasurementError, Modifier, NoopDrawModifier, Px, compost,
         layout::{MeasureScope, layout},
         modifier::FocusModifierExt as _,
@@ -654,5 +654,89 @@ mod tests {
         ui.frame().node("sized").width(10);
         ui.run(|| times.set(3.0));
         ui.frame().node("sized").width(30);
+    }
+
+    #[compost]
+    fn larger_than_its_place(heard: TestProbe<Vec<&'static str>>) {
+        let (inside, around) = (heard.clone(), heard);
+        let inside = Callback::new(move || inside.with_mut(|heard| heard.push("inner")));
+        let around = Callback::new(move || around.with_mut(|heard| heard.push("around")));
+        let clicks = |on_click| ClickableArgs {
+            on_click,
+            ..ClickableArgs::default()
+        };
+        let inner = Modifier::new()
+            .size(Dp(10.0), Dp(10.0))
+            .required_size(Dp(20.0), Dp(20.0))
+            .clickable(clicks(inside));
+        boxed()
+            .modifier(
+                Modifier::new()
+                    .clickable(clicks(around))
+                    .padding_all(Dp(20.0)),
+            )
+            .children(move || {
+                boxed().modifier(inner.clone());
+            });
+    }
+
+    /// A required size larger than what is around it leaves is drawn past that, and pressed there too.
+    #[test]
+    fn what_is_required_larger_than_its_place_is_pressed_where_it_stands() {
+        let heard = TestProbe::new(Vec::new());
+        let mut ui = UiTest::new()
+            .viewport(100, 60)
+            .content(|| larger_than_its_place(heard.clone()));
+        ui.frames(2);
+        // The place is from 20 to 30, and what is in it from 15 to 35.
+        for x in [17.0, 25.0, 33.0, 38.0, 12.0] {
+            ui.click_at(compost_ui::PxPosition::from_f32_xy(x, 25.0));
+            ui.frames(1);
+        }
+        assert_eq!(heard.get(), ["inner", "inner", "inner", "around", "around"]);
+    }
+
+    /// Compose's popup stands by its parent as the parent's children see it.
+    #[test]
+    fn a_popup_stands_by_its_anchor_within_the_padding() {
+        use compost_ui::popup::{PopupPositionInput, PopupPositionPolicy, popup};
+
+        #[derive(Clone, Copy, PartialEq)]
+        struct Below;
+
+        impl PopupPositionPolicy for Below {
+            fn position(&self, input: &PopupPositionInput) -> compost_ui::PxPosition {
+                let anchor = input.anchor.window_bounds();
+                compost_ui::PxPosition::from_f32_xy(anchor.x, anchor.y + anchor.height)
+            }
+        }
+
+        let shown = TestProbe::new(FloatRect::ZERO);
+        let seen = shown.clone();
+        let mut ui = UiTest::new().viewport(200, 100).content(move || {
+            let seen = seen.clone();
+            boxed()
+                .modifier(
+                    Modifier::new()
+                        .padding_all(Dp(20.0))
+                        .size(Dp(50.0), Dp(10.0)),
+                )
+                .children(move || {
+                    let seen = seen.clone();
+                    popup(Below).child(move || {
+                        let seen = seen.clone();
+                        boxed().modifier(
+                            Modifier::new()
+                                .size(Dp(30.0), Dp(30.0))
+                                .on_layout_coordinates(move |here: LayoutCoordinates| {
+                                    seen.set(here.window_bounds());
+                                }),
+                        );
+                    });
+                });
+        });
+        ui.frames(2);
+        let shown = shown.get();
+        assert_eq!([shown.x, shown.y], [20.0, 30.0]);
     }
 }

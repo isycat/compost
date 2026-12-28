@@ -21,7 +21,7 @@ use compost_ui::{
     modifier::FocusModifierExt as _, remember, scaled_box, use_context,
 };
 
-use crate::res::I18N;
+use crate::{pages::material_spec::FigureSizeExt as _, res::I18N};
 
 use super::super::{
     INK,
@@ -38,7 +38,7 @@ fn figure_seed() -> Color {
 fn at(x: f64, y: f64, width: f64, height: f64) -> Modifier {
     Modifier::new()
         .offset(Dp(x), Dp(y))
-        .required_size(Dp(width.max(0.0)), Dp(height.max(0.0)))
+        .figure_size(Dp(width.max(0.0)), Dp(height.max(0.0)))
 }
 
 fn hex(color: Color) -> String {
@@ -233,7 +233,7 @@ fn stage_canvas(width: f64, height: f64, label: String, dotted: bool, child: Opt
                     .alignment(Alignment::TopStart)
                     .modifier(
                         Modifier::new()
-                            .required_size(Dp(width), Dp(height))
+                            .figure_size(Dp(width), Dp(height))
                             .background_with_shape(background, Shape::rounded_rectangle(Dp(24.0)))
                             .clip_shape(Shape::rounded_rectangle(Dp(24.0)))
                             .semantics(SemanticsArgs {
@@ -278,7 +278,7 @@ pub(super) fn marker(number: usize, x: f64, y: f64, tag: Option<String>) {
         .modifier(
             Modifier::new()
                 .offset(Dp(x), Dp(y))
-                .required_size(Dp(24.0), Dp(32.0))
+                .figure_size(Dp(24.0), Dp(32.0))
                 .background_with_shape(scheme.inverse_surface, Shape::CAPSULE)
                 .semantics(SemanticsArgs {
                     role: Some(Role::Note),
@@ -340,7 +340,7 @@ pub(super) fn legend(entries: Vec<(usize, String)>) {
                         .child(move || {
                             boxed()
                                 .alignment(Alignment::TopStart)
-                                .modifier(Modifier::new().required_size(Dp(24.0), Dp(32.0)))
+                                .modifier(Modifier::new().figure_size(Dp(24.0), Dp(32.0)))
                                 .children(move || {
                                     marker(number, 0.0, 0.0);
                                 });

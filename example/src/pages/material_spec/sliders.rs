@@ -816,7 +816,7 @@ fn color_panel(width: Dp, height: Dp, dark: bool) {
                     boxed()
                         .modifier(
                             Modifier::new()
-                                .offset(Dp(156.0 * scale), Dp(168.0 * scale - 22.0))
+                                .offset(Dp(156.0 * scale), Dp(168.0 * scale - 24.0))
                                 .width(Dp(200.0 * scale)),
                         )
                         .children(move || {
@@ -1289,11 +1289,12 @@ fn handle_center_x(rect: Rect, value: f32, controller: State<SliderController>) 
     } else {
         base
     };
-    let gap_pixels = Dp(6.0).to_px().0;
-    let track_pixels = (Dp(rect.w).to_px().0 - handle_pixels - gap_pixels * 2).max(0);
-    // The native slider truncates the active track to whole pixels.
-    let active_pixels = (track_pixels as f32 * value.clamp(0.0, 1.0)) as i32;
-    let center = active_pixels as f32 + gap_pixels as f32 + handle_pixels as f32 / 2.0;
+    // The native slider rounds the handle's travel to whole pixels and centers a narrower
+    // handle in the slot of the resting one.
+    let track_pixels = (Dp(rect.w).to_px().0 - base).max(0);
+    let travel = (track_pixels as f32 * value.clamp(0.0, 1.0)).round() as i32;
+    let slot_inset = (base - handle_pixels + 1) / 2;
+    let center = (travel + slot_inset) as f32 + handle_pixels as f32 / 2.0;
     rect.x + Dp::from_pixels_f32(center).0
 }
 
@@ -1593,7 +1594,8 @@ fn size_specimen(
     let value = remember(|| 0.5_f32);
     let controller = remember(SliderController::new);
     let name = ["size-xs", "size-s", "size-m", "size-l", "size-xl"][index];
-    let component_height = [44.0, 44.0, 52.0, 68.0, 108.0][index];
+    // The smaller sliders lie in the 48dp of a minimum touch target.
+    let component_height = [48.0, 48.0, 52.0, 68.0, 108.0][index];
     boxed()
         .modifier(Modifier::new().fill_max_size())
         .children(move || {
@@ -1811,9 +1813,9 @@ mod size_figure_tests {
             .1
             .bounds()
             .unwrap();
-        assert_eq!(control.width(), 146.25);
+        assert_eq!(control.width(), 158.75);
         assert_eq!(control.height(), 27.5);
-        assert_eq!(control.x0, 436.25);
+        assert_eq!(control.x0, 430.0);
         assert_eq!(control.y0, 156.875);
         let scroll = output.get().unwrap();
         let before =
@@ -1822,7 +1824,7 @@ mod size_figure_tests {
             ((control.x0 + control.x1) * 0.5) as f32,
             ((control.y0 + control.y1) * 0.5) as f32,
         );
-        let end = PxPosition::from_f32_xy((control.x0 + 183.0 * 0.625) as f32, start.y);
+        let end = PxPosition::from_f32_xy((control.x0 + 196.0 * 0.625) as f32, start.y);
         renderer.pointer_move(MOUSE_POINTER_ID, start);
         renderer.pointer_press(MOUSE_POINTER_ID, start, PressKeyEventType::Left);
         renderer.frames(1);
@@ -1958,11 +1960,11 @@ mod size_figure_tests {
             .content(fixture);
         renderer.frames(6);
         for (label, width, height, center_x, center_y) in [
-            ("XS", 232.0, 44.0, 191.0, 144.0),
-            ("S", 232.0, 44.0, 511.0, 144.0),
-            ("M", 232.0, 52.0, 831.0, 144.0),
-            ("L", 356.0, 68.0, 248.0, 370.0),
-            ("XL", 356.0, 108.0, 737.0, 370.0),
+            ("XS", 252.0, 44.0, 191.0, 144.0),
+            ("S", 252.0, 44.0, 511.0, 144.0),
+            ("M", 252.0, 52.0, 831.0, 144.0),
+            ("L", 376.0, 68.0, 248.0, 370.0),
+            ("XL", 376.0, 108.0, 737.0, 370.0),
         ] {
             let (_, slider) = node(
                 &renderer,
@@ -2214,7 +2216,7 @@ mod size_figure_tests {
             .unwrap();
             assert_eq!(
                 (bounds.x0, bounds.y0, bounds.width(), bounds.height()),
-                (156.0 + offset, 146.0, 200.0, 44.0)
+                (146.0 + offset, 146.0, 220.0, 44.0)
             );
             for (number, x, y) in [
                 (1, 256.0, 58.0),
@@ -2391,31 +2393,31 @@ mod size_figure_tests {
             }
             let expected = if optional {
                 vec![
-                    ("Inset icon configuration", 78.0, 247.0, 234.0, 52.0),
-                    ("Stops configuration", 388.0, 251.0, 234.0, 44.0),
-                    ("Value indicator configuration", 698.0, 251.0, 234.0, 44.0),
+                    ("Inset icon configuration", 68.0, 247.0, 254.0, 52.0),
+                    ("Stops configuration", 378.0, 251.0, 254.0, 44.0),
+                    ("Value indicator configuration", 688.0, 251.0, 254.0, 44.0),
                 ]
             } else {
                 vec![
                     (
                         "Horizontal orientation configuration",
-                        121.0,
+                        111.0,
                         197.0,
-                        248.0,
+                        268.0,
                         52.0,
                     ),
                     (
                         "Vertical orientation configuration",
                         221.0,
-                        317.0,
+                        307.0,
                         52.0,
-                        288.0,
+                        308.0,
                     ),
-                    ("XS size configuration", 530.0, 163.0, 380.0, 44.0),
-                    ("S size configuration", 530.0, 243.0, 380.0, 44.0),
-                    ("M size configuration", 530.0, 323.0, 380.0, 52.0),
-                    ("L size configuration", 530.0, 411.0, 380.0, 68.0),
-                    ("XL size configuration", 530.0, 515.0, 380.0, 108.0),
+                    ("XS size configuration", 520.0, 163.0, 400.0, 44.0),
+                    ("S size configuration", 520.0, 243.0, 400.0, 44.0),
+                    ("M size configuration", 520.0, 323.0, 400.0, 52.0),
+                    ("L size configuration", 520.0, 411.0, 400.0, 68.0),
+                    ("XL size configuration", 520.0, 515.0, 400.0, 108.0),
                 ]
             };
             let snapshot = renderer.accessibility_snapshot().unwrap();

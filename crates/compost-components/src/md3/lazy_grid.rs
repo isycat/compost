@@ -5,6 +5,7 @@
 //! Use lazy grids to display large, scrollable collections of tiles.
 use std::{hash::Hash, ops::Range, sync::Arc};
 
+use compost_foundation::modifier::Padding;
 use compost_ui::{
     AxisConstraint, CallbackWith, Color, ComputedData, Dp, FocusDirection, LayoutResult,
     MeasurementError, Modifier, Px, RenderSlotWith, State, compost, key,
@@ -17,8 +18,8 @@ use crate::{
     alignment::{CrossAxisAlignment, MainAxisAlignment},
     layout_flex::px_mul,
     lazy_shared::{
-        FenwickTree, LazyAxis, LazyItemsPlan as LazySlotPlan, LazyItemsSlot as LazySlot,
-        MeasuredMain, ZeroLayout, clamp_reported_main, hash_key,
+        ContentPadding, FenwickTree, LazyAxis, LazyItemsPlan as LazySlotPlan,
+        LazyItemsSlot as LazySlot, MeasuredMain, ZeroLayout, clamp_reported_main, hash_key,
     },
     md3::scrollable::{
         ScrollBarBehavior, ScrollBarLayout, ScrollableController, scrollable,
@@ -133,11 +134,19 @@ impl LazyGridController {
 #[derive(Clone, Default, PartialEq)]
 pub struct LazyGridContent {
     slots: Vec<LazySlot>,
+    /// The items that have a line to themselves, in order.
+    whole_lines: Vec<usize>,
 }
 
 impl LazyGridContent {
     fn push(&mut self, slot: LazySlot) {
         self.slots.push(slot);
+    }
+
+    fn push_whole_line(&mut self, slot: LazySlot) {
+        self.whole_lines
+            .push(LazySlotPlan::new(self.slots.clone()).total_count());
+        self.push(slot);
     }
 }
 
@@ -145,6 +154,8 @@ impl LazyGridContent {
 struct VisibleGridLayoutItem {
     line_index: usize,
     slot_index: usize,
+    /// Whether it has the line to itself.
+    whole_line: bool,
 }
 
 #[derive(Clone)]
@@ -154,8 +165,8 @@ struct LazyGridLayout {
     estimated_line_main: Px,
     main_spacing: Px,
     max_viewport_main: Option<Px>,
-    padding_main: Px,
-    padding_cross: Px,
+    padding_main: [Px; 2],
+    padding_cross: [Px; 2],
     viewport_limit: Px,
     line_range: Range<usize>,
     slots: GridSlots,
@@ -197,12 +208,7 @@ impl compost_ui::LayoutPolicy for LazyGridLayout {
         let mut line_max = vec![Px::ZERO; line_count];
 
         for (visible, child) in self.visible_items.iter().zip(children.iter()) {
-            let cell_cross = self
-                .slots
-                .sizes
-                .get(visible.slot_index)
-                .copied()
-                .unwrap_or(Px::ZERO);
+            let cell_cross = self.slots.cell(visible.slot_index, visible.whole_line);
             let child_constraint = self.axis.child_constraint(
                 AxisConstraint::exact(cell_cross.max(Px::ZERO)),
                 self.item_alignment,
@@ -216,6 +222,7 @@ impl compost_ui::LayoutPolicy for LazyGridLayout {
                 child: *child,
                 line_index: visible.line_index,
                 slot_index: visible.slot_index,
+                whole_line: visible.whole_line,
                 size: child_size.size(),
             });
         }
@@ -254,18 +261,13 @@ impl compost_ui::LayoutPolicy for LazyGridLayout {
                     self.estimated_line_main,
                     self.main_spacing,
                 );
-                let cell_cross = self
-                    .slots
-                    .sizes
-                    .get(item.slot_index)
-                    .copied()
-                    .unwrap_or(Px::ZERO);
+                let cell_cross = self.slots.cell(item.slot_index, item.whole_line);
                 let cell_offset = compute_cell_offset(
                     cell_cross,
                     self.axis.cross(&item.size),
                     self.item_alignment,
                 );
-                let cross_offset = self.padding_cross
+                let cross_offset = self.padding_cross[0]
                     + self
                         .slots
                         .positions
@@ -274,7 +276,7 @@ impl compost_ui::LayoutPolicy for LazyGridLayout {
                         .unwrap_or(Px::ZERO)
                     + cell_offset;
                 let position = self.axis.position(
-                    line_offset + self.padding_main - self.scroll_offset,
+                    line_offset + self.padding_main[0] - self.scroll_offset,
                     cross_offset,
                 );
                 placements.push((item.child, position));
@@ -286,8 +288,9 @@ impl compost_ui::LayoutPolicy for LazyGridLayout {
             Ok::<_, MeasurementError>((placements, total_main))
         })?;
 
-        let total_main_with_padding = total_main + self.padding_main + self.padding_main;
-        let cross_with_padding = self.slots.cross_size + self.padding_cross + self.padding_cross;
+        let total_main_with_padding = total_main + self.padding_main[0] + self.padding_main[1];
+        let cross_with_padding =
+            self.slots.cross_size + self.padding_cross[0] + self.padding_cross[1];
         let size = self
             .axis
             .pack_size(total_main_with_padding, cross_with_padding);
@@ -347,19 +350,14 @@ impl compost_ui::LayoutPolicy for LazyGridLayout {
                     self.main_spacing,
                 )
             });
-            let cell_cross = self
-                .slots
-                .sizes
-                .get(visible.slot_index)
-                .copied()
-                .unwrap_or(Px::ZERO);
+            let cell_cross = self.slots.cell(visible.slot_index, visible.whole_line);
             let child_size = child.size();
             let cell_offset = compute_cell_offset(
                 cell_cross,
                 self.axis.cross(&child_size),
                 self.item_alignment,
             );
-            let cross_offset = self.padding_cross
+            let cross_offset = self.padding_cross[0]
                 + self
                     .slots
                     .positions
@@ -368,7 +366,7 @@ impl compost_ui::LayoutPolicy for LazyGridLayout {
                     .unwrap_or(Px::ZERO)
                 + cell_offset;
             let position = self.axis.position(
-                line_offset + self.padding_main - self.scroll_offset,
+                line_offset + self.padding_main[0] - self.scroll_offset,
                 cross_offset,
             );
             result.place_child(*child, position);
@@ -409,12 +407,14 @@ impl compost_ui::LayoutPolicy for LazyGridLayout {
 ///   viewport.
 /// - `estimated_item_size` - estimated main-axis size for each row.
 /// - `content_padding` - symmetric padding applied around the grid content.
+/// - `content_padding_values` - the same with each side its own, in place of
+///   `content_padding`.
 /// - `max_viewport_main` - optional maximum viewport length reported back to
 ///   parents.
 /// - `controller` - optional external controller.
 /// - `state` - what reads and moves the grid, from [`remember_lazy_grid_state`].
-/// - item declarations are appended through builder methods like `item` and
-///   `items`.
+/// - item declarations are appended through builder methods like `item`,
+///   `items` and `whole_line_item`.
 ///
 /// ## Examples
 ///
@@ -451,6 +451,7 @@ pub fn lazy_vertical_grid(
     overscan: Option<usize>,
     estimated_item_size: Option<Dp>,
     content_padding: Option<Dp>,
+    content_padding_values: Option<Padding>,
     max_viewport_main: Option<Px>,
     controller: Option<State<LazyGridController>>,
     state: Option<LazyGridState>,
@@ -467,7 +468,8 @@ pub fn lazy_vertical_grid(
     let item_alignment = item_alignment.unwrap_or_default();
     let overscan = overscan.unwrap_or(0);
     let estimated_item_size = estimated_item_size.unwrap_or(Dp(0.0));
-    let content_padding = content_padding.unwrap_or(Dp(0.0));
+    let content_padding =
+        content_padding_values.unwrap_or_else(|| Padding::all(content_padding.unwrap_or(Dp(0.0))));
     let content = content.unwrap_or_default();
     let controller = match state.map(|state| state.grid).or(controller) {
         Some(value) => value,
@@ -496,6 +498,7 @@ pub fn lazy_vertical_grid(
             controller,
             scroll_controller,
             slots: content.slots,
+            whole_lines: content.whole_lines,
         },
         LazyAxis::Vertical,
     );
@@ -517,11 +520,12 @@ struct LazyGridSlotsArgs {
     item_alignment: CrossAxisAlignment,
     overscan: usize,
     estimated_item_size: Dp,
-    content_padding: Dp,
+    content_padding: Padding,
     max_viewport_main: Option<Px>,
     controller: State<LazyGridController>,
     scroll_controller: State<ScrollableController>,
     slots: Vec<LazySlot>,
+    whole_lines: Vec<usize>,
 }
 
 #[compost]
@@ -530,8 +534,10 @@ fn lazy_grid_slots(args: LazyGridSlotsArgs, axis: LazyAxis) {
     let main_axis_spacing = Px::from(args.main_axis_spacing).max(Px::ZERO);
     let cross_axis_spacing = Px::from(args.cross_axis_spacing).max(Px::ZERO);
     let estimated_line_main = ensure_positive_px(Px::from(args.estimated_item_size));
-    let padding_main = Px::from(args.content_padding).max(Px::ZERO);
-    let padding_cross = Px::from(args.content_padding).max(Px::ZERO);
+    let ContentPadding {
+        main: padding_main,
+        cross: padding_cross,
+    } = ContentPadding::along(axis, args.content_padding);
     scrollable()
         .modifier(args.modifier)
         .vertical(axis == LazyAxis::Vertical)
@@ -557,6 +563,7 @@ fn lazy_grid_slots(args: LazyGridSlotsArgs, axis: LazyAxis) {
                 .padding_main(padding_main)
                 .padding_cross(padding_cross)
                 .slots(args.slots.clone())
+                .whole_lines(args.whole_lines.clone())
                 .controller(args.controller)
                 .scroll_controller(scroll_controller)
                 .max_viewport_main_optional(args.max_viewport_main);
@@ -593,12 +600,14 @@ fn lazy_grid_slots(args: LazyGridSlotsArgs, axis: LazyAxis) {
 ///   viewport.
 /// - `estimated_item_size` - estimated main-axis size for each column.
 /// - `content_padding` - symmetric padding applied around the grid content.
+/// - `content_padding_values` - the same with each side its own, in place of
+///   `content_padding`.
 /// - `max_viewport_main` - optional maximum viewport length reported back to
 ///   parents.
 /// - `controller` - optional external controller.
 /// - `state` - what reads and moves the grid, from [`remember_lazy_grid_state`].
-/// - item declarations are appended through builder methods like `item` and
-///   `items`.
+/// - item declarations are appended through builder methods like `item`,
+///   `items` and `whole_line_item`.
 ///
 /// ## Examples
 ///
@@ -635,6 +644,7 @@ pub fn lazy_horizontal_grid(
     overscan: Option<usize>,
     estimated_item_size: Option<Dp>,
     content_padding: Option<Dp>,
+    content_padding_values: Option<Padding>,
     max_viewport_main: Option<Px>,
     controller: Option<State<LazyGridController>>,
     state: Option<LazyGridState>,
@@ -651,7 +661,8 @@ pub fn lazy_horizontal_grid(
     let item_alignment = item_alignment.unwrap_or_default();
     let overscan = overscan.unwrap_or(0);
     let estimated_item_size = estimated_item_size.unwrap_or(Dp(0.0));
-    let content_padding = content_padding.unwrap_or(Dp(0.0));
+    let content_padding =
+        content_padding_values.unwrap_or_else(|| Padding::all(content_padding.unwrap_or(Dp(0.0))));
     let content = content.unwrap_or_default();
     let controller = match state.map(|state| state.grid).or(controller) {
         Some(value) => value,
@@ -680,6 +691,7 @@ pub fn lazy_horizontal_grid(
             controller,
             scroll_controller,
             slots: content.slots,
+            whole_lines: content.whole_lines,
         },
         LazyAxis::Horizontal,
     );
@@ -687,6 +699,34 @@ pub fn lazy_horizontal_grid(
 
 crate::lazy_shared::impl_lazy_builder!(LazyVerticalGridBuilder, LazyGridContent);
 crate::lazy_shared::impl_lazy_builder!(LazyHorizontalGridBuilder, LazyGridContent);
+
+macro_rules! impl_whole_line_item {
+    ($builder:ident) => {
+        impl $builder {
+            /// Append an item that has a line to itself, as wide as all its cells: a
+            /// heading over those after it.
+            pub fn whole_line_item<F, Output>(&self, builder: F) -> Self
+            where
+                F: Fn() -> Output + 'static,
+            {
+                self.props.append("content", move |props| {
+                    props
+                        .content
+                        .get_or_insert_with(LazyGridContent::default)
+                        .push_whole_line(LazySlot::items(
+                            1,
+                            RenderSlotWith::new(move |_| builder()),
+                            None,
+                        ));
+                });
+                Self { props: self.props }
+            }
+        }
+    };
+}
+
+impl_whole_line_item!(LazyVerticalGridBuilder);
+impl_whole_line_item!(LazyHorizontalGridBuilder);
 
 #[compost]
 fn lazy_grid_view(
@@ -699,10 +739,11 @@ fn lazy_grid_view(
     estimated_line_main: Option<Px>,
     overscan: Option<usize>,
     max_viewport_main: Option<Px>,
-    padding_main: Option<Px>,
-    padding_cross: Option<Px>,
+    padding_main: Option<[Px; 2]>,
+    padding_cross: Option<[Px; 2]>,
     controller: Option<State<LazyGridController>>,
     slots: Option<Vec<LazySlot>>,
+    whole_lines: Option<Vec<usize>>,
     scroll_controller: Option<State<ScrollableController>>,
 ) {
     let axis = axis.unwrap_or_default();
@@ -713,9 +754,10 @@ fn lazy_grid_view(
     let item_alignment = item_alignment.unwrap_or_default();
     let estimated_line_main = estimated_line_main.unwrap_or(Px::ZERO);
     let overscan = overscan.unwrap_or(0);
-    let padding_main = padding_main.unwrap_or(Px::ZERO);
-    let padding_cross = padding_cross.unwrap_or(Px::ZERO);
+    let padding_main = padding_main.unwrap_or([Px::ZERO; 2]);
+    let padding_cross = padding_cross.unwrap_or([Px::ZERO; 2]);
     let slots = slots.unwrap_or_default();
+    let whole_lines = whole_lines.unwrap_or_default();
     let controller = controller.expect("lazy_grid_view requires controller");
     let scroll_controller = scroll_controller.expect("lazy_grid_view requires scroll_controller");
     synchronize_scroll_density(scroll_controller);
@@ -725,7 +767,7 @@ fn lazy_grid_view(
 
     let visible_size = scroll_controller.with(|s| s.visible_size());
     let available_cross = axis.cross(&visible_size);
-    let available_cross = (available_cross - padding_cross * 2).max(Px::ZERO);
+    let available_cross = (available_cross - padding_cross[0] - padding_cross[1]).max(Px::ZERO);
     let grid_slots = resolve_grid_slots(
         available_cross,
         &grid_cells,
@@ -747,22 +789,27 @@ fn lazy_grid_view(
         c.spacing != main_axis_spacing
             || c.cache.total_items != total_count
             || c.cache.slots_per_line != slots_per_line.max(1)
+            || c.cache.whole_lines != whole_lines
             || c.cache.estimated_main != estimated_line_main
             || c.cache.density != compost_ui::dp::scale_factor()
     });
     if cache_config_changed {
         controller.with_mut(|c| {
             c.spacing = main_axis_spacing;
-            c.cache
-                .configure(total_count, slots_per_line, estimated_line_main)
+            c.cache.configure(
+                total_count,
+                slots_per_line,
+                &whole_lines,
+                estimated_line_main,
+            )
         });
     }
     let total_main = controller.with(|c| {
         c.cache
             .total_main_size(estimated_line_main, main_axis_spacing)
     });
-    let total_main_with_padding = total_main + padding_main + padding_main;
-    let cross_with_padding = grid_slots.cross_size + padding_cross + padding_cross;
+    let total_main_with_padding = total_main + padding_main[0] + padding_main[1];
+    let cross_with_padding = grid_slots.cross_size + padding_cross[0] + padding_cross[1];
     let child_size = axis.pack_size(total_main_with_padding, cross_with_padding);
     if scroll_controller.with(|c| c.child_size() != child_size) {
         scroll_controller.with_mut(|c| c.override_child_size(child_size));
@@ -775,7 +822,7 @@ fn lazy_grid_view(
     if let Some((index, offset)) = pending {
         controller.with_mut(|c| c.pending = None);
         if index < total_count {
-            let main = controller.with(|c| c.line_offset(index / slots_per_line.max(1))) + offset;
+            let main = controller.with(|c| c.line_offset(c.cache.line_of(index))) + offset;
             let end = child_size_main_end(axis, child_size, visible_size);
             let position = axis.scroll_position(main.min(end).max(Px::ZERO));
             scroll_controller.with_mut(|c| c.set_scroll_position(position));
@@ -788,14 +835,13 @@ fn lazy_grid_view(
         estimated_line_main,
         main_axis_spacing,
     );
-    let viewport_span = (viewport_span - (padding_main * 2)).max(Px::ZERO);
+    let viewport_span = (viewport_span - padding_main[0] - padding_main[1]).max(Px::ZERO);
 
     let visible_plan = controller.with(|c| {
         compute_visible_items(
             &plan,
             &c.cache,
             total_count,
-            slots_per_line,
             scroll_offset,
             viewport_span,
             overscan,
@@ -823,13 +869,14 @@ fn lazy_grid_view(
         }),
     );
 
-    let viewport_limit = viewport_span + padding_main + padding_main;
+    let viewport_limit = viewport_span + padding_main[0] + padding_main[1];
     let visible_layout_items = visible_plan
         .items
         .iter()
         .map(|item| VisibleGridLayoutItem {
             line_index: item.line_index,
             slot_index: item.slot_index,
+            whole_line: item.whole_line,
         })
         .collect();
 
@@ -886,7 +933,6 @@ fn compute_visible_items(
     plan: &LazySlotPlan,
     cache: &LazyGridCache,
     total_count: usize,
-    slots_per_line: usize,
     scroll_offset: Px,
     viewport_span: Px,
     overscan: usize,
@@ -894,7 +940,7 @@ fn compute_visible_items(
     spacing: Px,
 ) -> VisibleGridPlan {
     let total_lines = cache.line_count();
-    if total_count == 0 || slots_per_line == 0 || total_lines == 0 {
+    if total_count == 0 || total_lines == 0 {
         return VisibleGridPlan::empty();
     }
 
@@ -911,9 +957,9 @@ fn compute_visible_items(
 
     let mut items = Vec::new();
     for line in start_line..end_line {
-        let start_index = line * slots_per_line;
-        let end_index = (start_index + slots_per_line).min(total_count);
-        for index in start_index..end_index {
+        let on_line = cache.items_of(line);
+        let (start_index, whole_line) = (on_line.start, cache.is_whole(line));
+        for index in on_line {
             if let Some((slot, local_index)) = plan.resolve(index) {
                 let key_hash = if let Some(provider) = &slot.key_provider {
                     provider.call(local_index)
@@ -925,6 +971,7 @@ fn compute_visible_items(
                     local_index,
                     line_index: line,
                     slot_index: index - start_index,
+                    whole_line,
                     builder: slot.builder,
                     key_hash,
                 });
@@ -960,6 +1007,21 @@ pub(crate) struct GridSlots {
 impl GridSlots {
     pub(crate) fn len(&self) -> usize {
         self.sizes.len()
+    }
+
+    /// How large the cell at `slot` is, or the whole line.
+    fn cell(&self, slot: usize, whole_line: bool) -> Px {
+        if whole_line {
+            let (Some(first), Some(last), Some(size)) = (
+                self.positions.first(),
+                self.positions.last(),
+                self.sizes.last(),
+            ) else {
+                return Px::ZERO;
+            };
+            return *last + *size - *first;
+        }
+        self.sizes.get(slot).copied().unwrap_or(Px::ZERO)
     }
 }
 
@@ -1053,6 +1115,7 @@ struct MeasuredGridItem {
     child: LayoutChild,
     line_index: usize,
     slot_index: usize,
+    whole_line: bool,
     size: ComputedData,
 }
 
@@ -1061,6 +1124,7 @@ struct VisibleGridItem {
     local_index: usize,
     line_index: usize,
     slot_index: usize,
+    whole_line: bool,
     builder: RenderSlotWith<usize>,
     key_hash: u64,
 }
@@ -1155,6 +1219,9 @@ fn lazy_grid_focus_beyond_bounds(args: LazyGridFocusArgs) -> impl Fn(FocusDirect
 struct LazyGridCache {
     total_items: usize,
     slots_per_line: usize,
+    whole_lines: Vec<usize>,
+    /// The first item of each line.
+    line_starts: Vec<usize>,
     estimated_main: Px,
     density: f64,
     first_measured: Option<Px>,
@@ -1163,14 +1230,25 @@ struct LazyGridCache {
 }
 
 impl LazyGridCache {
-    fn configure(&mut self, count: usize, slots_per_line: usize, estimated: Px) {
+    fn configure(
+        &mut self,
+        count: usize,
+        slots_per_line: usize,
+        whole_lines: &[usize],
+        estimated: Px,
+    ) {
         let density = compost_ui::dp::scale_factor();
         let density_changed = self.density != density;
         let slots_per_line = slots_per_line.max(1);
-        if self.total_items != count || self.slots_per_line != slots_per_line {
+        if self.total_items != count
+            || self.slots_per_line != slots_per_line
+            || self.whole_lines != whole_lines
+        {
             self.total_items = count;
             self.slots_per_line = slots_per_line;
-            let lines = line_count(count, self.slots_per_line);
+            self.whole_lines = whole_lines.to_vec();
+            self.line_starts = line_starts(count, slots_per_line, whole_lines);
+            let lines = self.line_starts.len();
             self.measured_line_main = vec![None; lines];
             self.fenwick.resize(lines);
         }
@@ -1187,6 +1265,23 @@ impl LazyGridCache {
                 }
             }
         }
+    }
+
+    /// The items that lie on `line`.
+    fn items_of(&self, line: usize) -> Range<usize> {
+        let start = |line: usize| self.line_starts.get(line).copied();
+        start(line).unwrap_or(self.total_items)..start(line + 1).unwrap_or(self.total_items)
+    }
+
+    /// The line item `index` lies on.
+    fn line_of(&self, index: usize) -> usize {
+        (self.line_starts.partition_point(|start| *start <= index)).saturating_sub(1)
+    }
+
+    /// Whether one item has `line` to itself.
+    fn is_whole(&self, line: usize) -> bool {
+        (self.line_starts.get(line))
+            .is_some_and(|start| self.whole_lines.binary_search(start).is_ok())
     }
 
     fn line_count(&self) -> usize {
@@ -1254,12 +1349,18 @@ fn child_size_main_end(axis: LazyAxis, content: ComputedData, visible: ComputedD
     axis.main(&content) - axis.main(&visible)
 }
 
-fn line_count(item_count: usize, slots_per_line: usize) -> usize {
-    if item_count == 0 || slots_per_line == 0 {
-        0
-    } else {
-        item_count.div_ceil(slots_per_line)
+/// The first item of each line. Those in `whole_lines` have a line to themselves, and the next begins a new one.
+fn line_starts(item_count: usize, slots_per_line: usize, whole_lines: &[usize]) -> Vec<usize> {
+    let slots_per_line = slots_per_line.max(1);
+    let mut starts = Vec::with_capacity(item_count.div_ceil(slots_per_line) + whole_lines.len());
+    let mut from = 0;
+    for &whole in whole_lines {
+        starts.extend((from..whole).step_by(slots_per_line));
+        starts.push(whole);
+        from = whole + 1;
     }
+    starts.extend((from..item_count).step_by(slots_per_line));
+    starts
 }
 
 fn calculate_cells_cross_axis_size(available: Px, slot_count: usize, spacing: Px) -> Vec<Px> {
@@ -1300,7 +1401,9 @@ mod tests {
         },
     };
 
-    use super::{GridCells, LazyGridCache, LazyGridController, lazy_grid_view, lazy_vertical_grid};
+    use super::{
+        GridCells, LazyGridCache, LazyGridController, Padding, lazy_grid_view, lazy_vertical_grid,
+    };
 
     #[compost]
     fn collapsed_viewport_fixture(
@@ -1348,6 +1451,68 @@ mod tests {
         );
     }
 
+    #[compost]
+    fn tile(#[prop(into)] tag: String) {
+        fixed_test_box().tag(tag).width(10).height(10);
+    }
+
+    #[test]
+    fn an_item_with_a_whole_line_is_as_wide_as_all_cells_and_the_next_begins_a_line() {
+        let mut session = compost_ui::testing::UiTest::new()
+            .content(|| {
+                material_theme().child(|| {
+                    lazy_vertical_grid()
+                        .columns(GridCells::fixed(2))
+                        .modifier(Modifier::new().width(Dp(72.0)).height(Dp(200.0)))
+                        .scrollbar_behavior(ScrollBarBehavior::Hidden)
+                        .main_axis_spacing(Dp(3.0))
+                        .cross_axis_spacing(Dp(4.0))
+                        .cross_axis_alignment(MainAxisAlignment::Start)
+                        .item_alignment(CrossAxisAlignment::End)
+                        .content_padding_values(Padding::new(Dp(2.0), Dp(5.0), Dp(6.0), Dp(8.0)))
+                        .whole_line_item(|| tile("heading"))
+                        .item(|| tile("first"))
+                        .whole_line_item(|| tile("second heading"))
+                        .item(|| tile("second"))
+                        .item(|| tile("third"))
+                        .item(|| tile("fourth"));
+                });
+            })
+            .viewport(72, 200);
+        session.frame();
+        let settled = session.frames(4);
+        // The cells are 30 wide, at 2 and 36; an item stands at the end of its room.
+        settled.node("heading").position(56, 5);
+        settled.node("first").position(22, 18);
+        settled.node("second heading").position(56, 31);
+        settled.node("second").position(22, 44);
+        settled.node("third").position(56, 44);
+        settled.node("fourth").position(22, 57);
+    }
+
+    #[test]
+    fn whole_lines_break_the_lines_around_them() {
+        let mut cache = LazyGridCache::default();
+        cache.configure(9, 3, &[0, 5], Px(20));
+        let lines: Vec<_> = (0..cache.line_count())
+            .map(|line| (cache.items_of(line), cache.is_whole(line)))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                (0..1, true),
+                (1..4, false),
+                (4..5, false),
+                (5..6, true),
+                (6..9, false)
+            ]
+        );
+        assert_eq!(
+            [0, 3, 4, 5, 8].map(|index| cache.line_of(index)),
+            [0, 1, 2, 3, 4]
+        );
+    }
+
     #[test]
     fn density_changes_rebase_unvisited_lines_without_round_trip_drift() {
         let runtime = compost_ui::RuntimeSession::new();
@@ -1357,7 +1522,7 @@ mod tests {
             || {
                 compost_ui::dp::set_scale_factor(1.0);
                 let mut cache = LazyGridCache::default();
-                cache.configure(6, 2, Px(20));
+                cache.configure(6, 2, &[], Px(20));
                 cache.record_line_measurement(0, Px(33), Px(20));
                 cache.record_line_measurement(2, Px(55), Px(20));
                 for (density, estimated, spacing, offset, total) in [
@@ -1367,7 +1532,7 @@ mod tests {
                     (1.0, 20, 4, 37, 116),
                 ] {
                     compost_ui::dp::set_scale_factor(density);
-                    cache.configure(6, 2, Px(estimated));
+                    cache.configure(6, 2, &[], Px(estimated));
                     assert_eq!(
                         cache.offset_for_line(1, Px(estimated), Px(spacing)),
                         Px(offset)
@@ -1381,16 +1546,16 @@ mod tests {
     #[test]
     fn estimate_changes_rebase_line_offsets_and_column_changes_clear_measurements() {
         let mut cache = LazyGridCache::default();
-        cache.configure(10, 2, Px(100));
+        cache.configure(10, 2, &[], Px(100));
         for (index, size) in [(0, 40), (1, 60), (3, 80)] {
             cache.record_line_measurement(index, Px(size), Px(100));
         }
         assert_eq!(cache.total_main_size(Px(100), Px(8)), Px(412));
-        cache.configure(10, 2, Px(20));
+        cache.configure(10, 2, &[], Px(20));
         assert_eq!(cache.total_main_size(Px(20), Px(8)), Px(252));
         assert_eq!(cache.offset_for_line(2, Px(20), Px(8)), Px(116));
         assert_eq!(cache.line_index_for_offset(Px(116), Px(20), Px(8)), 2);
-        cache.configure(10, 3, Px(20));
+        cache.configure(10, 3, &[], Px(20));
         assert_eq!(cache.total_main_size(Px(20), Px(8)), Px(104));
     }
 
@@ -1443,8 +1608,8 @@ mod tests {
             .item_alignment(CrossAxisAlignment::Start)
             .estimated_line_main(Px::new(10))
             .overscan(0)
-            .padding_main(Px::new(4))
-            .padding_cross(Px::new(4))
+            .padding_main([Px::new(4); 2])
+            .padding_cross([Px::new(4); 2])
             .slots(vec![super::LazySlot::items(
                 4,
                 RenderSlotWith::new(|index| match index {
@@ -1499,8 +1664,8 @@ mod tests {
             .item_alignment(CrossAxisAlignment::Start)
             .estimated_line_main(Px::new(10))
             .overscan(0)
-            .padding_main(Px::new(4))
-            .padding_cross(Px::new(4))
+            .padding_main([Px::new(4); 2])
+            .padding_cross([Px::new(4); 2])
             .slots(vec![super::LazySlot::items(
                 4,
                 RenderSlotWith::new(|index| match index {
@@ -1568,8 +1733,8 @@ mod tests {
                     .item_alignment(CrossAxisAlignment::Start)
                     .estimated_line_main(Px::new(10))
                     .overscan(0)
-                    .padding_main(Px::new(4))
-                    .padding_cross(Px::new(4))
+                    .padding_main([Px::new(4); 2])
+                    .padding_cross([Px::new(4); 2])
                     .slots(vec![super::LazySlot::items(
                         4,
                         RenderSlotWith::new(|index| match index {
@@ -1639,8 +1804,8 @@ mod tests {
                     .item_alignment(CrossAxisAlignment::Start)
                     .estimated_line_main(Px::new(20))
                     .overscan(0)
-                    .padding_main(Px::new(4))
-                    .padding_cross(Px::new(4))
+                    .padding_main([Px::new(4); 2])
+                    .padding_cross([Px::new(4); 2])
                     .slots(vec![super::LazySlot::items(
                         20,
                         RenderSlotWith::new(|index| {

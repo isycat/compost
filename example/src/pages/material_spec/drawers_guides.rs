@@ -25,7 +25,7 @@ use compost_ui::{
     remember, use_context,
 };
 
-use crate::res::I18N;
+use crate::{pages::material_spec::FigureSizeExt as _, res::I18N};
 
 use super::{
     Geometry, annotations, bullets, drawer_content, drawer_figure, drawer_marker, drawer_scene,
@@ -531,7 +531,7 @@ fn device(x: f64, y: f64, width: f64, height: f64, child: Option<RenderSlot>) {
         .modifier(
             Modifier::new()
                 .offset(Dp(x), Dp(y))
-                .required_size(Dp(width), Dp(height))
+                .figure_size(Dp(width), Dp(height))
                 .background_with_shape(scheme.surface, Shape::rounded_rectangle(Dp(24.0)))
                 .border_with_shape(
                     Dp(8.0),
@@ -566,7 +566,7 @@ fn guide_scene(kind: u8, selected: State<usize>) {
                 .modifier(
                     Modifier::new()
                         .offset(Dp(432.0), Dp(476.0))
-                        .required_size(Dp(384.0), Dp(80.0))
+                        .figure_size(Dp(384.0), Dp(80.0))
                         .clip_to_bounds(),
                 )
                 .children(move || {
@@ -746,7 +746,7 @@ fn guide_scene(kind: u8, selected: State<usize>) {
 fn scroll_drawer(selected: State<usize>) {
     let scroll = remember(ScrollableController::new);
     boxed()
-        .modifier(Modifier::new().required_size(Dp(360.0), Dp(584.0)))
+        .modifier(Modifier::new().figure_size(Dp(360.0), Dp(584.0)))
         .children(move || {
             column()
                 .modifier(Modifier::new().fill_max_size().vertical_scroll(scroll))
@@ -979,7 +979,7 @@ fn a11y_card(
         .modifier(
             Modifier::new()
                 .offset(Dp(x), Dp(y))
-                .required_size(Dp(width), Dp(height))
+                .figure_size(Dp(width), Dp(height))
                 .background_with_shape(
                     scheme.surface_container_low,
                     Shape::rounded_rectangle(Dp(24.0)),
@@ -1003,7 +1003,7 @@ fn a11y_card(
 fn focus_ring(x: f64, y: f64, width: f64, fill: Option<bool>) {
     let base = Modifier::new()
         .offset(Dp(x - 4.0), Dp(y - 4.0))
-        .required_size(Dp(width + 8.0), Dp(64.0));
+        .figure_size(Dp(width + 8.0), Dp(64.0));
     let modifier = if fill.unwrap_or(false) {
         base.background_with_shape(srgb(29, 27, 32).with_alpha(0.1), Shape::CAPSULE)
     } else {
@@ -1019,7 +1019,7 @@ fn key_chip(#[prop(into)] label: String, x: f64, y: f64, width: f64) {
         .modifier(
             Modifier::new()
                 .offset(Dp(x), Dp(y))
-                .required_size(Dp(width), Dp(40.0))
+                .figure_size(Dp(width), Dp(40.0))
                 .background_with_shape(a11y_purple(), Shape::rounded_rectangle(Dp(4.0))),
         )
         .children(move || {
@@ -1035,7 +1035,7 @@ fn icon_states() {
         .modifier(
             Modifier::new()
                 .offset(Dp(48.0), Dp(40.0))
-                .required_size(Dp(336.0), Dp(112.0)),
+                .figure_size(Dp(336.0), Dp(112.0)),
         )
         .children(|| {
             column()
@@ -1070,7 +1070,7 @@ fn labeling_figure(photos: bool) {
         .modifier(
             Modifier::new()
                 .offset(Dp(487.0), Dp(84.0))
-                .required_size(Dp(172.0), Dp(151.0))
+                .figure_size(Dp(172.0), Dp(151.0))
                 .background_with_shape(scheme.surface, Shape::rounded_rectangle(Dp(8.0)))
                 .border_with_shape(Dp(3.0), a11y_purple(), Shape::rounded_rectangle(Dp(8.0)))
                 .padding_symmetric(Dp(22.0), Dp(18.0)),

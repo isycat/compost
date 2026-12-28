@@ -490,6 +490,7 @@ fn article_tabs(
     selected: State<&'static str>,
     pages: Option<Vec<ArticlePage>>,
     pinned: Option<State<bool>>,
+    scroll: Option<State<ScrollableController>>,
 ) {
     let width = remember(|| Dp(900.0));
     let pinned = if let Some(pinned) = pinned {
@@ -532,7 +533,9 @@ fn article_tabs(
                         },
                     ),
             );
-            article_tab_row(selected, width, pinned).pages_optional(pages.clone());
+            article_tab_row(selected, width, pinned)
+                .pages_optional(pages.clone())
+                .scroll_optional(scroll);
         });
 }
 
@@ -542,6 +545,7 @@ fn article_tab_row(
     width: State<Dp>,
     pinned: State<bool>,
     pages: Option<Vec<ArticlePage>>,
+    scroll: Option<State<ScrollableController>>,
 ) {
     let horizontal = remember(ScrollableController::new);
     let contents = remember(|| [Dp(160.0); 4]);
@@ -656,7 +660,8 @@ fn article_tab_row(
                         available,
                         progress,
                         viewport_width,
-                    );
+                    )
+                    .scroll_optional(scroll);
                 });
             if next {
                 spacer().modifier(Modifier::new().width(Dp(8.0)));
@@ -816,6 +821,7 @@ fn article_tab_strip(
     available: [bool; 4],
     progress: [f32; 4],
     viewport_width: Px,
+    scroll: Option<State<ScrollableController>>,
 ) {
     let minimums = article_tab_minimums(contents);
     let reveal = ArticleTabReveal {
@@ -917,6 +923,13 @@ fn article_tab_strip(
                             index,
                             Callback::new(move || {
                                 super::article_navigation::focus_article_tab(navigation, index);
+                                if selected.get() == label
+                                    && let Some(scroll) = scroll
+                                {
+                                    scroll.with_mut(|scroll| {
+                                        scroll.set_scroll_position(PxPosition::ZERO)
+                                    });
+                                }
                                 selected.set(label);
                                 focus::defer_keyboard_until_layout();
                             }),
