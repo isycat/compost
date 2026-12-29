@@ -4,16 +4,19 @@ use compost_ui::{
     Callback, CallbackWith, Dp, FocusProperties, FocusRequester, MOUSE_POINTER_ID, Modifier,
     PressKeyEventType, PxPosition, State,
     accesskit::{Action, Node, NodeId, Role, Toggled},
-    compost,
+    compost, focus,
     layout::{Stack, layout},
     modifier::FocusModifierExt as _,
     testing::UiTest,
     winit::keyboard::NamedKey,
 };
 
-use crate::modifier::{
-    ClickableArgs, CombinedClickableArgs, DraggableArgs, InteractionState, KeyEvent,
-    ModifierExt as _, SelectableArgs, SemanticsArgs, ToggleableArgs,
+use crate::{
+    modifier::{
+        ClickableArgs, CombinedClickableArgs, DragDelta, DraggableArgs, InteractionState, KeyEvent,
+        ModifierExt as _, SelectableArgs, SemanticsArgs, ToggleableArgs,
+    },
+    shape_def::Shape,
 };
 
 fn node(test: &UiTest, label: &str, role: Role) -> (NodeId, Node) {
@@ -537,4 +540,87 @@ fn a_press_that_becomes_a_drag_is_no_click() {
             assert_eq!(clicks.get(), clicked, "a finger, to {to:?}, {on_it}");
         }
     }
+}
+
+#[compost]
+fn dragged_in_a_clip(gone: State<f32>) {
+    let size = Modifier::new().size(Dp(40.0), Dp(40.0));
+    let drags = size.clone().draggable(DraggableArgs {
+        on_drag_delta: CallbackWith::new(move |by: DragDelta| {
+            gone.with_mut(|gone| *gone += by.x.to_f32())
+        }),
+        ..Default::default()
+    });
+    layout(Stack)
+        .modifier(size.clip_to_bounds())
+        .child(move || plain(drags.clone()));
+}
+
+/// What a press began in follows the pointer out of the clip it lies in.
+#[test]
+fn a_drag_goes_on_past_the_edge_of_its_clip() {
+    let test = UiTest::new().viewport(200, 100).record_scene();
+    let gone = test.state(0.0);
+    let mut test = test.content(|| dragged_in_a_clip(gone));
+    test.frame();
+    let [start, over, end] = [10.0, 100.0, 180.0].map(|x| PxPosition::from_f32_xy(x, 20.0));
+    test.pointer_move(MOUSE_POINTER_ID, start);
+    test.pointer_press(MOUSE_POINTER_ID, start, PressKeyEventType::Left);
+    test.frame();
+    for to in [over, end] {
+        test.pointer_move(MOUSE_POINTER_ID, to);
+        test.frame();
+    }
+    test.pointer_release(MOUSE_POINTER_ID, end, PressKeyEventType::Left);
+    test.frame();
+    assert!(gone.get() > 150.0, "{}", gone.get());
+}
+
+/// Something round which only what lies in `shape` shows, which counts its clicks.
+#[compost]
+fn clipped(clicks: State<usize>, under: Modifier, shape: Shape) {
+    layout(Stack).child(move || {
+        let ground = under.clone().clip_shape(shape);
+        layout(Stack).modifier(ground.clickable(ClickableArgs {
+            on_click: Callback::new(move || clicks.with_mut(|clicks| *clicks += 1)),
+            ..Default::default()
+        }));
+    });
+}
+
+/// What is laid out larger than its place hears presses on all of what is drawn of it.
+#[test]
+fn a_clipped_target_larger_than_its_place_is_pressed_up_to_its_edge() {
+    let test = UiTest::new().viewport(200, 100).record_scene();
+    let clicks = test.state(0);
+    let under = Modifier::new()
+        .offset(Dp(20.0), Dp(20.0))
+        .size(Dp(18.0), Dp(18.0))
+        .required_size(Dp(24.0), Dp(24.0));
+    let mut test = test.content(move || clipped(clicks, under.clone(), Shape::RECTANGLE));
+    test.frame();
+    for x in [18.0, 29.0, 40.0] {
+        test.click_at(PxPosition::from_f32_xy(x, 29.0));
+        test.frame();
+    }
+    assert_eq!(clicks.get(), 3);
+}
+
+/// A control that is disabled hears no keys, so there is no focus to go back to.
+#[test]
+fn a_disabled_control_is_no_focus_to_save() {
+    let test = UiTest::new();
+    let enabled = test.state(true);
+    let clicks = test.state(0);
+    let interaction = test.state(InteractionState::new());
+    let requester = test.run(FocusRequester::new);
+    let mut test = test.content(|| click_target(enabled, clicks, interaction, requester));
+    test.frame();
+    test.run(|| requester.request_focus());
+    test.frame();
+    assert!(test.run(focus::is_window_focused));
+    assert!(test.run(focus::save_focus).is_some());
+    test.run(|| enabled.set(false));
+    test.frame();
+    assert!(test.run(focus::save_focus).is_none());
 }

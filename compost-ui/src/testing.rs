@@ -152,7 +152,8 @@ impl<'a> UiTest<'a> {
 
     /// Records draw modifiers and scene geometry without a GPU.
     ///
-    /// Use for CPU tests that need draw-defined clips or other scene metadata.
+    /// Use for CPU tests that need draw-defined clips or other scene metadata. Without it nothing is clipped, so a press
+    /// can land on what a clip hides.
     pub fn record_scene(mut self) -> Self {
         self.record_scene = true;
         self

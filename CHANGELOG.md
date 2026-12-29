@@ -2,6 +2,13 @@
 
 ## 2026-12-29
 
+### 0.3.5 of compost-ui
+
+- A drag goes on once the pointer leaves the clip it began in, as in Compose: what a press began in is given the pointer's position wherever it goes. Before, a tab, a panel or a slider in a clipped place stopped following there.
+- What a required size makes larger than its place is pressed on all of it where it clips itself to a shape too.
+- `focus::is_window_focused` says whether the window has the keyboard, and `focus::save_focus` gives nothing once the focused control is disabled.
+- A test that presses near clipped content needs `UiTest::record_scene`, as clips are known once they are drawn.
+
 ### 0.3.4 of compost-ui
 
 - With the focus nowhere, an arrow key no longer moves it into the window. Only Tab does, as in Compose.

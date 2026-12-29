@@ -588,8 +588,8 @@ mod tests {
         renderer.frames(3);
         assert_eq!(
             clicks.get(),
-            1,
-            "releasing outside the mask cancels activation"
+            2,
+            "a release within the bounds activates though the mask hides it, as in Compose"
         );
     }
 

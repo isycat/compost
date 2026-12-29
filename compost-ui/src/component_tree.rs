@@ -3851,7 +3851,8 @@ fn bounds_hit_path(
 }
 
 /// Where a modifier inside `count` layout modifiers hears the pointer, if that sticks out of the node: a required size
-/// may be larger than what is around it leaves, and is pressed where it is drawn. A clip ends it at the node.
+/// may be larger than what is around it leaves, and is pressed where it is drawn. A clip to the node ends it there; one
+/// with a region of its own is heeded along with the clips around the node.
 fn overflowing_reach(metadata: &ComponentNodeMetaData, count: usize) -> Option<DrawLayoutBounds> {
     let bounds = metadata.draw_layout.bounds_inside(count)?;
     let size = metadata.computed_data?;
@@ -3862,7 +3863,7 @@ fn overflowing_reach(metadata: &ComponentNodeMetaData, count: usize) -> Option<D
     );
     let sticks_out =
         at.x < 0.0 || at.y < 0.0 || end.x > size.width.to_f32() || end.y > size.height.to_f32();
-    (sticks_out && !metadata.clips_children).then_some(bounds)
+    (sticks_out && (!metadata.clips_children || metadata.clip_region().is_some())).then_some(bounds)
 }
 
 /// Whether `reaches` holds for a modifier that hears the pointer, given the point within it and its size.
@@ -4328,19 +4329,33 @@ fn run_pointer_input_for_node<F>(
                 position,
             ) == Some(true)
         });
-    if !beside_clip
+    // What a press began in follows the pointer to wherever it goes, as in Compose.
+    let holds_pointer = dispatch_ctx
+        .active_pointer_paths
+        .values()
+        .any(|path| path.contains(&instance_key))
+        || dispatch_ctx
+            .pointer_changes
+            .iter()
+            .zip(dispatch_ctx.pointer_change_paths)
+            .any(|(change, path)| {
+                matches!(change.content, CursorEventContent::Released(_))
+                    && path.contains(&instance_key)
+            });
+    let heeds_clips = !beside_clip && !holds_pointer;
+    if heeds_clips
         && let (Some(cursor_pos), Some(clip_rect)) = (*cursor_position_ref, event_clip_rect)
         && !clip_rect.contains(cursor_pos)
     {
         cursor_position_ref = &mut dummy_cursor_position;
     }
-    if !beside_clip
+    if heeds_clips
         && let Some(position) = *cursor_position_ref
         && !inside_shape_clips(dispatch_ctx.tree, dispatch_ctx.metadatas, node_id, position)
     {
         cursor_position_ref = &mut dummy_cursor_position;
     }
-    if !beside_clip
+    if heeds_clips
         && let (Some(position), Some(bounds)) = (*cursor_position_ref, *event_clip_bounds)
         && !bounds.contains(position)
     {
@@ -7134,7 +7149,7 @@ mod tests {
                 PointerEventPass::Main,
                 PointerEventPass::Final
             ]
-            .map(|pass| (0, pass, 1, None)),
+            .map(|pass| (0, pass, 1, Some(left))),
             "a captured target scrolled outside its clip must still receive release"
         );
         assert!(tree.active_pointer_paths.is_empty());
@@ -7729,6 +7744,7 @@ mod tests {
         assert!(!tree.focus_owner.has_pending_navigation());
         {
             let _binding = bind_focus_owner(&mut tree.focus_owner);
+            assert!(!focus::is_window_focused());
             assert!(!focus::request_move_focus(FocusDirection::Previous));
         }
         tree.focus_owner.set_owner_focused(true);

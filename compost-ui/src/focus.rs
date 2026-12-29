@@ -832,9 +832,19 @@ impl FocusRestorationTarget {
 ///
 /// Saving does not move focus or keep the target alive. Restore only while
 /// the temporary UI still owns focus, so later user navigation is
-/// preserved.
+/// preserved. Returns `None` where nothing hears the keys, as once the
+/// focused control is disabled.
 pub fn save_focus() -> Option<FocusRestorationTarget> {
-    with_focus_owner(|owner| owner.active.map(|id| FocusRestorationTarget { id }))
+    with_focus_owner(|owner| {
+        let active = owner.active.filter(|&id| owner.can_request_focus(id));
+        active.map(|id| FocusRestorationTarget { id })
+    })
+}
+
+/// Whether the window has the keyboard. Without it nothing in the window is
+/// focused; the target it had gets focus back along with the window.
+pub fn is_window_focused() -> bool {
+    with_focus_owner(|owner| owner.owner_focused)
 }
 
 /// Returns the traversal direction responsible for the focus callback
