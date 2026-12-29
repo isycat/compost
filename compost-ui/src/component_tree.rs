@@ -4646,6 +4646,11 @@ fn dispatch_default_focus_keyboard_navigation(
         let Some(direction) = default_focus_navigation_direction(event, modifiers) else {
             return true;
         };
+        // With the focus nowhere, only Tab brings it into the window. The arrows go from where it is.
+        let by_tab = matches!(direction, FocusDirection::Next | FocusDirection::Previous);
+        if !by_tab && focus_owner.active_handle_id().is_none() {
+            return true;
+        }
         match try_dispatch_focus_move_request(tree, direction, focus_owner) {
             FocusMoveRequestResult::Moved => false,
             FocusMoveRequestResult::Retry(direction) => {

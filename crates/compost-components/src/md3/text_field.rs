@@ -40,8 +40,8 @@ use crate::{
         text_edit_core::DisplayTransform,
         text_input::{
             DISABLED_CONTENT_ALPHA, DisplayTransformText, TextInputController, TextInputProps,
-            TextInputValue, create_surface_args, observing_value_change, text_input_core,
-            visual_focus,
+            TextInputValue, create_surface_args, observing_value_change, paste_text,
+            text_input_core, visual_focus,
         },
         theme::{
             ContentColor, MaterialColorScheme, MaterialShapes, MaterialTheme, TextSelectionColors,
@@ -1324,6 +1324,7 @@ fn text_field_slot(content: RenderSlot, color: Color) {
 fn apply_menu_action(
     action: TextFieldMenuAction,
     controller: State<TextInputController>,
+    on_value_change: Option<CallbackWith<TextInputValue>>,
     on_change: CallbackWith<String, String>,
     input_transform: Option<CallbackWith<String, String>>,
     enabled: bool,
@@ -1350,9 +1351,7 @@ fn apply_menu_action(
             if read_only {
                 return;
             }
-            controller.with_mut(|c| {
-                c.paste_from_clipboard_with_pipeline(on_change, input_transform);
-            });
+            paste_text(controller, on_value_change, on_change, input_transform);
         }
         TextFieldMenuAction::SelectAll => {
             controller.with_mut(|c| c.select_all());
@@ -1776,6 +1775,7 @@ pub fn text_field(
                             apply_menu_action(
                                 action,
                                 controller,
+                                on_value_change,
                                 on_change,
                                 input_transform,
                                 enabled,

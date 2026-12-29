@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-29
+
+### 0.3.4 of compost-ui
+
+- With the focus nowhere, an arrow key no longer moves it into the window. Only Tab does, as in Compose.
+
+### 0.3.3 of compost-ui-components and 0.3.1 of compost-ui-platform
+
+- `basic_text_field` opens a menu with Cut, Copy, Paste and Select all under a right press, as in Compose. Before, a right press did nothing. `TextContextMenuColors` sets its colors.
+- Paste in a text field's menu works on the web too.
+- `clipboard::read_text` reads the clipboard on every platform, the web included, and `clipboard::may_have_text` says whether there may be something to paste.
+
 ## 2026-12-28
 
 ### 0.3.3 of compost-ui and 0.3.2 of compost-ui-components

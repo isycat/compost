@@ -4,10 +4,12 @@
 //!
 //! Collect short-form input when the full text field decoration is not needed.
 mod basic;
+mod context_menu;
 
 use compost_foundation::modifier::{
     InteractionState, InteractionVisualState, ModifierExt as _, Padding,
 };
+use compost_platform::clipboard;
 use compost_ui::{
     AccessibilityActionHandler, AccessibilityNode, AxisConstraint, Callback, CallbackWith, Color,
     ComputedData, Constraint, CursorEventContent, Dp, ImeInput, ImeInputModifierNode, ImeRequest,
@@ -47,6 +49,7 @@ pub use basic::{
     PasswordTransformation, TextFieldLayout, TextTransformation, VisualTransformation,
     basic_text_field,
 };
+pub use context_menu::TextContextMenuColors;
 
 pub(crate) const DISABLED_CONTENT_ALPHA: f32 = 0.38;
 
@@ -65,6 +68,25 @@ pub(crate) fn observing_value_change(
             notify.call(value);
         }
     }
+}
+
+/// Puts the clipboard's text in place of the selection, once the platform gives it.
+pub(crate) fn paste_text(
+    controller: State<TextInputController>,
+    notify: Option<CallbackWith<TextInputValue>>,
+    on_change: CallbackWith<String, String>,
+    input_transform: Option<CallbackWith<String, String>>,
+) {
+    clipboard::read_text(move |text| {
+        let Some(text) = text.filter(|_| controller.is_alive()) else {
+            return;
+        };
+        observing_value_change(controller, notify, || {
+            controller.with_mut(|editor| {
+                editor.replace_selected_text_with_pipeline(&text, on_change, input_transform);
+            });
+        });
+    });
 }
 
 pub(crate) const DISABLED_OUTLINE_ALPHA: f32 = 0.12;

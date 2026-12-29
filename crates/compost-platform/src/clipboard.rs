@@ -217,9 +217,30 @@ pub fn set_text(text: &str) {
 
 /// Returns clipboard text when synchronous clipboard access is available.
 ///
-/// Browser paste text is delivered through clipboard input events instead.
+/// Browser paste text is delivered through clipboard input events instead, or by [`read_text`].
 pub fn get_text() -> Option<String> {
     with_clipboard_mut(|clipboard| clipboard.get_text()).flatten()
+}
+
+/// Gives `done` the clipboard text, or `None` where there is none or it may not be read.
+///
+/// Call this from an action of the user, such as a Paste command. A browser answers later and may
+/// ask the user first; elsewhere `done` runs before this returns.
+pub fn read_text(done: impl FnOnce(Option<String>) + 'static) {
+    #[cfg(target_family = "wasm")]
+    web::read_text(done);
+    #[cfg(not(target_family = "wasm"))]
+    done(get_text());
+}
+
+/// Whether [`read_text`] may have text to give.
+///
+/// A browser tells only whether it can be asked, as looking for text would already ask the user.
+pub fn may_have_text() -> bool {
+    #[cfg(target_family = "wasm")]
+    return web::can_read_text();
+    #[cfg(not(target_family = "wasm"))]
+    get_text().is_some_and(|text| !text.is_empty())
 }
 
 /// Clears clipboard contents when clipboard access is available.

@@ -196,20 +196,49 @@ pub(super) fn write_text(text: String, completion: impl FnOnce(bool) + 'static) 
         }
     };
     spawn_local(async move {
-        let Some(window) = web_sys::window() else {
+        let Some(clipboard) = clipboard() else {
             completion(false);
             return;
         };
-        let clipboard = window.navigator().clipboard();
-        let value: &web_sys::wasm_bindgen::JsValue = clipboard.as_ref();
-        if value.is_undefined() || value.is_null() {
-            completion(false);
-            return;
-        }
         let succeeded = JsFuture::from(clipboard.write_text(&text)).await.is_ok();
         if !succeeded {
             warn!("Browser clipboard write was not accepted");
         }
         completion(succeeded);
+    });
+}
+
+/// The browser's clipboard, which only a page served safely has.
+fn clipboard() -> Option<web_sys::Clipboard> {
+    let clipboard = web_sys::window()?.navigator().clipboard();
+    let value: &web_sys::wasm_bindgen::JsValue = clipboard.as_ref();
+    (!value.is_undefined() && !value.is_null()).then_some(clipboard)
+}
+
+pub(super) fn can_read_text() -> bool {
+    // Some browsers let a page only write.
+    clipboard().is_some_and(|clipboard| {
+        web_sys::js_sys::Reflect::has(clipboard.as_ref(), &"readText".into()).unwrap_or(false)
+    })
+}
+
+pub(super) fn read_text(done: impl FnOnce(Option<String>) + 'static) {
+    if !can_read_text() {
+        return done(None);
+    }
+    let session = compost_ui::RuntimeSession::current().map(|session| session.downgrade());
+    // Asked at once, while the browser still takes it for the user's own action.
+    let Some(asked) = clipboard().map(|clipboard| clipboard.read_text()) else {
+        return done(None);
+    };
+    spawn_local(async move {
+        let text = JsFuture::from(asked).await;
+        if text.is_err() {
+            warn!("Browser clipboard read was not accepted");
+        }
+        let text = text.ok().and_then(|text| text.as_string());
+        if let Some(session) = session {
+            let _ = session.run(|| done(text));
+        }
     });
 }

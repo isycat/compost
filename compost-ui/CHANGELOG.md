@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.3.4] - 2026-12-29
+
+- With the focus nowhere, an arrow key no longer moves it into the window. Only Tab does, as in Compose.
+
+[v0.3.4]: https://github.com/isycat/compost/releases/tag/compost-ui-v0.3.4
+
 ## [v0.3.3] - 2026-12-28
 
 - What a required size makes larger than the place around it hears the pointer all over it, as in Compose. Before, it was only pressed within that place. A clip on the node still ends it there.

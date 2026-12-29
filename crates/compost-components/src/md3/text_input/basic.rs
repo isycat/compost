@@ -14,7 +14,11 @@ use crate::{
     shape_def::Shape,
 };
 
-use super::{DisplayTransformText, TextInputController, TextInputValue, text_input};
+use super::{
+    DisplayTransformText, TextInputController, TextInputValue,
+    context_menu::{ContextMenu, text_context_menu},
+    text_input,
+};
 
 /// Where the text of a [`basic_text_field`] stands, in pixels from its top left corner. It follows
 /// the field as its text changes.
@@ -192,6 +196,8 @@ impl TextTransformation for PasswordTransformation {
 /// ## Usage
 ///
 /// Build a field of your own look, or one whose text, selection and composition the caller decides.
+/// A right press opens a menu to cut, copy, paste and select all, in the colors of the
+/// [`TextContextMenuColors`](super::TextContextMenuColors) provided around it.
 ///
 /// ## Parameters
 ///
@@ -278,6 +284,10 @@ pub fn basic_text_field(
     } else {
         None
     };
+    let edited = CallbackWith::new(move |value| {
+        asked.with_mut(|asked| *asked += 1);
+        on_value_change.call(value);
+    });
     let mut modifier = modifier.unwrap_or_default();
     if let Some(source) = interaction_source {
         modifier = modifier
@@ -285,6 +295,18 @@ pub fn basic_text_field(
             .on_focus_changed(move |focus: FocusState| {
                 source.with_mut(|source| source.set_focused(focus.is_focused()));
             });
+    }
+    let menu = ContextMenu {
+        open: remember(|| None),
+        lit: remember(|| None),
+        editor,
+        on_value_change: edited,
+        read_only: read_only.unwrap_or(false),
+        secure: secure.unwrap_or(false),
+    };
+    if enabled.unwrap_or(true) {
+        modifier = menu.opened_by(menu.keyed().then(modifier));
+        text_context_menu(menu);
     }
     let field = text_input()
         .controller(editor)
@@ -298,10 +320,7 @@ pub fn basic_text_field(
         .secure(secure.unwrap_or(false))
         .ime_purpose_optional(ime_purpose)
         .on_change_shared(CallbackWith::identity())
-        .on_value_change(move |value| {
-            asked.with_mut(|asked| *asked += 1);
-            on_value_change.call(value);
-        })
+        .on_value_change_shared(edited)
         .min_width(Dp::ZERO)
         .min_height(Dp::ZERO)
         .padding(Dp::ZERO)
@@ -325,8 +344,9 @@ pub fn basic_text_field(
 mod tests {
     use compost_foundation::modifier::{ModifierExt as _, SemanticsArgs};
     use compost_ui::{
-        CallbackWith, FocusRequester, FocusState, Modifier, State, modifier::FocusModifierExt as _,
-        testing::UiTest, winit,
+        CallbackWith, FocusRequester, FocusState, MOUSE_POINTER_ID, Modifier, PressKeyEventType,
+        PxPosition, State, accesskit::Role, modifier::FocusModifierExt as _, testing::UiTest,
+        winit,
     };
     use winit::event::ElementState;
     use winit::keyboard::{Key, ModifiersState, NamedKey};
@@ -492,5 +512,96 @@ mod tests {
         assert_eq!(control(ModifiersState::CONTROL, "y"), "on");
         let both = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert_eq!(control(both, "z"), "onx");
+    }
+
+    /// As in Compose, where only Tab moves the focus into a window that has none.
+    #[test]
+    fn with_the_focus_nowhere_an_arrow_does_not_enter_the_field() {
+        let ui = UiTest::new().viewport(200, 60);
+        let focused = ui.state(false);
+        let mut ui = ui.content(move || {
+            material_theme().child(move || {
+                basic_text_field(TextInputValue::default(), |_| {}).modifier(
+                    Modifier::new()
+                        .on_focus_changed(move |now: FocusState| focused.set(now.is_focused())),
+                );
+            });
+        });
+        ui.frames(2);
+        for (key, enters) in [(NamedKey::ArrowUp, false), (NamedKey::Tab, true)] {
+            ui.press_key(key);
+            ui.frames(2);
+            assert_eq!(focused.get(), enters, "{key:?}");
+        }
+    }
+
+    fn entries(ui: &UiTest<'_>) -> Vec<(String, bool)> {
+        let tree = ui.accessibility_snapshot().expect("a tree");
+        (tree.nodes.iter())
+            .filter(|(_, node)| node.role() == Role::MenuItem)
+            .map(|(_, node)| {
+                let name = node.label().unwrap_or_default().to_owned();
+                (name, !node.is_disabled())
+            })
+            .collect()
+    }
+
+    fn right_press(ui: &mut UiTest<'_>, x: f32, y: f32) {
+        let at = PxPosition::from_f32_xy(x, y);
+        ui.pointer_press(MOUSE_POINTER_ID, at, PressKeyEventType::Right);
+        ui.frames(1);
+        ui.pointer_release(MOUSE_POINTER_ID, at, PressKeyEventType::Right);
+        ui.frames(2);
+    }
+
+    #[test]
+    fn a_right_press_opens_the_menu_and_the_field_keeps_the_focus() {
+        let mut field = field();
+        field.ui = field.ui.viewport(300, 300);
+        typed(&mut field, "word");
+        right_press(&mut field.ui, 10.0, 10.0);
+        let all = |able: [bool; 4]| {
+            let names = ["Cut", "Copy", "Paste", "Select All"];
+            names
+                .map(str::to_owned)
+                .into_iter()
+                .zip(able)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(entries(&field.ui), all([false, false, false, true]));
+        // Its keys are the menu's: nothing is typed, and Down comes to what can be done.
+        typed(&mut field, "x");
+        field.ui.press_key(NamedKey::ArrowDown);
+        field.ui.frames(1);
+        field.ui.press_key(NamedKey::Enter);
+        field.ui.frames(2);
+        assert!(entries(&field.ui).is_empty() && field.focused.get());
+        let value = field.value.get();
+        assert_eq!((value.text.as_str(), value.selection()), ("word", 0..4));
+
+        right_press(&mut field.ui, 10.0, 10.0);
+        assert_eq!(entries(&field.ui), all([true, true, false, false]));
+        field.ui.click_at(PxPosition::from_f32_xy(30.0, 30.0));
+        field.ui.frames(2);
+        assert!(entries(&field.ui).is_empty() && field.focused.get());
+        assert_eq!(field.value.get().text, "");
+    }
+
+    #[test]
+    fn a_press_elsewhere_or_escape_only_closes_the_menu() {
+        let mut field = field();
+        field.ui = field.ui.viewport(300, 300);
+        typed(&mut field, "word");
+        right_press(&mut field.ui, 10.0, 10.0);
+        field.ui.press_key(NamedKey::Escape);
+        field.ui.frames(2);
+        assert!(entries(&field.ui).is_empty() && field.focused.get());
+        let before = field.value.get();
+        right_press(&mut field.ui, 20.0, 10.0);
+        assert_eq!(entries(&field.ui).len(), 4);
+        field.ui.click_at(PxPosition::from_f32_xy(3.0, 10.0));
+        field.ui.frames(2);
+        assert!(entries(&field.ui).is_empty() && field.focused.get());
+        assert_eq!(field.value.get(), before);
     }
 }

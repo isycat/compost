@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.3.1] - 2026-12-29
+
+- `clipboard::read_text` reads the clipboard on every platform, the web included, and `clipboard::may_have_text` says whether there may be something to paste.
+
+[v0.3.1]: https://github.com/isycat/compost/releases/tag/compost-ui-platform-v0.3.1
+
 ## [v0.3.0] - 2026-12-25
 
 - Built against compost-ui 0.3.

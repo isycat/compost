@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.3.3] - 2026-12-29
+
+- `basic_text_field` opens a menu with Cut, Copy, Paste and Select all under a right press, as in Compose. Before, a right press did nothing. `TextContextMenuColors` sets its colors.
+- Paste in a text field's menu works on the web too.
+
+[v0.3.3]: https://github.com/isycat/compost/releases/tag/compost-ui-components-v0.3.3
+
 ## [v0.3.2] - 2026-12-28
 
 - `text` has `strikethrough`, which draws a line through it.
