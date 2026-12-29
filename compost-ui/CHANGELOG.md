@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.3.6] - 2026-12-29
+
+- `PopupNode::menu` makes a popup a menu: a press beside it only closes it, and does nothing to what lies there, but one press on the button of another menu goes over to that one. `popup::menu_trigger` marks such a button and says whether its menu is open.
+
+[v0.3.6]: https://github.com/isycat/compost/releases/tag/compost-ui-v0.3.6
+
 ## [v0.3.5] - 2026-12-29
 
 - A drag goes on once the pointer leaves the clip it began in, as in Compose: what a press began in is given the pointer's position wherever it goes. Before, a tab, a panel or a slider in a clipped place stopped following there.

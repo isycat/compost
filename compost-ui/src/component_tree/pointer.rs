@@ -146,22 +146,73 @@ fn popup_contains(metadatas: &ComponentNodeMetaDatas, popup: NodeId, position: P
     })
 }
 
-/// Whether a modal popup, or the topmost popup under `position`, hides
-/// `node_id` from pointer input at that position.
-pub(super) fn pointer_occluded(
+/// A trigger may wrap a clickable face, e.g. when it also owns a tooltip.
+/// Stop at the layer boundary so a popup never inherits its anchor's state.
+fn closed_trigger(
     tree: &ComponentNodeTree,
     metadatas: &ComponentNodeMetaDatas,
-    modal: Option<NodeId>,
+    node_id: NodeId,
+) -> Option<NodeId> {
+    for id in super::layer_ancestors(tree, node_id) {
+        let Some(node) = metadatas
+            .get(&id)
+            .and_then(|metadata| metadata.accessibility.as_ref())
+            .and_then(|node| node.extended())
+        else {
+            continue;
+        };
+        if node.disabled {
+            return None;
+        }
+        if node.has_popup == Some(accesskit::HasPopup::Menu)
+            && let Some(expanded) = node.expanded
+        {
+            return (!expanded).then_some(id);
+        }
+    }
+    None
+}
+
+/// Only a closed, enabled menu trigger can receive a press through a menu.
+/// It must still be reachable with the menu removed, e.g. a dialog behind
+/// the menu continues to block the rest of the window.
+fn can_switch_menu(
+    tree: &ComponentNodeTree,
+    metadatas: &ComponentNodeMetaDatas,
+    popups: &[NodeId],
+    menu: NodeId,
+    node_id: NodeId,
+) -> bool {
+    if closed_trigger(tree, metadatas, node_id).is_none() {
+        return false;
+    }
+    let beneath = popups.iter().rev().copied().find(|&id| {
+        id != menu
+            && tree[id]
+                .get()
+                .popup
+                .as_ref()
+                .is_some_and(|popup| popup.modal)
+            && metadatas
+                .get(&id)
+                .is_some_and(|metadata| metadata.abs_position.is_some())
+    });
+    !blocked_by_modal(tree, beneath, node_id)
+}
+
+/// Whether the topmost popup under `position` hides `node_id`.
+fn covered_by_popup(
+    tree: &ComponentNodeTree,
+    metadatas: &ComponentNodeMetaDatas,
     popups: &[NodeId],
     node_id: NodeId,
     position: PxPosition,
 ) -> bool {
-    blocked_by_modal(tree, modal, node_id)
-        || popups
-            .iter()
-            .rev()
-            .find(|&&popup| popup_contains(metadatas, popup, position))
-            .is_some_and(|&popup| !node_id.ancestors(tree).any(|id| id == popup))
+    popups
+        .iter()
+        .rev()
+        .find(|&&popup| popup_contains(metadatas, popup, position))
+        .is_some_and(|&popup| !node_id.ancestors(tree).any(|id| id == popup))
 }
 
 /// How far beside something of `size` a finger still reaches it on each side, so that its press area is 48 dp.
@@ -516,8 +567,16 @@ impl PointerIndex {
         if let Some(hits) = self.hit_cache.borrow().get(&key) {
             return Rc::clone(hits);
         }
+        let menu = self.modal.filter(|&modal| {
+            tree[modal]
+                .get()
+                .popup
+                .as_ref()
+                .is_some_and(|popup| popup.menu)
+        });
+        let mut beneath: Option<NodeId> = None;
         // Grid cells and `oversized` are disjoint sets of unique node IDs.
-        let hits: Rc<[NodeId]> = self
+        let mut hits: Rc<[NodeId]> = self
             .cells
             .get(&cell(position))
             .into_iter()
@@ -526,12 +585,50 @@ impl PointerIndex {
             .copied()
             .filter(|&id| {
                 self.hit_candidates.set(self.hit_candidates.get() + 1);
-                bounds_hit_path(id, tree, metadatas, position).is_some()
-                    && !pointer_occluded(tree, metadatas, self.modal, &self.popups, id, position)
+                if bounds_hit_path(id, tree, metadatas, position).is_none() {
+                    return false;
+                }
+                if blocked_by_modal(tree, self.modal, id) {
+                    // Pick the frontmost surface before checking for a trigger.
+                    // Otherwise filtering away a scrim would expose the controls behind it.
+                    if menu.is_some()
+                        && beneath
+                            .is_none_or(|old| self.entries[&old].order < self.entries[&id].order)
+                    {
+                        beneath = Some(id);
+                    }
+                    return false;
+                }
+                !covered_by_popup(tree, metadatas, &self.popups, id, position)
             })
             .collect();
+        if hits.is_empty()
+            && let (Some(menu), Some(id)) = (menu, beneath)
+            && !covered_by_popup(tree, metadatas, &self.popups, id, position)
+            && can_switch_menu(tree, metadatas, &self.popups, menu, id)
+        {
+            hits = self
+                .path_to(tree, metadatas, id)
+                .into_iter()
+                .filter(|id| self.entries.contains_key(id))
+                .collect();
+        }
         self.hit_cache.borrow_mut().insert(key, Rc::clone(&hits));
         hits
+    }
+
+    /// Hover and extended touch areas must respect the same visible trigger as a press.
+    pub(super) fn occluded(
+        &self,
+        tree: &ComponentNodeTree,
+        metadatas: &ComponentNodeMetaDatas,
+        id: NodeId,
+        position: PxPosition,
+    ) -> bool {
+        if blocked_by_modal(tree, self.modal, id) {
+            return !self.hits(tree, metadatas, Some(position)).contains(&id);
+        }
+        covered_by_popup(tree, metadatas, &self.popups, id, position)
     }
 
     pub(super) fn sample_targets(
@@ -550,7 +647,7 @@ impl PointerIndex {
         position: Option<PxPosition>,
     ) -> Vec<NodeId> {
         self.topmost_hit(tree, metadatas, position)
-            .map_or_else(Vec::new, |leaf| Self::path_to(tree, metadatas, leaf))
+            .map_or_else(Vec::new, |leaf| self.path_to(tree, metadatas, leaf))
     }
 
     fn topmost_hit(
@@ -601,7 +698,7 @@ impl PointerIndex {
                 leaf = Some(id);
             }
         }
-        leaf.map_or_else(Vec::new, |leaf| Self::path_to(tree, metadatas, leaf))
+        leaf.map_or_else(Vec::new, |leaf| self.path_to(tree, metadatas, leaf))
     }
 
     /// Whether a finger at `position` reaches the node past a clip, and its squared distance from there.
@@ -641,17 +738,23 @@ impl PointerIndex {
         let in_popup = super::layer_ancestors(tree, id)
             .find(|&id| super::is_popup(tree, id))
             .is_none_or(|popup| popup_contains(metadatas, popup, position));
-        if !in_popup || pointer_occluded(tree, metadatas, self.modal, &self.popups, id, position) {
+        if !in_popup || self.occluded(tree, metadatas, id, position) {
             return None;
         }
         Some((touch_passes_clips(tree, metadatas, id, position)?, distance))
     }
 
     fn path_to(
+        &self,
         tree: &ComponentNodeTree,
         metadatas: &ComponentNodeMetaDatas,
         leaf: NodeId,
     ) -> Vec<NodeId> {
+        // A menu admits the other trigger itself, never a containing row
+        // or scrollable surface that would otherwise receive the event.
+        let trigger = blocked_by_modal(tree, self.modal, leaf)
+            .then(|| closed_trigger(tree, metadatas, leaf))
+            .flatten();
         let mut path: Vec<_> = super::layer_ancestors(tree, leaf)
             .filter(|id| {
                 tree.get(*id)
@@ -661,6 +764,11 @@ impl PointerIndex {
                         .is_some_and(|metadata| metadata.abs_position.is_some())
             })
             .collect();
+        if let Some(trigger) = trigger
+            && let Some(end) = path.iter().position(|&id| id == trigger)
+        {
+            path.truncate(end + 1);
+        }
         path.reverse();
         path
     }

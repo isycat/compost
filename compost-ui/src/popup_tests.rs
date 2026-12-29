@@ -8,7 +8,7 @@ use crate::{
     compost,
     layout::{MeasureScope, layout},
     modifier::FocusModifierExt as _,
-    popup::{PopupPositionInput, PopupPositionPolicy, WindowOrigin, popup},
+    popup::{PopupPositionInput, PopupPositionPolicy, WindowOrigin, menu_trigger, popup},
     remember,
     system_back::{BackSwipeEdge, SystemBackEvent},
     testing::{TestProbe, UiTest},
@@ -294,6 +294,163 @@ fn modal_popup_consumes_outside_presses_and_hides_background_hover() {
     assert_eq!(probe.hover.get(), 0);
     press(&mut ui, 150, 90);
     assert_eq!(probe.log.take(), vec!["dismiss"]);
+}
+
+struct Release(Log);
+
+impl PointerInputModifierNode for Release {
+    fn on_pointer_input(&self, input: PointerInput<'_>) {
+        if input.pass == PointerEventPass::Main
+            && input
+                .pointer_changes
+                .iter()
+                .any(|change| matches!(change.content, CursorEventContent::Released(_)))
+        {
+            self.0.with_mut(|log| log.push("release"));
+        }
+    }
+}
+
+#[compost]
+fn menu_button(probe: Probe, first: bool, open: bool) {
+    let name = if first { "current" } else { "other" };
+    let focus = remember(FocusRequester::new).get();
+    if !first {
+        probe.background.set(Some(focus));
+    }
+    // The trigger belongs to the wrapper, but its face handles the press.
+    layout(Fixed(200, 50))
+        .modifier(menu_trigger(Modifier::new(), first && open))
+        .child(move || {
+            layout(Fixed(200, 50)).modifier(
+                Modifier::new()
+                    .focus_target()
+                    .focus_requester(focus)
+                    .push_pointer_input(Hover(probe.hover.clone()))
+                    .push_pointer_input(Release(probe.log.clone()))
+                    .push_pointer_input(Press(name, probe.log.clone())),
+            );
+        });
+}
+
+#[compost]
+fn ordinary_button(probe: Probe) {
+    layout(Fixed(200, 100)).modifier(
+        Modifier::new()
+            .push_pointer_input(Hover(probe.hover.clone()))
+            .push_pointer_input(Release(probe.log.clone()))
+            .push_pointer_input(Press("sibling", probe.log.clone())),
+    );
+}
+
+#[compost]
+fn menu_bar(probe: Probe, menu: bool) {
+    let open = remember(|| true);
+    layout(Column(true)).child(move || {
+        menu_button(probe.clone(), true, open.get());
+        menu_button(probe.clone(), false, open.get());
+        ordinary_button(probe.clone());
+        if open.get() {
+            let log = probe.log.clone();
+            let dismissed = log.clone();
+            let layer = popup(WindowOrigin);
+            let layer = if menu {
+                layer.menu(true)
+            } else {
+                layer.modal(true)
+            };
+            layer
+                .on_dismiss_request(move || {
+                    dismissed.with_mut(|log| log.push("dismiss"));
+                    open.set(false);
+                })
+                .child(move || panel(log.clone()));
+        }
+    });
+}
+
+fn menu_test(probe: &Probe, menu: bool) -> UiTest<'static> {
+    let content = probe.clone();
+    let mut ui = UiTest::new()
+        .viewport(300, 250)
+        .content(move || menu_bar(content.clone(), menu));
+    ui.frame();
+    ui
+}
+
+#[test]
+fn a_menu_allows_hover_and_one_press_to_switch_to_another_menu() {
+    let probe = Probe::default();
+    let mut ui = menu_test(&probe, true);
+    ui.pointer_move(crate::MOUSE_POINTER_ID, PxPosition::new(Px(150), Px(75)));
+    ui.frame();
+    assert!(probe.hover.get() > 0);
+    ui.click_at(PxPosition::new(Px(150), Px(75)));
+    assert_eq!(probe.log.take(), vec!["dismiss", "other", "release"]);
+    let other = probe.background.get().unwrap();
+    assert!(ui.run(|| other.is_focused()));
+}
+
+#[test]
+fn the_current_menu_button_and_ordinary_controls_only_dismiss() {
+    for y in [25, 150] {
+        let probe = Probe::default();
+        let mut ui = menu_test(&probe, true);
+        ui.pointer_move(crate::MOUSE_POINTER_ID, PxPosition::new(Px(150), Px(y)));
+        ui.frame();
+        assert_eq!(probe.hover.get(), 0);
+        ui.click_at(PxPosition::new(Px(150), Px(y)));
+        assert_eq!(probe.log.take(), vec!["dismiss"]);
+    }
+}
+
+#[test]
+fn a_dialog_blocks_even_a_closed_menu_button() {
+    let probe = Probe::default();
+    let mut ui = menu_test(&probe, false);
+    ui.pointer_move(crate::MOUSE_POINTER_ID, PxPosition::new(Px(150), Px(75)));
+    ui.frame();
+    assert_eq!(probe.hover.get(), 0);
+    press(&mut ui, 150, 75);
+    assert_eq!(probe.log.take(), vec!["dismiss"]);
+}
+
+#[compost]
+fn scrim(probe: Probe) {
+    layout(Fixed(300, 250))
+        .modifier(Modifier::new().push_pointer_input(Press("scrim", probe.log.clone())))
+        .child(move || {
+            let log = probe.log.clone();
+            let dismissed = log.clone();
+            popup(WindowOrigin)
+                .menu(true)
+                .on_dismiss_request(move || dismissed.with_mut(|log| log.push("dismiss")))
+                .child(move || panel(log.clone()));
+        });
+}
+
+#[compost]
+fn covered_button(probe: Probe) {
+    layout(Fixed(300, 250)).child(move || {
+        menu_button(probe.clone(), false, false);
+        scrim(probe.clone());
+    });
+}
+
+#[test]
+fn a_menu_cannot_switch_to_a_trigger_behind_a_dialog_scrim() {
+    let probe = Probe::default();
+    let content = probe.clone();
+    let mut ui = UiTest::new()
+        .viewport(300, 250)
+        .content(move || covered_button(content.clone()));
+    ui.frame();
+    let point = PxPosition::new(Px(150), Px(25));
+    ui.pointer_move(crate::MOUSE_POINTER_ID, point);
+    ui.frame();
+    let hover = probe.hover.get();
+    ui.click_at(point);
+    assert_eq!((hover, probe.log.take()), (0, vec!["dismiss"]));
 }
 
 #[test]

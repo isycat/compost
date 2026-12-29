@@ -91,6 +91,7 @@ impl<P: PopupPositionPolicy> ErasedPopupPosition for P {
 pub(crate) struct PopupConfig {
     pub(crate) position: Box<dyn ErasedPopupPosition>,
     pub(crate) modal: bool,
+    pub(crate) menu: bool,
     pub(crate) isolate_keyboard_input: bool,
     pub(crate) preserve_focus_on_pointer_press: bool,
     pub(crate) dismiss_on_outside_press: bool,
@@ -100,6 +101,27 @@ pub(crate) struct PopupConfig {
     pub(crate) on_back_preview: Option<CallbackWith<SystemBackEvent>>,
     /// Opening order among popups; later popups stack above earlier siblings.
     pub(crate) sequence: u64,
+}
+
+struct MenuTrigger(bool);
+
+impl crate::SemanticsModifierNode for MenuTrigger {
+    fn apply(
+        &self,
+        node: &mut crate::AccessibilityNode,
+        _: &mut Option<crate::AccessibilityActionHandler>,
+    ) {
+        node.has_popup = Some(accesskit::HasPopup::Menu);
+        node.expanded = Some(self.0);
+    }
+}
+
+/// Marks the clickable node opening a [menu](PopupNode::menu).
+///
+/// Pass the actual open state. A closed trigger can switch menus in one
+/// click. Pressing the open trigger only dismisses its menu.
+pub fn menu_trigger(under: Modifier, expanded: bool) -> Modifier {
+    under.push_semantics(MenuTrigger(expanded))
 }
 
 impl PopupConfig {
@@ -185,7 +207,21 @@ impl PopupNode {
     /// requests focus, and returns to the previous target when the popup
     /// closes while it holds focus.
     pub fn modal(self, modal: bool) -> Self {
-        self.configure(|config| config.modal = modal)
+        self.configure(|config| {
+            config.modal = modal;
+            config.menu = false;
+        })
+    }
+
+    /// Makes this popup modal except for pointer input on other
+    /// [menu triggers](menu_trigger). Keyboard focus and accessibility
+    /// stay in the menu until dismissal, as with [`Self::modal`].
+    /// Passing `false` restores non-modal behaviour.
+    pub fn menu(self, menu: bool) -> Self {
+        self.configure(|config| {
+            config.modal = menu;
+            config.menu = menu;
+        })
     }
 
     /// Keeps ordinary keyboard input inside this popup while it owns focus.
@@ -205,8 +241,8 @@ impl PopupNode {
     }
 
     /// Requests dismissal when a press lands outside the popup and the popups
-    /// it declares. Defaults to `true`. Modal popups consume that press; others
-    /// let it reach the content beneath.
+    /// it declares. Defaults to `true`. Modal popups consume that press
+    /// except when [switching menus](Self::menu).
     pub fn dismiss_on_outside_press(self, dismiss: bool) -> Self {
         self.configure(|config| config.dismiss_on_outside_press = dismiss)
     }

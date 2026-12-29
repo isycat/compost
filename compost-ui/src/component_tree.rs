@@ -2136,7 +2136,7 @@ impl ComponentTree {
         self.pointer_index
             .begin_dispatch(self.popup_layers.modal, &self.popup_layers.ordered);
         self.active_pointer_paths.retain(|_, path| {
-            path.last().is_some_and(|key| {
+            path.last().is_none_or(|key| {
                 self.node_ids_by_instance_key.get(key).is_some_and(|id| {
                     self.metadatas
                         .get(id)
@@ -2331,6 +2331,39 @@ impl ComponentTree {
         window_requests
     }
 
+    /// A dismissing press belongs to the menu until release. If the press
+    /// switches menus, its new trigger requested focus while the first menu
+    /// still held it. Return focus to that trigger when the first menu closes.
+    fn menu_press(&mut self, change: &PointerChange, path: &[u64]) {
+        let Some((modal, restore)) = self.popup_layers.modal_focus.last_mut() else {
+            return;
+        };
+        if !self.tree[*modal]
+            .get()
+            .popup
+            .as_ref()
+            .is_some_and(|popup| popup.menu)
+        {
+            return;
+        }
+        if path.is_empty() {
+            // Do not hit-test the release against the newly exposed content.
+            self.active_pointer_paths
+                .insert(change.pointer_id, Vec::new());
+        } else if matches!(
+            change.content,
+            CursorEventContent::Pressed(crate::cursor::PressKeyEventType::Left)
+        ) && let Some(target) = path.iter().rev().find_map(|key| {
+            let id = *self.node_ids_by_instance_key.get(key)?;
+            let registration = self.tree[id].get().interaction().focus_registration?;
+            (registration.kind == crate::focus::FocusRegistrationKind::Target
+                && blocked_by_modal(&self.tree, Some(*modal), id))
+            .then_some(registration.id)
+        }) {
+            *restore = Some(target);
+        }
+    }
+
     fn dispatch_pointer_sample(
         &mut self,
         _root_node: indextree::NodeId,
@@ -2368,6 +2401,11 @@ impl ComponentTree {
             }
         }
         for (change, path) in pointer_changes.iter().zip(&pointer_change_paths) {
+            if matches!(change.content, CursorEventContent::Pressed(_))
+                && !change.content.is_navigation_button()
+            {
+                self.menu_press(change, path);
+            }
             if matches!(
                 change.content,
                 CursorEventContent::Pressed(crate::cursor::PressKeyEventType::Left)
@@ -2413,8 +2451,7 @@ impl ComponentTree {
                 active_pointer_paths: &self.active_pointer_paths,
                 active_pointer_positions: &self.active_pointer_positions,
                 modifiers,
-                modal: self.popup_layers.modal,
-                popups: &self.popup_layers.ordered,
+                pointer_index: &self.pointer_index,
                 window_requests: &mut *window_requests,
                 focus_owner: &mut self.focus_owner,
             };
@@ -2435,8 +2472,7 @@ impl ComponentTree {
                     active_pointer_paths: &self.active_pointer_paths,
                     active_pointer_positions: &self.active_pointer_positions,
                     modifiers,
-                    modal: self.popup_layers.modal,
-                    popups: &self.popup_layers.ordered,
+                    pointer_index: &self.pointer_index,
                     window_requests: &mut *window_requests,
                     focus_owner: &mut self.focus_owner,
                 };
@@ -2463,8 +2499,7 @@ impl ComponentTree {
                 active_pointer_paths: &self.active_pointer_paths,
                 active_pointer_positions: &self.active_pointer_positions,
                 modifiers,
-                modal: self.popup_layers.modal,
-                popups: &self.popup_layers.ordered,
+                pointer_index: &self.pointer_index,
                 window_requests: &mut *window_requests,
                 focus_owner: &mut self.focus_owner,
             };
@@ -2485,8 +2520,7 @@ impl ComponentTree {
                     active_pointer_paths: &self.active_pointer_paths,
                     active_pointer_positions: &self.active_pointer_positions,
                     modifiers,
-                    modal: self.popup_layers.modal,
-                    popups: &self.popup_layers.ordered,
+                    pointer_index: &self.pointer_index,
                     window_requests: &mut *window_requests,
                     focus_owner: &mut self.focus_owner,
                 };
@@ -2513,8 +2547,7 @@ impl ComponentTree {
                 active_pointer_paths: &self.active_pointer_paths,
                 active_pointer_positions: &self.active_pointer_positions,
                 modifiers,
-                modal: self.popup_layers.modal,
-                popups: &self.popup_layers.ordered,
+                pointer_index: &self.pointer_index,
                 window_requests: &mut *window_requests,
                 focus_owner: &mut self.focus_owner,
             };
@@ -2535,8 +2568,7 @@ impl ComponentTree {
                     active_pointer_paths: &self.active_pointer_paths,
                     active_pointer_positions: &self.active_pointer_positions,
                     modifiers,
-                    modal: self.popup_layers.modal,
-                    popups: &self.popup_layers.ordered,
+                    pointer_index: &self.pointer_index,
                     window_requests: &mut *window_requests,
                     focus_owner: &mut self.focus_owner,
                 };
@@ -4101,8 +4133,7 @@ struct PointerInputDispatchContext<'a> {
     active_pointer_paths: &'a HashMap<u64, Vec<u64>>,
     active_pointer_positions: &'a HashMap<u64, Option<PxPosition>>,
     modifiers: winit::keyboard::ModifiersState,
-    modal: Option<indextree::NodeId>,
-    popups: &'a [indextree::NodeId],
+    pointer_index: &'a pointer::PointerIndex,
     window_requests: &'a mut WindowRequests,
     focus_owner: &'a mut FocusOwner,
 }
@@ -4407,11 +4438,9 @@ fn run_pointer_input_for_node<F>(
         || (!owns_sample
             && captured_position.is_none()
             && cursor_position_ref.is_some_and(|position| {
-                pointer::pointer_occluded(
+                dispatch_ctx.pointer_index.occluded(
                     dispatch_ctx.tree,
                     dispatch_ctx.metadatas,
-                    dispatch_ctx.modal,
-                    dispatch_ctx.popups,
                     node_id,
                     position,
                 )
